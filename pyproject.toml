@@ -1,0 +1,32 @@
+[build-system]
+build-backend = "setuptools.build_meta"
+requires = ["setuptools>=68"]
+
+[project]
+name = "cenir-mpm"
+dynamic = ["version", "readme"]
+requires-python = ">=3.11"
+description = "Multi-Parametric Mapping pre-processing and quantitative map generation from CENIR MRI platform"
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: Linux",
+]
+authors = [
+  { name="Benoît Béranger", email="benoit.beranger@icm-institute.org" },
+]
+license = "MIT"
+license-files = ["LICEN[CS]E*"]
+dependencies = [
+    "qMT @ git+https://github.com/lsoustelle/qMT#9d9a4542193615d399a0194f14e605a8ef1c9836",
+]
+
+[tool.setuptools.packages.find]
+where = ['src']
+
+[tool.setuptools.dynamic]
+readme = {file = ["README.md"]}
+version = {attr = "cenir.__version__"}
+
+[project.urls]
+Homepage = "https://github.com/benoitberanger/cenir-mpm"
+Issues = "https://github.com/benoitberanger/cenir-mpm/issues"
