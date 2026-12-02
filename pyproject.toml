@@ -20,12 +20,21 @@ dependencies = [
     "qMT @ git+https://github.com/lsoustelle/qMT#9d9a4542193615d399a0194f14e605a8ef1c9836",
 ]
 
+[dependency-groups]
+dev = [
+    "pytest>=8",
+]
+
 [tool.setuptools.packages.find]
 where = ['src']
 
 [tool.setuptools.dynamic]
 readme = {file = ["README.md"]}
 version = {attr = "cenir.__version__"}
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--import-mode=importlib"]
 
 [project.urls]
 Homepage = "https://github.com/benoitberanger/cenir-mpm"
