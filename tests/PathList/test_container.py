@@ -210,14 +210,14 @@ class TestDisplay:
         mtw_file = PathList(session).gdir(r"_MPM_MTw$").gfile(NII)
         assert mtw_file.tree().splitlines() == [
             str(session),
-            "├── S11_MPM_MTw",
-            "│   ├── S11_MPM_MTw_e1.nii",
-            "│   ├── S11_MPM_MTw_e2.nii",
-            "│   └── S11_MPM_MTw_e3.nii",
-            "└── S12_MPM_MTw",
-            "    ├── S12_MPM_MTw_e1_ph.nii",
-            "    ├── S12_MPM_MTw_e2_ph.nii",
-            "    └── S12_MPM_MTw_e3_ph.nii",
+            "├── S15_MPM_MTw",
+            "│   ├── S15_MPM_MTw_e1.nii",
+            "│   ├── S15_MPM_MTw_e2.nii",
+            "│   └── S15_MPM_MTw_e3.nii",
+            "└── S16_MPM_MTw",
+            "    ├── S16_MPM_MTw_e1_ph.nii",
+            "    ├── S16_MPM_MTw_e2_ph.nii",
+            "    └── S16_MPM_MTw_e3_ph.nii",
         ]
 
     def test_print(self, session, capsys):

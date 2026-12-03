@@ -4,8 +4,8 @@
 def test_fake_session(session):
     """Sanity check of the fixture itself."""
     assert (session / "S02_T1w"          / "S02_T1w.nii.gz"         ).is_file()
-    assert (session / "S04_BOLD_run1_PA" / "S04_BOLD_run1_PA.nii"   ).is_file()
-    assert (session / "S05_BOLD_run2_AP" / "S05_BOLD_run2_AP.nii.gz").is_file()
-    assert (session / "S07_MPM_PDw_ND"   / "S07_MPM_PDw_ND_e1.nii"  ).is_file()
-    assert (session / "S10_MPM_PDw"      / "S10_MPM_PDw_e6_ph.nii"  ).is_file()
+    assert (session / "S05_BOLD_run1_PA" / "S05_BOLD_run1_PA.nii"   ).is_file()
+    assert (session / "S07_BOLD_run2_AP" / "S07_BOLD_run2_AP.nii.gz").is_file()
+    assert (session / "S10_MPM_PDw_ND"   / "S10_MPM_PDw_ND_e1.nii"  ).is_file()
+    assert (session / "S13_MPM_PDw"      / "S13_MPM_PDw_e6_ph.nii"  ).is_file()
     assert (session / "S99_BOLD_run1_AP"                            ).is_file()

@@ -15,12 +15,12 @@ class TestGdir:
 
     # Each row: pattern  ->  names of the dirs gdir must return, sorted.
     @pytest.mark.parametrize("pattern, expected_dirs", [
-        (BOLD_DIR,       ["S03_BOLD_run1_AP", "S05_BOLD_run2_AP"]),
-        (BOLD_REVPE_DIR, ["S04_BOLD_run1_PA", "S06_BOLD_run2_PA"]),
-        (r"_MPM_PDw$",   ["S09_MPM_PDw", "S10_MPM_PDw"]),         # S07 S08 `_ND` are excluded by `$`
-        (MPM_DIR,        ["S09_MPM_PDw", "S10_MPM_PDw",
-                          "S11_MPM_MTw", "S12_MPM_MTw"]),
-        (MPM_ND_DIR,     ["S07_MPM_PDw_ND", "S08_MPM_PDw_ND"]),
+        (BOLD_DIR,       ["S04_BOLD_run1_AP", "S07_BOLD_run2_AP"]),
+        (BOLD_REVPE_DIR, ["S05_BOLD_run1_PA", "S08_BOLD_run2_PA"]),
+        (r"_MPM_PDw$",   ["S12_MPM_PDw", "S13_MPM_PDw"]),         # S10 S11 `_ND` are excluded by `$`
+        (MPM_DIR,        ["S12_MPM_PDw", "S13_MPM_PDw",
+                          "S15_MPM_MTw", "S16_MPM_MTw"]),
+        (MPM_ND_DIR,     ["S10_MPM_PDw_ND", "S11_MPM_PDw_ND"]),
     ])
     def test_finds_expected_dirs(self, session, pattern, expected_dirs):
         """gdir returns the subdirectories whose name matches `pattern`, sorted by name."""
@@ -39,16 +39,16 @@ class TestGdir:
         """gdir returns only directories: the FILE S99_BOLD_run1_AP matches the pattern but is skipped."""
         assert PathList(session).gdir(ALL_DIR).name == [
             "S02_T1w",
-            "S03_BOLD_run1_AP",
-            "S04_BOLD_run1_PA",
-            "S05_BOLD_run2_AP",
-            "S06_BOLD_run2_PA",
-            "S07_MPM_PDw_ND",
-            "S08_MPM_PDw_ND",
-            "S09_MPM_PDw",
-            "S10_MPM_PDw",
-            "S11_MPM_MTw",
-            "S12_MPM_MTw",
+            "S04_BOLD_run1_AP",
+            "S05_BOLD_run1_PA",
+            "S07_BOLD_run2_AP",
+            "S08_BOLD_run2_PA",
+            "S10_MPM_PDw_ND",
+            "S11_MPM_PDw_ND",
+            "S12_MPM_PDw",
+            "S13_MPM_PDw",
+            "S15_MPM_MTw",
+            "S16_MPM_MTw",
         ]  # no S99_BOLD_run1_AP
 
     def test_nested_keeps_groups(self, session):
@@ -57,13 +57,13 @@ class TestGdir:
         Output: 2 groups, each containing the 2 BOLD AP dirs."""
         nested = PathList([[session], [session]])
         assert nested.gdir(BOLD_DIR).name == [
-            ["S03_BOLD_run1_AP", "S05_BOLD_run2_AP"],
-            ["S03_BOLD_run1_AP", "S05_BOLD_run2_AP"],
+            ["S04_BOLD_run1_AP", "S07_BOLD_run2_AP"],
+            ["S04_BOLD_run1_AP", "S07_BOLD_run2_AP"],
         ]
 
     def test_compiled_regex(self, session):
         """gdir accepts a re.Pattern as well as a str."""
-        assert PathList(session).gdir(re.compile(BOLD_DIR)).name == ["S03_BOLD_run1_AP", "S05_BOLD_run2_AP"]
+        assert PathList(session).gdir(re.compile(BOLD_DIR)).name == ["S04_BOLD_run1_AP", "S07_BOLD_run2_AP"]
 
     def test_no_match_raises(self, session):
         """No matching dir raises FileNotFoundError, with the pattern in the message."""
@@ -86,20 +86,20 @@ class TestGfile:
 
         assert pdw_file.name == [
             [   # group 0: magnitude
-                "S09_MPM_PDw_e1.nii",
-                "S09_MPM_PDw_e2.nii",
-                "S09_MPM_PDw_e3.nii",
-                "S09_MPM_PDw_e4.nii",
-                "S09_MPM_PDw_e5.nii",
-                "S09_MPM_PDw_e6.nii",
+                "S12_MPM_PDw_e1.nii",
+                "S12_MPM_PDw_e2.nii",
+                "S12_MPM_PDw_e3.nii",
+                "S12_MPM_PDw_e4.nii",
+                "S12_MPM_PDw_e5.nii",
+                "S12_MPM_PDw_e6.nii",
             ],
             [   # group 1: phase
-                "S10_MPM_PDw_e1_ph.nii",
-                "S10_MPM_PDw_e2_ph.nii",
-                "S10_MPM_PDw_e3_ph.nii",
-                "S10_MPM_PDw_e4_ph.nii",
-                "S10_MPM_PDw_e5_ph.nii",
-                "S10_MPM_PDw_e6_ph.nii",
+                "S13_MPM_PDw_e1_ph.nii",
+                "S13_MPM_PDw_e2_ph.nii",
+                "S13_MPM_PDw_e3_ph.nii",
+                "S13_MPM_PDw_e4_ph.nii",
+                "S13_MPM_PDw_e5_ph.nii",
+                "S13_MPM_PDw_e6_ph.nii",
             ],
         ]
 
@@ -107,10 +107,10 @@ class TestGfile:
         """Number of .nii files in each distortion-corrected MPM dir."""
         mpm_file = PathList(session).gdir(MPM_DIR).gfile(NII)
         assert [len(group) for group in mpm_file] == [
-            6,  # S09_MPM_PDw  magnitude
-            6,  # S10_MPM_PDw  phase
-            3,  # S11_MPM_MTw  magnitude
-            3,  # S12_MPM_MTw  phase
+            6,  # S12_MPM_PDw  magnitude
+            6,  # S13_MPM_PDw  phase
+            3,  # S15_MPM_MTw  magnitude
+            3,  # S16_MPM_MTw  phase
         ]
         assert mpm_file.count == 18
 
@@ -119,16 +119,16 @@ class TestGfile:
         all_file = PathList(session).gdir(ALL_DIR).gfile(NIFTI)
         assert [len(group) for group in all_file] == [
             1,  # S02_T1w           .nii.gz
-            1,  # S03_BOLD_run1_AP
-            1,  # S04_BOLD_run1_PA
-            1,  # S05_BOLD_run2_AP  .nii.gz
-            1,  # S06_BOLD_run2_PA  .nii.gz
-            6,  # S07_MPM_PDw_ND    magnitude
-            6,  # S08_MPM_PDw_ND    phase
-            6,  # S09_MPM_PDw       magnitude
-            6,  # S10_MPM_PDw       phase
-            3,  # S11_MPM_MTw       magnitude
-            3,  # S12_MPM_MTw       phase
+            1,  # S04_BOLD_run1_AP
+            1,  # S05_BOLD_run1_PA
+            1,  # S07_BOLD_run2_AP  .nii.gz
+            1,  # S08_BOLD_run2_PA  .nii.gz
+            6,  # S10_MPM_PDw_ND    magnitude
+            6,  # S11_MPM_PDw_ND    phase
+            6,  # S12_MPM_PDw       magnitude
+            6,  # S13_MPM_PDw       phase
+            3,  # S15_MPM_MTw       magnitude
+            3,  # S16_MPM_MTw       phase
         ]
         assert all_file.count == 35
 
@@ -140,29 +140,29 @@ class TestGfile:
 
 class TestCompressedNifti:
     """Nifti files can be plain `.nii` or compressed `.nii.gz`: the regex decides which are found.
-    BOLD run1 (S03, S04) is `.nii`, BOLD run2 (S05, S06) is `.nii.gz`."""
+    BOLD run1 (S04, S05) is `.nii`, BOLD run2 (S07, S08) is `.nii.gz`."""
 
     def test_nii_finds_plain_only(self, session):
-        """`\\.nii$` finds S03 `.nii`, but not S05 `.nii.gz`: S05 has no match, so it raises."""
-        assert PathList(session / "S03_BOLD_run1_AP").gfile(NII).name == [["S03_BOLD_run1_AP.nii"]]
+        """`\\.nii$` finds S04 `.nii`, but not S07 `.nii.gz`: S07 has no match, so it raises."""
+        assert PathList(session / "S04_BOLD_run1_AP").gfile(NII).name == [["S04_BOLD_run1_AP.nii"]]
         with pytest.raises(FileNotFoundError):
-            PathList(session / "S05_BOLD_run2_AP").gfile(NII)
+            PathList(session / "S07_BOLD_run2_AP").gfile(NII)
 
     def test_nii_gz_finds_compressed_only(self, session):
-        """`\\.nii\\.gz$` finds S05 `.nii.gz`, but not S03 `.nii`: S03 has no match, so it raises."""
-        assert PathList(session / "S05_BOLD_run2_AP").gfile(NII_GZ).name == [["S05_BOLD_run2_AP.nii.gz"]]
+        """`\\.nii\\.gz$` finds S07 `.nii.gz`, but not S04 `.nii`: S04 has no match, so it raises."""
+        assert PathList(session / "S07_BOLD_run2_AP").gfile(NII_GZ).name == [["S07_BOLD_run2_AP.nii.gz"]]
         with pytest.raises(FileNotFoundError):
-            PathList(session / "S03_BOLD_run1_AP").gfile(NII_GZ)
+            PathList(session / "S04_BOLD_run1_AP").gfile(NII_GZ)
 
     def test_nifti_finds_both(self, session):
         """`\\.nii(\\.gz)?$` finds both: one group per BOLD dir, whatever the compression."""
         bold_file = PathList(session).gdir(BOLD_DIR).gfile(NIFTI)
-        assert bold_file.name == [["S03_BOLD_run1_AP.nii"], ["S05_BOLD_run2_AP.nii.gz"]]
+        assert bold_file.name == [["S04_BOLD_run1_AP.nii"], ["S07_BOLD_run2_AP.nii.gz"]]
 
     def test_without_dollar_matches_both(self, session):
         """Pitfall: matching uses re.search, so `\\.nii` without `$` also matches `.nii.gz`."""
         bold_file = PathList(session).gdir(BOLD_DIR).gfile(r"\.nii")
-        assert bold_file.name == [["S03_BOLD_run1_AP.nii"], ["S05_BOLD_run2_AP.nii.gz"]]
+        assert bold_file.name == [["S04_BOLD_run1_AP.nii"], ["S07_BOLD_run2_AP.nii.gz"]]
 
     def test_json_is_never_matched(self, session):
         """The `.json` sidecar of a compressed series is not matched by the nifti regex."""

@@ -40,12 +40,12 @@ class TestNameParent:
         """On groups of files, .name and .parent have the same groups."""
         mtw_file = PathList(session).gdir(r"_MPM_MTw$").gfile(NIFTI)
         assert mtw_file.name == [
-            ["S11_MPM_MTw_e1.nii",    "S11_MPM_MTw_e2.nii",    "S11_MPM_MTw_e3.nii"   ],
-            ["S12_MPM_MTw_e1_ph.nii", "S12_MPM_MTw_e2_ph.nii", "S12_MPM_MTw_e3_ph.nii"],
+            ["S15_MPM_MTw_e1.nii",    "S15_MPM_MTw_e2.nii",    "S15_MPM_MTw_e3.nii"   ],
+            ["S16_MPM_MTw_e1_ph.nii", "S16_MPM_MTw_e2_ph.nii", "S16_MPM_MTw_e3_ph.nii"],
         ]
         assert mtw_file.parent == [
-            [session / "S11_MPM_MTw", session / "S11_MPM_MTw", session / "S11_MPM_MTw"],
-            [session / "S12_MPM_MTw", session / "S12_MPM_MTw", session / "S12_MPM_MTw"],
+            [session / "S15_MPM_MTw", session / "S15_MPM_MTw", session / "S15_MPM_MTw"],
+            [session / "S16_MPM_MTw", session / "S16_MPM_MTw", session / "S16_MPM_MTw"],
         ]
 
     def test_files_back_to_their_dir(self, session):
@@ -106,15 +106,15 @@ class TestExtension:
 
     def test_nested_keeps_groups(self, session):
         """On groups of files, the result has the same groups.
-        BOLD run1 (S03) is .nii, BOLD run2 (S05) is .nii.gz."""
+        BOLD run1 (S04) is .nii, BOLD run2 (S07) is .nii.gz."""
         bold_file = PathList(session).gdir(BOLD_DIR).gfile(NIFTI)
         assert bold_file.suffix == [[".nii"            ], [".nii.gz"         ]]
-        assert bold_file.stem   == [["S03_BOLD_run1_AP"], ["S05_BOLD_run2_AP"]]
+        assert bold_file.stem   == [["S04_BOLD_run1_AP"], ["S07_BOLD_run2_AP"]]
 
     def test_nifti_to_json_sidecar(self, session):
         """Main use: from nifti files (.nii or .nii.gz) to their .json sidecar, which exist."""
         bold_json = PathList(session).gdir(BOLD_DIR).gfile(NIFTI).with_suffix(".json")
-        assert bold_json.name      == [["S03_BOLD_run1_AP.json"], ["S05_BOLD_run2_AP.json"]]
+        assert bold_json.name      == [["S04_BOLD_run1_AP.json"], ["S07_BOLD_run2_AP.json"]]
         assert bold_json.is_file() == [[True                   ], [True                   ]]
 
 
@@ -170,7 +170,7 @@ class TestReturnsPaths:
 
     def test_relative_to(self, session):
         pl = PathList(session).gdir(BOLD_DIR)
-        assert pl.relative_to(session) == ["S03_BOLD_run1_AP", "S05_BOLD_run2_AP"]
+        assert pl.relative_to(session) == ["S04_BOLD_run1_AP", "S07_BOLD_run2_AP"]
 
     def test_parents(self):
         """.parents gives one group per path: all its parents, the closest first (like Path)."""
@@ -180,7 +180,7 @@ class TestReturnsPaths:
     def test_glob(self, session):
         """.glob gives one group per path, sorted (Path.glob gives them in any order)."""
         mtw_dir = PathList(session).gdir(r"_MPM_MTw$")
-        assert mtw_dir.glob("*_e1*.nii").name == [["S11_MPM_MTw_e1.nii"], ["S12_MPM_MTw_e1_ph.nii"]]
+        assert mtw_dir.glob("*_e1*.nii").name == [["S15_MPM_MTw_e1.nii"], ["S16_MPM_MTw_e1_ph.nii"]]
 
     def test_iterdir(self, session):
         pl = PathList(session / "S02_T1w")
