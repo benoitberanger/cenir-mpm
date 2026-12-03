@@ -64,7 +64,7 @@ class TestExtension:
         pytest.param("T1w.nii",        ".nii",    "T1w",         id=".nii"                          ),
         pytest.param("T1w.nii.gz",     ".nii.gz", "T1w",         id=".nii.gz is ONE extension"      ),  # pathlib: ".gz", "T1w.nii"
         pytest.param("T1w.json",       ".json",   "T1w",         id=".json"                         ),
-        pytest.param("archive.tar.gz", ".gz",     "archive.tar", id=".tar.gz is not nifti: .gz only"),  # only .nii.gz is special, like pathlib here
+        pytest.param("archive.tar.gz", ".gz",     "archive.tar", id=".tar.gz is not nifti: .gz only"),  # like pathlib
         pytest.param("S02_T1w",        "",        "S02_T1w",     id="no extension"                  ),  # a dir
     ])
     def test_suffix_and_stem(self, name, suffix, stem):
