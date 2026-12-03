@@ -1,0 +1,69 @@
+"""What the IDE / type checker sees on typical PathList usage.
+
+This file is NEVER run: it is only checked by mypy, from tests/test_typing.py.
+(Its name does not start with `test_`, so pytest does not collect it.)
+
+    assert_type(x, T)        mypy fails if `x` is not of type T
+    # type: ignore[code]     mypy fails if this line does NOT give this error (strict mode warns on unused ignores)
+"""
+import os
+from pathlib import Path
+from typing import assert_type
+
+from cenir.path import Item, PathList
+
+session  = PathList("/data/session")
+mpm_dir  = session.gdir(r"_MPM_PDw$")
+mpm_file = mpm_dir.gfile(r"\.nii(\.gz)?$")
+
+
+# --- Methods giving paths -> PathList ---------------------------------------------------------------
+assert_type(mpm_dir                       , PathList)
+assert_type(mpm_file                      , PathList)
+assert_type(mpm_file.with_suffix(".json") , PathList)
+assert_type(mpm_file.with_stem("T2w")     , PathList)
+assert_type(mpm_file.parent               , PathList)
+assert_type(mpm_file.parents              , PathList)
+assert_type(mpm_dir.glob("*.nii")         , PathList)
+assert_type(mpm_dir / "anat"              , PathList)
+assert_type("/data" / PathList("sub1")    , PathList)
+assert_type(Path("/data") / PathList("sub1"), PathList)
+assert_type(mpm_file.flat()               , PathList)
+assert_type(mpm_file[0:2]                 , PathList)
+
+# --- Methods giving values -> list ------------------------------------------------------------------
+assert_type(mpm_file.exists()      , list[bool])
+assert_type(mpm_file.is_file()     , list[bool])
+assert_type(mpm_file.match("*.nii"), list[bool])
+assert_type(mpm_file.name          , list[str])
+assert_type(mpm_file.stem          , list[str])
+assert_type(mpm_file.suffix        , list[str])
+assert_type(mpm_file.suffixes      , list[list[str]])
+assert_type(mpm_file.parts         , list[tuple[str, ...]])
+assert_type(mpm_file.read_text()   , list[str])
+assert_type(mpm_file.stat()        , list[os.stat_result])
+assert_type(mpm_file.count         , int)
+assert_type(len(mpm_file)          , int)
+
+# --- Actions -> None --------------------------------------------------------------------------------
+assert_type(mpm_dir.mkdir(parents=True, exist_ok=True), None)
+assert_type(mpm_dir.touch()                           , None)
+
+# --- An item is a Path, or a group (PathList) -------------------------------------------------------
+assert_type(mpm_dir[0], Item)
+assert_type(mpm_dir[0], Path | PathList)
+
+# --- Arguments: ONE value, or one value per item ----------------------------------------------------
+mpm_file.with_suffix(".json")                      # one value for all paths
+mpm_file.with_suffix([".json", ".txt"])            # one value per item
+mpm_file.with_stem([["a1", "a2"], ["b1"]])         # one value per path, in groups
+mpm_dir.mkdir(exist_ok=[True, False])              # keyword argument, one value per item
+mpm_file.symlink_to(PathList(["/a", "/b"]))        # one target per path
+
+# --- Errors the IDE must show -----------------------------------------------------------------------
+mpm_dir.with_sufix(".json")  # type: ignore[attr-defined]  # typo
+mpm_dir.with_suffix(3)       # type: ignore[arg-type]      # not a str
+mpm_dir.mkdir(parents="yes") # type: ignore[arg-type]      # not a bool (a str is ONE value, not a list of bool)
+mpm_dir.mkdir(mode="777")    # type: ignore[arg-type]      # not an int
+mpm_dir.glob()               # type: ignore[call-arg]      # missing pattern
+mpm_dir.exists(True)         # type: ignore[call-arg]      # exists() takes no argument

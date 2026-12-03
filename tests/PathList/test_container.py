@@ -1,0 +1,227 @@
+"""PathList as a container: a list of Path (creation, conversion, comparison, indexing, groups, display)."""
+from pathlib import Path
+
+import pytest
+
+from fake_session import BOLD_DIR, NII
+
+# the thing to test
+from cenir.path import PathList
+
+
+def test_pathlist_exists():
+    assert isinstance(PathList, type)
+
+
+class TestCreate:
+    """PathList(...) : the most basic features."""
+
+    def test_empty(self):
+        """PathList() is empty, like list()."""
+        pl = PathList()
+        assert len(pl)  == 0
+        assert list(pl) == []
+
+    # Each row: a way to give 1 path  ->  always the same 1 Path item.
+    @pytest.mark.parametrize("path", [
+        pytest.param("/data/T1w",       id="str" ),
+        pytest.param(Path("/data/T1w"), id="Path"),
+    ])
+    def test_from_one_path(self, path):
+        """A single str or Path gives a PathList of ONE path (a str is not split into characters)."""
+        pl = PathList(path)
+        assert len(pl) == 1
+        assert pl[0]   == Path("/data/T1w")  # == Path(...) also proves it IS a Path: Path("/x") != "/x"
+
+    # Each row: a way to give 2 paths  ->  always the same 2 Path items.
+    @pytest.mark.parametrize("paths", [
+        pytest.param(["/data/T1w", "/data/FLAIR"],             id="list of str"         ),
+        pytest.param([Path("/data/T1w"), Path("/data/FLAIR")], id="list of Path"        ),
+        pytest.param(["/data/T1w", Path("/data/FLAIR")],       id="mixed str and Path"  ),
+        pytest.param(("/data/T1w", "/data/FLAIR"),             id="tuple"               ),
+    ])
+    def test_from_two_paths(self, paths):
+        """Items given as str or Path, in a list or a tuple, are all stored as pathlib.Path."""
+        pl = PathList(paths)
+        assert len(pl) == 2
+        assert pl[0]   == Path("/data/T1w")
+        assert pl[1]   == Path("/data/FLAIR")
+
+    def test_from_generator(self):
+        """Any iterable works, e.g. the generator returned by Path.glob()."""
+        pl = PathList(f"/data/run{i}" for i in range(3))
+        assert len(pl) == 3
+        assert pl[2]   == Path("/data/run2")
+
+    def test_from_pathlist_is_a_copy(self):
+        """PathList(other) is a new, independent object: changing one does not change the other."""
+        original = PathList(["/data/T1w", "/data/FLAIR"])
+        copy     = PathList(original)
+        copy.append("/data/3DT2")
+        assert len(original) == 2
+        assert len(copy)     == 3
+
+    def test_keeps_input_order(self):
+        """Items come out in the same order they were given (no sorting at creation)."""
+        pl = PathList(["/data/FLAIR", "/data/T1w", "/data/3DT2"])
+        assert [p.name for p in pl] == ["FLAIR", "T1w", "3DT2"]
+
+
+class TestConvertToPath:
+    """Every way of adding an item converts it to Path."""
+
+    def test_append(self):
+        pl = PathList("/data/T1w")
+        pl.append("/data/FLAIR")
+        assert pl[1] == Path("/data/FLAIR")
+
+    def test_insert(self):
+        pl = PathList("/data/T1w")
+        pl.insert(0, "/data/FLAIR")
+        assert pl[0] == Path("/data/FLAIR")
+
+    def test_setitem(self):
+        pl = PathList(["/data/T1w", "/data/FLAIR"])
+        pl[1] = "/data/3DT2"
+        assert pl[1] == Path("/data/3DT2")
+
+    def test_slice_assignment(self):
+        pl = PathList(["/data/T1w", "/data/FLAIR"])
+        pl[1:] = ["/data/3DT2", "/data/dwi"]
+        assert pl == ["/data/T1w", "/data/3DT2", "/data/dwi"]
+
+    def test_non_path_raises(self):
+        """Only str and PathLike are accepted as items."""
+        with pytest.raises(TypeError):
+            PathList([1])
+        with pytest.raises(TypeError):
+            PathList("/data/T1w").append(1)
+
+
+class TestStrIsOnePath:
+    """A str is never split into characters.
+    With a plain list, `["a"] + "bc"` fails and `lst += "bc"` adds 'b' and 'c' as 2 items.
+    PathList treats a str as ONE path."""
+
+    def test_pathlist_plus_str(self):
+        pl = PathList("/data/T1w") + "/data/FLAIR"
+        assert pl == ["/data/T1w", "/data/FLAIR"]
+
+    def test_str_plus_pathlist(self):
+        pl = "/data/FLAIR" + PathList("/data/T1w")
+        assert pl == ["/data/FLAIR", "/data/T1w"]
+
+    def test_iadd(self):
+        pl = PathList("/data/T1w")
+        pl += "/data/FLAIR"
+        assert pl == ["/data/T1w", "/data/FLAIR"]
+
+    def test_extend(self):
+        pl = PathList("/data/T1w")
+        pl.extend("/data/FLAIR")
+        assert pl == ["/data/T1w", "/data/FLAIR"]
+
+
+class TestCompare:
+    """Lookups and comparisons accept str as well as Path."""
+
+    def test_in(self):
+        pl = PathList(["/data/T1w", "/data/FLAIR"])
+        assert "/data/FLAIR"       in     pl
+        assert Path("/data/FLAIR") in     pl
+        assert "/data/3DT2"        not in pl
+
+    def test_in_non_path_is_false(self):
+        """Looking for something that is not a path returns False, it does not raise."""
+        assert 3 not in PathList("/data/T1w")
+
+    def test_index(self):
+        pl = PathList(["/data/T1w", "/data/FLAIR"])
+        assert pl.index("/data/FLAIR") == 1
+
+    def test_remove(self):
+        pl = PathList(["/data/T1w", "/data/FLAIR"])
+        pl.remove("/data/T1w")
+        assert pl == ["/data/FLAIR"]
+
+    def test_equal_list(self):
+        assert PathList(["/data/T1w", "/data/FLAIR"]) == ["/data/T1w", "/data/FLAIR"]
+
+    def test_equal_tuple(self):
+        assert PathList(["/data/T1w", "/data/FLAIR"]) == ("/data/T1w", "/data/FLAIR")
+
+    def test_equal_pathlist(self):
+        assert PathList(["/data/T1w", "/data/FLAIR"]) == PathList(["/data/T1w", "/data/FLAIR"])
+
+    def test_not_equal(self):
+        pl = PathList(["/data/T1w", "/data/FLAIR"])
+        assert pl != ["/data/T1w"]  # different length
+        assert pl != [1, 2]         # not paths
+
+    def test_unhashable(self):
+        """A PathList is mutable, so like list it cannot be hashed (no use as dict key)."""
+        with pytest.raises(TypeError):
+            hash(PathList("/data/T1w"))
+
+
+class TestIndexing:
+    """pl[i] gives a Path, pl[a:b] gives a PathList."""
+
+    def test_returns_path(self):
+        pl = PathList(["/data/T1w", "/data/FLAIR"])
+        assert isinstance(pl[0], Path)
+
+    def test_negative(self):
+        pl = PathList(["/data/T1w", "/data/FLAIR"])
+        assert pl[-1] == Path("/data/FLAIR")
+
+    def test_slice_returns_pathlist(self):
+        pl = PathList(["/data/T1w", "/data/FLAIR", "/data/3DT2"])
+        assert isinstance(pl[1:], PathList)
+        assert pl[::-1] == ["/data/3DT2", "/data/FLAIR", "/data/T1w"]
+
+
+class TestNesting:
+    """A PathList can contain groups (nested PathList)."""
+
+    def test_lists_become_groups(self):
+        """A list inside the input becomes a nested PathList (a group).
+        len() counts the top-level items (2 groups), .count counts all paths (3)."""
+        pl = PathList([["/data/T1w", "/data/FLAIR"], ["/data/3DT2"]])
+        assert isinstance(pl[0], PathList)
+        assert isinstance(pl[1], PathList)
+        assert len(pl)  == 2
+        assert pl.count == 3
+
+    def test_flat(self):
+        """flat() removes the groups."""
+        pl = PathList([["/data/T1w", "/data/FLAIR"], ["/data/3DT2"]])
+        assert pl.flat() == ["/data/T1w", "/data/FLAIR", "/data/3DT2"]
+
+
+class TestDisplay:
+    """repr(), tree() and print()."""
+
+    def test_repr(self):
+        assert repr(PathList(["/data/T1w", ["/data/FLAIR"]])) == "PathList(['/data/T1w', ['/data/FLAIR']])"
+
+    def test_tree(self, session):
+        """tree() draws all paths like the `tree` command, from their common parent dir."""
+        mtw_file = PathList(session).gdir(r"_MPM_MTw$").gfile(NII)
+        assert mtw_file.tree().splitlines() == [
+            str(session),
+            "├── S11_MPM_MTw",
+            "│   ├── S11_MPM_MTw_e1.nii",
+            "│   ├── S11_MPM_MTw_e2.nii",
+            "│   └── S11_MPM_MTw_e3.nii",
+            "└── S12_MPM_MTw",
+            "    ├── S12_MPM_MTw_e1_ph.nii",
+            "    ├── S12_MPM_MTw_e2_ph.nii",
+            "    └── S12_MPM_MTw_e3_ph.nii",
+        ]
+
+    def test_print(self, session, capsys):
+        """print() writes tree() to the terminal."""
+        bold_dir = PathList(session).gdir(BOLD_DIR)
+        bold_dir.print()
+        assert capsys.readouterr().out == bold_dir.tree() + "\n"

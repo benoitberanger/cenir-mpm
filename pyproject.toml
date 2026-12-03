@@ -23,19 +23,29 @@ dependencies = [
 [dependency-groups]
 dev = [
     "pytest>=8",
+    "mypy>=1.10",
 ]
 
 [tool.setuptools.packages.find]
 where = ['src']
 
+[tool.setuptools.package-data]
+cenir = ["py.typed"]  # marker: the package has type hints, IDEs and type checkers use them
+
 [tool.setuptools.dynamic]
-readme = {file = ["README.md"]}
+readme  = {file = ["README.md"]}
 version = {attr = "cenir.__version__"}
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
-addopts = ["--import-mode=importlib"]
+testpaths  = ["tests"]
+pythonpath = ["tests"]  # so test files can `from fake_session import ...`
+addopts    = ["--import-mode=importlib"]
+
+[tool.mypy]
+python_version = "3.11"
+strict         = true
+mypy_path      = "$MYPY_CONFIG_FILE_DIR/src"
 
 [project.urls]
 Homepage = "https://github.com/benoitberanger/cenir-mpm"
-Issues = "https://github.com/benoitberanger/cenir-mpm/issues"
+Issues   = "https://github.com/benoitberanger/cenir-mpm/issues"
