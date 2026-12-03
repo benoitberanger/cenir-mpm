@@ -7,6 +7,7 @@ This file is NEVER run: it is only checked by mypy, from tests/test_typing.py.
     # type: ignore[code]     mypy fails if this line does NOT give this error (strict mode warns on unused ignores)
 """
 import os
+import re
 from pathlib import Path
 from typing import assert_type
 
@@ -30,6 +31,12 @@ assert_type("/data" / PathList("sub1")    , PathList)
 assert_type(Path("/data") / PathList("sub1"), PathList)
 assert_type(mpm_file.flat()               , PathList)
 assert_type(mpm_file[0:2]                 , PathList)
+
+# --- Search: several levels, OR list, expected number -----------------------------------------------
+assert_type(session.gdir("BOLD", "derivatives")         , PathList)
+assert_type(session.gdir(["_AP$", re.compile("_PA$")])  , PathList)
+assert_type(session.gfile("T1w", r"\.nii$", n=1)        , PathList)
+assert_type(session.gdir("T1w", "mni", missing_ok=True) , PathList)
 
 # --- Methods giving values -> list ------------------------------------------------------------------
 assert_type(mpm_file.exists()      , list[bool])
@@ -61,9 +68,12 @@ mpm_dir.mkdir(exist_ok=[True, False])              # keyword argument, one value
 mpm_file.symlink_to(PathList(["/a", "/b"]))        # one target per path
 
 # --- Errors the IDE must show -----------------------------------------------------------------------
-mpm_dir.with_sufix(".json")  # type: ignore[attr-defined]  # typo
-mpm_dir.with_suffix(3)       # type: ignore[arg-type]      # not a str
-mpm_dir.mkdir(parents="yes") # type: ignore[arg-type]      # not a bool (a str is ONE value, not a list of bool)
-mpm_dir.mkdir(mode="777")    # type: ignore[arg-type]      # not an int
-mpm_dir.glob()               # type: ignore[call-arg]      # missing pattern
-mpm_dir.exists(True)         # type: ignore[call-arg]      # exists() takes no argument
+mpm_dir.with_sufix(".json")           # type: ignore[attr-defined]  # typo
+mpm_dir.with_suffix(3)                # type: ignore[arg-type]      # not a str
+mpm_dir.mkdir(parents="yes")          # type: ignore[arg-type]      # not a bool (a str is ONE value, not a list of bool)
+mpm_dir.mkdir(mode="777")             # type: ignore[arg-type]      # not an int
+mpm_dir.glob()                        # type: ignore[call-arg]      # missing pattern
+mpm_dir.exists(True)                  # type: ignore[call-arg]      # exists() takes no argument
+session.gdir("T1w", n="2")            # type: ignore[arg-type]      # n is an int
+session.gdir(3)                       # type: ignore[arg-type]      # a pattern is a str or re.Pattern
+session.gdir("T1w", missing_ok="yes") # type: ignore[arg-type]      # missing_ok is a bool

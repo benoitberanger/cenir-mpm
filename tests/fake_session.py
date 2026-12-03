@@ -18,9 +18,15 @@ from pathlib import Path
 #
 #   Series numbers have gaps (no S01 S03 S06 S09 S14), like in a real session.
 #
+#   S02_T1w has 2 subdirs, `native/` and `mni/`, to search on 2 levels: gdir(T1W_DIR, MNI_DIR).
+#
 #   <tmp>/session/
 #   ├── S02_T1w/                                   single echo: no `_e1` in the file name
-#   │   └── S02_T1w.{json,nii.gz}                  compressed
+#   │   ├── S02_T1w.{json,nii.gz}                  compressed
+#   │   ├── mni/                                   subdir: the T1w normalized to the MNI template
+#   │   │   └── wS02_T1w.nii                       SPM prefix `w` : warped (normalized)
+#   │   └── native/                                subdir: the T1w segmented in its native space
+#   │       └── c1S02_T1w.nii                      SPM prefix `c1`: grey matter
 #   ├── S04_BOLD_run1_AP/
 #   │   └── S04_BOLD_run1_AP.{json,nii}
 #   ├── S05_BOLD_run1_PA/                          reverse phase encoding of run1
@@ -75,10 +81,20 @@ SERIES = [
     (16, "MPM_MTw",      3, Image.PHASE    , Nifti.PLAIN),
 ]
 
+# Subdirs of S02_T1w, for searches on several levels of dirs.
+# subdir name -> SPM prefix of the one file inside: <prefix>S02_T1w.nii
+T1W_SUBDIRS = {
+    "native": "c1",  # grey matter segmentation
+    "mni"   : "w",   # warped (normalized) to the MNI template
+}
+
 
 # --- regex to search the fake session ------------------------------------------------------------
 
 ALL_DIR        = r"^S\d+_"               # S02 .. S16, and the S99 file (skipped by gdir)
+T1W_DIR        = r"_T1w$"                # S02
+NATIVE_DIR     = r"^native$"             # inside S02
+MNI_DIR        = r"^mni$"                # inside S02
 BOLD_DIR       = r"_BOLD_run\d_AP$"      # S04, S07
 BOLD_REVPE_DIR = r"_BOLD_run\d_PA$"      # S05, S08
 PDW_DIR        = r"_MPM_PDw$"            # S12 S13 (not S10 S11 `_ND`, excluded by `$`)
@@ -88,6 +104,7 @@ MPM_ND_DIR     = r"_MPM_(PDw|MTw)_ND$"   # S10 S11          : not corrected
 NII            = r"\.nii$"               # .nii    only (not .nii.gz, not .json)
 NII_GZ         = r"\.nii\.gz$"           # .nii.gz only
 NIFTI          = r"\.nii(\.gz)?$"        # .nii and .nii.gz
+JSON           = r"\.json$"              # .json sidecars
 
 
 # --- write it ------------------------------------------------------------------------------------
@@ -102,5 +119,8 @@ def make_session(root: Path) -> Path:
             stem        = f"{d.name}{echo_suffix}{image.value}"
             (d / f"{stem}{nifti.value}").touch()
             (d / f"{stem}.json"       ).touch()
+    for subdir, prefix in T1W_SUBDIRS.items():
+        (root / "S02_T1w" / subdir).mkdir()
+        (root / "S02_T1w" / subdir / f"{prefix}S02_T1w.nii").touch()
     (root / "S99_BOLD_run1_AP").touch()
     return root

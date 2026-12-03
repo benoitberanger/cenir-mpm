@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import os
 import re
+import warnings
 from collections.abc import Callable, Iterable, Iterator, MutableSequence
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Self, TypeAlias, TypeVar, Union, overload
 
@@ -11,6 +13,8 @@ T = TypeVar("T")
 PathInput: TypeAlias = Union[str, os.PathLike[str], "PathList", Iterable[Any]]  # one path, or several (nested = groups)
 Item     : TypeAlias = Union[Path, "PathList"]                                  # an item of a PathList: a path, or a group
 Tree     : TypeAlias = dict[str, "Tree"]                                        # used by tree(): {name: {child name: {...}}}
+Regex    : TypeAlias = Union[str, re.Pattern[str]]                              # a regex, as str or compiled
+Pattern  : TypeAlias = Union[Regex, Iterable[Regex]]                            # a regex, or several: matched with OR
 
 # Argument of a Path method applied on every path: ONE value for all paths, or an Iterable with one value per item.
 # Typed for 2 levels (per item, then per path inside a group). Deeper groups work, but are not checked.
@@ -89,18 +93,75 @@ def _split(value: Any, n: int) -> list[Any]:
     return values
 
 
-def _scan(directory: Path, regex: re.Pattern[str], want_dir: bool) -> list[Path]:
-    """Entries of `directory` whose name matches `regex` (re.search), sorted by name."""
-    with os.scandir(directory) as entries:
-        found = sorted(
-            Path(entry.path)
-            for entry in entries
-            if regex.search(entry.name) and (entry.is_dir() if want_dir else entry.is_file())
-        )
-    if not found:
-        kind = "directory" if want_dir else "file"
-        raise FileNotFoundError(f"no {kind} matching {regex.pattern!r} in {directory}")
-    return found
+# --- Search: gdir() and gfile() ---------------------------------------------------------------------
+
+class SearchWarning(UserWarning):
+    """gdir() / gfile() found no match, or not the expected number `n`.
+    To make it an error: warnings.simplefilter("error", SearchWarning)"""
+
+
+def _compile(pattern: Pattern) -> list[re.Pattern[str]]:
+    """One regex -> [regex] ; a list of regex -> all of them (a name matching ANY of them is found: OR)."""
+    if isinstance(pattern, (str, re.Pattern)):
+        return [re.compile(pattern)]
+    regexes = [re.compile(p) for p in pattern]
+    if not regexes:
+        raise ValueError("empty list of patterns: give at least one regex")
+    return regexes
+
+
+def _check_n(n: int | None) -> None:
+    if n is None:
+        return
+    if not isinstance(n, int) or isinstance(n, bool):
+        raise TypeError(f"n must be an int or None, not {type(n).__name__}")
+    if n < 0:
+        raise ValueError(f"n must be >= 0, got {n}")
+
+
+@dataclass
+class _Level:
+    """One level of a search (one pattern), and what went wrong in it: shown as ONE warning per level."""
+    regexes   : list[re.Pattern[str]]                                   # a name matching ANY of them is found
+    want_dir  : bool                                                    # True: search dirs ; False: search files
+    n         : int | None                                              # expected matches in each dir ; None: at least 1
+    missing_ok: bool                                                    # True: a dir without any match is fine
+    searched  : int                    = 0                              # number of dirs searched
+    wrong     : list[tuple[Path, int]] = field(default_factory=list)    # (dir, number found), when not expected
+
+    def is_expected(self, found: int) -> bool:
+        if found == 0 and self.missing_ok:
+            return True
+        return found >= 1 if self.n is None else found == self.n
+
+    def scan(self, directory: Path) -> list[Path]:
+        """Entries of `directory` whose name matches ANY of the regexes (re.search), sorted by name.
+        Notes `directory` in `wrong` when the number found is not the expected one."""
+        with os.scandir(directory) as entries:
+            found = sorted(
+                Path(entry.path)
+                for entry in entries
+                if any(regex.search(entry.name) for regex in self.regexes)
+                and (entry.is_dir() if self.want_dir else entry.is_file())
+            )
+        self.searched += 1
+        if not self.is_expected(len(found)):
+            self.wrong.append((directory, len(found)))
+        return found
+
+    def warning(self) -> str:
+        """e.g.  '^mni$' : not the expected number of directories (at least 1) in 2 of 11 searched dirs:
+                     0 found in /data/session/S04_BOLD_run1_AP
+                     0 found in /data/session/S05_BOLD_run1_PA"""
+        patterns = " OR ".join(f"'{regex.pattern}'" for regex in self.regexes)  # as written in r"...": no doubled backslash
+        kind     = "directories" if self.want_dir else "files"
+        expected = "at least 1"  if self.n is None else f"n={self.n}"
+        if self.missing_ok and self.n is not None:  # (without n, missing_ok accepts any number: no warning)
+            expected += ", or 0"
+        dirs     = "dir" if self.searched == 1 else "dirs"
+        header   = f"{patterns} : not the expected number of {kind} ({expected}) in {len(self.wrong)} of {self.searched} searched {dirs}:"
+        lines    = [f"    {found} found in {directory}" for directory, found in self.wrong]
+        return "\n".join([header, *lines])
 
 
 class PathList(MutableSequence[Item]):
@@ -202,25 +263,68 @@ class PathList(MutableSequence[Item]):
 
     # --- Search ---------------------------------------------------------------------------------
 
-    def gdir(self, pattern: str | re.Pattern[str]) -> Self:
-        """Subdirectories whose name matches `pattern` (re.search).
-        Keeps the shape: a flat list of dirs gives a flat list of matching subdirs."""
-        return self._search(re.compile(pattern), want_dir=True, group=False)
+    def gdir(self, *patterns: Pattern, n: int | None = None, missing_ok: bool = False) -> Self:
+        """Subdirectories whose name matches the pattern (re.search).
+        Keeps the shape: a flat list of dirs gives a flat list of matching subdirs.
 
-    def gfile(self, pattern: str | re.Pattern[str]) -> Self:
-        """Files whose name matches `pattern` (re.search).
-        Adds one level: one group (PathList) of files per directory."""
-        return self._search(re.compile(pattern), want_dir=False, group=True)
+          gdir("T1w")                       dirs matching "T1w"
+          gdir("T1w", "raw")                then, inside them, dirs matching "raw"   ==  gdir("T1w").gdir("raw")
+          gdir(["T1w", "T2w"])              dirs matching "T1w" OR "T2w"
+          gdir("T1w", n=2)                  exactly 2 dirs expected, in each searched dir
+          gdir("T1w", missing_ok=True)      a searched dir without any match is fine (no warning)
 
-    def _search(self, regex: re.Pattern[str], want_dir: bool, group: bool) -> Self:
+        Not the expected number of matches -> a SearchWarning (one per pattern, listing the dirs concerned),
+        and the dirs found are returned anyway.
+        Without n: at least 1 expected. n only checks the last pattern. missing_ok applies to all patterns."""
+        return self._search_levels(patterns, n, missing_ok, last_is_file=False)
+
+    def gfile(self, *patterns: Pattern, n: int | None = None, missing_ok: bool = False) -> Self:
+        r"""Files whose name matches the LAST pattern (re.search); the patterns before it are subdirectories.
+        Adds one level: one group (PathList) of files per directory.
+
+          gfile(r"\.nii$")                  files matching ".nii$"
+          gfile("T1w", r"\.nii$")           in the dirs matching "T1w", files matching ".nii$"  ==  gdir("T1w").gfile(r"\.nii$")
+          gfile([r"\.nii$", r"\.json$"])    files matching ".nii$" OR ".json$"
+          gfile(r"\.nii$", n=6)             exactly 6 files expected, in each dir
+          gfile(r"\.nii$", missing_ok=True) a dir without any match is fine (no warning): it gives an empty group
+
+        Not the expected number of matches -> a SearchWarning (one per pattern, listing the dirs concerned),
+        and the files found are returned anyway (a dir without match gives an empty group).
+        Without n: at least 1 expected. n only checks the last pattern. missing_ok applies to all patterns."""
+        return self._search_levels(patterns, n, missing_ok, last_is_file=True)
+
+    def _search_levels(self, patterns: tuple[Pattern, ...], n: int | None, missing_ok: bool,
+                       last_is_file: bool) -> Self:
+        """One search per pattern, each one inside the dirs found by the previous one."""
+        if not patterns:
+            raise TypeError("give at least one pattern")
+        _check_n(n)
+        if not isinstance(missing_ok, bool):
+            raise TypeError(f"missing_ok must be a bool, not {type(missing_ok).__name__}")
+
+        *dir_patterns, last_pattern = patterns
+        levels  = [_Level(_compile(pattern), want_dir=True, n=None, missing_ok=missing_ok) for pattern in dir_patterns]
+        levels += [_Level(_compile(last_pattern), want_dir=not last_is_file, n=n, missing_ok=missing_ok)]
+
+        result = self
+        for level in levels:
+            is_last = level is levels[-1]
+            result  = result._search(level, group=is_last and last_is_file)
+
+        for level in levels:
+            if level.wrong:
+                warnings.warn(level.warning(), SearchWarning, stacklevel=3)  # 3: points to the line calling gdir() / gfile()
+        return result
+
+    def _search(self, level: _Level, group: bool) -> Self:
         out: list[Item] = []
         for item in self._data:
             if isinstance(item, PathList):
-                out.append(item._search(regex, want_dir, group))
+                out.append(item._search(level, group))
             elif group:
-                out.append(type(self)(_scan(item, regex, want_dir)))
+                out.append(type(self)(level.scan(item)))
             else:
-                out.extend(_scan(item, regex, want_dir))
+                out.extend(level.scan(item))
         return type(self)(out)
 
     # --- Path methods and attributes, applied on every path ----------------------------------------

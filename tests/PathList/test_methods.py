@@ -183,8 +183,9 @@ class TestReturnsPaths:
         assert mtw_dir.glob("*_e1*.nii").name == [["S15_MPM_MTw_e1.nii"], ["S16_MPM_MTw_e1_ph.nii"]]
 
     def test_iterdir(self, session):
+        """.iterdir gives files AND dirs, sorted (uppercase before lowercase)."""
         pl = PathList(session / "S02_T1w")
-        assert pl.iterdir().name == [["S02_T1w.json", "S02_T1w.nii.gz"]]
+        assert pl.iterdir().name == [["S02_T1w.json", "S02_T1w.nii.gz", "mni", "native"]]
 
 
 class TestActions:
