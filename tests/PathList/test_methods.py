@@ -8,7 +8,7 @@
 """
 import pytest
 
-from fake_session import BOLD_DIR, MTW_DIR, NIFTI
+from fake_session import Dir, File
 
 # the thing to test
 from cenir.path import PathList
@@ -38,7 +38,7 @@ class TestNameParent:
 
     def test_nested_keeps_groups(self, session):
         """On groups of files, .name and .parent have the same groups."""
-        mtw_file = PathList(session).gdir(MTW_DIR).gfile(NIFTI)
+        mtw_file = PathList(session).gdir(Dir.MTW).gfile(File.NIFTI)
         assert mtw_file.name == [
             ["S15_MPM_MTw_e1.nii",    "S15_MPM_MTw_e2.nii",    "S15_MPM_MTw_e3.nii"   ],
             ["S16_MPM_MTw_e1_ph.nii", "S16_MPM_MTw_e2_ph.nii", "S16_MPM_MTw_e3_ph.nii"],
@@ -50,8 +50,8 @@ class TestNameParent:
 
     def test_files_back_to_their_dir(self, session):
         """From files back to their dir: take the parent of the first file of each group."""
-        mtw_dir  = PathList(session).gdir(MTW_DIR)
-        mtw_file = mtw_dir.gfile(NIFTI)
+        mtw_dir  = PathList(session).gdir(Dir.MTW)
+        mtw_file = mtw_dir.gfile(File.NIFTI)
         assert PathList(group[0] for group in mtw_file).parent == mtw_dir
 
 
@@ -107,13 +107,13 @@ class TestExtension:
     def test_nested_keeps_groups(self, session):
         """On groups of files, the result has the same groups.
         BOLD run1 (S04) is .nii, BOLD run2 (S07) is .nii.gz."""
-        bold_file = PathList(session).gdir(BOLD_DIR).gfile(NIFTI)
+        bold_file = PathList(session).gdir(Dir.BOLD).gfile(File.NIFTI)
         assert bold_file.suffix == [[".nii"            ], [".nii.gz"         ]]
         assert bold_file.stem   == [["S04_BOLD_run1_AP"], ["S07_BOLD_run2_AP"]]
 
     def test_nifti_to_json_sidecar(self, session):
         """Main use: from nifti files (.nii or .nii.gz) to their .json sidecar, which exist."""
-        bold_json = PathList(session).gdir(BOLD_DIR).gfile(NIFTI).with_suffix(".json")
+        bold_json = PathList(session).gdir(Dir.BOLD).gfile(File.NIFTI).with_suffix(".json")
         assert bold_json.name      == [["S04_BOLD_run1_AP.json"], ["S07_BOLD_run2_AP.json"]]
         assert bold_json.is_file() == [[True                   ], [True                   ]]
 
@@ -142,7 +142,7 @@ class TestReturnsValues:
 
     def test_nested_keeps_groups(self, session):
         """On groups of files, the result has the same groups: here 2 groups of 1 file."""
-        bold_file = PathList(session).gdir(BOLD_DIR).gfile(NIFTI)
+        bold_file = PathList(session).gdir(Dir.BOLD).gfile(File.NIFTI)
         assert bold_file.is_file() == [[True], [True]]
 
 
@@ -169,7 +169,7 @@ class TestReturnsPaths:
         assert pl.with_name("mask.nii") == ["/data/sub1/mask.nii", "/data/sub2/mask.nii"]
 
     def test_relative_to(self, session):
-        pl = PathList(session).gdir(BOLD_DIR)
+        pl = PathList(session).gdir(Dir.BOLD)
         assert pl.relative_to(session) == ["S04_BOLD_run1_AP", "S07_BOLD_run2_AP"]
 
     def test_parents(self):
@@ -179,7 +179,7 @@ class TestReturnsPaths:
 
     def test_glob(self, session):
         """.glob gives one group per path, sorted (Path.glob gives them in any order)."""
-        mtw_dir = PathList(session).gdir(MTW_DIR)
+        mtw_dir = PathList(session).gdir(Dir.MTW)
         assert mtw_dir.glob("*_e1*.nii").name == [["S15_MPM_MTw_e1.nii"], ["S16_MPM_MTw_e1_ph.nii"]]
 
     def test_iterdir(self, session):
@@ -218,7 +218,7 @@ class TestActions:
 
     def test_symlink_to(self, session, tmp_path):
         """One link per nifti file, pointing to that file: the typical `link the raw data` step."""
-        bold_file = PathList(session).gdir(BOLD_DIR).gfile(NIFTI).flat()
+        bold_file = PathList(session).gdir(Dir.BOLD).gfile(File.NIFTI).flat()
         links     = tmp_path / PathList(bold_file.name)
         links.symlink_to(bold_file)  # one target per link
         assert links.is_symlink() == [True, True]

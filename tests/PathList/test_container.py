@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from fake_session import BOLD_DIR, MTW_DIR, NII
+from fake_session import Dir, File
 
 # the thing to test
 from cenir.path import PathList
@@ -207,7 +207,7 @@ class TestDisplay:
 
     def test_tree(self, session):
         """tree() draws all paths like the `tree` command, from their common parent dir."""
-        mtw_file = PathList(session).gdir(MTW_DIR).gfile(NII)
+        mtw_file = PathList(session).gdir(Dir.MTW).gfile(File.NII)
         assert mtw_file.tree().splitlines() == [
             str(session),
             "├── S15_MPM_MTw",
@@ -222,6 +222,6 @@ class TestDisplay:
 
     def test_print(self, session, capsys):
         """print() writes tree() to the terminal."""
-        bold_dir = PathList(session).gdir(BOLD_DIR)
+        bold_dir = PathList(session).gdir(Dir.BOLD)
         bold_dir.print()
         assert capsys.readouterr().out == bold_dir.tree() + "\n"

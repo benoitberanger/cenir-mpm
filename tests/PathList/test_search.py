@@ -12,11 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from fake_session import (
-    ALL_DIR, BOLD_DIR, BOLD_REVPE_DIR, MPM_DIR, MPM_ND_DIR, PDW_DIR,  # series dirs
-    T1W_DIR, NATIVE_DIR, MNI_DIR,                                     # the T1w dir, and its subdirs
-    NII, NII_GZ, NIFTI, JSON,                                         # files
-)
+from fake_session import Dir, File
 
 # the thing to test
 from cenir.path import PathList, SearchWarning
@@ -27,13 +23,13 @@ class TestGdir:
 
     # Each row: pattern  ->  names of the dirs gdir must return, sorted.
     @pytest.mark.parametrize("pattern, expected_dirs", [
-        (T1W_DIR,        ["S02_T1w"]),                            # the dir itself, not its subdirs
-        (BOLD_DIR,       ["S04_BOLD_run1_AP", "S07_BOLD_run2_AP"]),
-        (BOLD_REVPE_DIR, ["S05_BOLD_run1_PA", "S08_BOLD_run2_PA"]),
-        (PDW_DIR,        ["S12_MPM_PDw", "S13_MPM_PDw"]),         # S10 S11 `_ND` are excluded by `$`
-        (MPM_DIR,        ["S12_MPM_PDw", "S13_MPM_PDw",
-                          "S15_MPM_MTw", "S16_MPM_MTw"]),
-        (MPM_ND_DIR,     ["S10_MPM_PDw_ND", "S11_MPM_PDw_ND"]),
+        pytest.param(Dir.T1W,        ["S02_T1w"],                              id="Dir.T1W"       ),  # the dir itself, not its subdirs
+        pytest.param(Dir.BOLD,       ["S04_BOLD_run1_AP", "S07_BOLD_run2_AP"], id="Dir.BOLD"      ),
+        pytest.param(Dir.BOLD_REVPE, ["S05_BOLD_run1_PA", "S08_BOLD_run2_PA"], id="Dir.BOLD_REVPE"),
+        pytest.param(Dir.PDW,        ["S12_MPM_PDw", "S13_MPM_PDw"],           id="Dir.PDW"       ),  # S10 S11 `_ND` are excluded by `$`
+        pytest.param(Dir.MPM,        ["S12_MPM_PDw", "S13_MPM_PDw",
+                                      "S15_MPM_MTw", "S16_MPM_MTw"],           id="Dir.MPM"       ),
+        pytest.param(Dir.MPM_ND,     ["S10_MPM_PDw_ND", "S11_MPM_PDw_ND"],     id="Dir.MPM_ND"    ),
     ])
     def test_finds_expected_dirs(self, session, pattern, expected_dirs):
         """gdir returns the subdirectories whose name matches `pattern`, sorted by name."""
@@ -41,7 +37,7 @@ class TestGdir:
 
     def test_returns_flat_pathlist(self, session):
         """On 1 dir, gdir returns a flat PathList: Path items, no groups."""
-        bold_dir = PathList(session).gdir(BOLD_DIR)
+        bold_dir = PathList(session).gdir(Dir.BOLD)
         assert isinstance(bold_dir, PathList)
         assert isinstance(bold_dir[0], Path)
         assert isinstance(bold_dir[1], Path)
@@ -50,7 +46,7 @@ class TestGdir:
 
     def test_skips_files(self, session):
         """gdir returns only directories: the FILE S99_BOLD_run1_AP matches the pattern but is skipped."""
-        assert PathList(session).gdir(ALL_DIR).name == [
+        assert PathList(session).gdir(Dir.ALL).name == [
             "S02_T1w",
             "S04_BOLD_run1_AP",
             "S05_BOLD_run1_PA",
@@ -69,14 +65,14 @@ class TestGdir:
         Input : 2 groups, each containing the session dir.
         Output: 2 groups, each containing the 2 BOLD AP dirs."""
         nested = PathList([[session], [session]])
-        assert nested.gdir(BOLD_DIR).name == [
+        assert nested.gdir(Dir.BOLD).name == [
             ["S04_BOLD_run1_AP", "S07_BOLD_run2_AP"],
             ["S04_BOLD_run1_AP", "S07_BOLD_run2_AP"],
         ]
 
     def test_compiled_regex(self, session):
         """gdir accepts a re.Pattern as well as a str."""
-        assert PathList(session).gdir(re.compile(BOLD_DIR)).name == ["S04_BOLD_run1_AP", "S07_BOLD_run2_AP"]
+        assert PathList(session).gdir(re.compile(Dir.BOLD)).name == ["S04_BOLD_run1_AP", "S07_BOLD_run2_AP"]
 
     def test_no_match_warns(self, session):
         """No matching dir gives a SearchWarning (with the pattern in the message), and an empty PathList."""
@@ -87,7 +83,7 @@ class TestGdir:
     def test_missing_dir_raises(self, tmp_path):
         """Searching in a dir that does not exist is an error, not a warning."""
         with pytest.raises(FileNotFoundError):
-            PathList(tmp_path / "missing").gdir(BOLD_DIR)
+            PathList(tmp_path / "missing").gdir(Dir.BOLD)
 
 
 class TestGfile:
@@ -95,7 +91,7 @@ class TestGfile:
 
     def test_one_group_per_dir(self, session):
         """gfile on 2 dirs returns 2 groups: the files of each dir stay together."""
-        pdw_file = PathList(session).gdir(PDW_DIR).gfile(NII)
+        pdw_file = PathList(session).gdir(Dir.PDW).gfile(File.NII)
 
         assert len(pdw_file)  == 2   # 2 groups
         assert pdw_file.count == 12  # 12 files in total
@@ -123,7 +119,7 @@ class TestGfile:
 
     def test_all_mpm(self, session):
         """Number of .nii files in each distortion-corrected MPM dir."""
-        mpm_file = PathList(session).gdir(MPM_DIR).gfile(NII)
+        mpm_file = PathList(session).gdir(Dir.MPM).gfile(File.NII)
         assert [len(group) for group in mpm_file] == [
             6,  # S12_MPM_PDw  magnitude
             6,  # S13_MPM_PDw  phase
@@ -134,7 +130,7 @@ class TestGfile:
 
     def test_all_series(self, session):
         """Number of nifti files (.nii and .nii.gz) in every dir of the session."""
-        all_file = PathList(session).gdir(ALL_DIR).gfile(NIFTI)
+        all_file = PathList(session).gdir(Dir.ALL).gfile(File.NIFTI)
         assert [len(group) for group in all_file] == [
             1,  # S02_T1w           .nii.gz
             1,  # S04_BOLD_run1_AP
@@ -153,7 +149,7 @@ class TestGfile:
     def test_no_match_warns(self, session):
         """A dir without any matching file gives a SearchWarning, and an empty group: still one group per dir."""
         with pytest.warns(SearchWarning, match="dcm"):
-            dcm_file = PathList(session).gdir(BOLD_DIR).gfile(r"\.dcm$")
+            dcm_file = PathList(session).gdir(Dir.BOLD).gfile(r"\.dcm$")
         assert dcm_file == [[], []]
 
 
@@ -163,29 +159,29 @@ class TestCompressedNifti:
 
     def test_nii_finds_plain_only(self, session):
         """`\\.nii$` finds S04 `.nii`, but not S07 `.nii.gz`: S07 has no match, so it warns."""
-        assert PathList(session / "S04_BOLD_run1_AP").gfile(NII).name == [["S04_BOLD_run1_AP.nii"]]
+        assert PathList(session / "S04_BOLD_run1_AP").gfile(File.NII).name == [["S04_BOLD_run1_AP.nii"]]
         with pytest.warns(SearchWarning):
-            PathList(session / "S07_BOLD_run2_AP").gfile(NII)
+            PathList(session / "S07_BOLD_run2_AP").gfile(File.NII)
 
     def test_nii_gz_finds_compressed_only(self, session):
         """`\\.nii\\.gz$` finds S07 `.nii.gz`, but not S04 `.nii`: S04 has no match, so it warns."""
-        assert PathList(session / "S07_BOLD_run2_AP").gfile(NII_GZ).name == [["S07_BOLD_run2_AP.nii.gz"]]
+        assert PathList(session / "S07_BOLD_run2_AP").gfile(File.NII_GZ).name == [["S07_BOLD_run2_AP.nii.gz"]]
         with pytest.warns(SearchWarning):
-            PathList(session / "S04_BOLD_run1_AP").gfile(NII_GZ)
+            PathList(session / "S04_BOLD_run1_AP").gfile(File.NII_GZ)
 
     def test_nifti_finds_both(self, session):
         """`\\.nii(\\.gz)?$` finds both: one group per BOLD dir, whatever the compression."""
-        bold_file = PathList(session).gdir(BOLD_DIR).gfile(NIFTI)
+        bold_file = PathList(session).gdir(Dir.BOLD).gfile(File.NIFTI)
         assert bold_file.name == [["S04_BOLD_run1_AP.nii"], ["S07_BOLD_run2_AP.nii.gz"]]
 
     def test_without_dollar_matches_both(self, session):
         """Pitfall: matching uses re.search, so `\\.nii` without `$` also matches `.nii.gz`."""
-        bold_file = PathList(session).gdir(BOLD_DIR).gfile(r"\.nii")
+        bold_file = PathList(session).gdir(Dir.BOLD).gfile(r"\.nii")
         assert bold_file.name == [["S04_BOLD_run1_AP.nii"], ["S07_BOLD_run2_AP.nii.gz"]]
 
     def test_json_is_never_matched(self, session):
         """The `.json` sidecar of a compressed series is not matched by the nifti regex."""
-        assert PathList(session / "S02_T1w").gfile(NIFTI).name == [["S02_T1w.nii.gz"]]
+        assert PathList(session / "S02_T1w").gfile(File.NIFTI).name == [["S02_T1w.nii.gz"]]
 
 
 class TestSeveralPatterns:
@@ -193,31 +189,31 @@ class TestSeveralPatterns:
     For gfile, the LAST pattern is for files, the ones before are for dirs."""
 
     def test_gdir_same_as_chained(self, session):
-        """gdir(T1W_DIR, MNI_DIR) searches "mni" inside the T1w dir."""
+        """gdir(Dir.T1W, Dir.MNI) searches "mni" inside the T1w dir."""
         root = PathList(session)
-        assert root.gdir(T1W_DIR, MNI_DIR) == root.gdir(T1W_DIR).gdir(MNI_DIR)
-        assert root.gdir(T1W_DIR, MNI_DIR) == [session / "S02_T1w" / "mni"]
+        assert root.gdir(Dir.T1W, Dir.MNI) == root.gdir(Dir.T1W).gdir(Dir.MNI)
+        assert root.gdir(Dir.T1W, Dir.MNI) == [session / "S02_T1w" / "mni"]
 
     def test_gfile_same_as_chained(self, session):
         """gfile(dir pattern, file pattern) == gdir(dir pattern).gfile(file pattern)."""
         root = PathList(session)
-        assert root.gfile(BOLD_DIR, NIFTI) == root.gdir(BOLD_DIR).gfile(NIFTI)
-        assert root.gfile(BOLD_DIR, NIFTI).name == [["S04_BOLD_run1_AP.nii"], ["S07_BOLD_run2_AP.nii.gz"]]
+        assert root.gfile(Dir.BOLD, File.NIFTI) == root.gdir(Dir.BOLD).gfile(File.NIFTI)
+        assert root.gfile(Dir.BOLD, File.NIFTI).name == [["S04_BOLD_run1_AP.nii"], ["S07_BOLD_run2_AP.nii.gz"]]
 
     def test_gfile_three_levels(self, session):
-        """gfile(T1W_DIR, MNI_DIR, NII): the T1w dir, then its "mni" subdir, then the .nii files in it."""
+        """gfile(Dir.T1W, Dir.MNI, File.NII): the T1w dir, then its "mni" subdir, then the .nii files in it."""
         root = PathList(session)
-        assert root.gfile(T1W_DIR, MNI_DIR, NII) == root.gdir(T1W_DIR).gdir(MNI_DIR).gfile(NII)
-        assert root.gfile(T1W_DIR, MNI_DIR, NII) == [[session / "S02_T1w" / "mni" / "wS02_T1w.nii"]]
+        assert root.gfile(Dir.T1W, Dir.MNI, File.NII) == root.gdir(Dir.T1W).gdir(Dir.MNI).gfile(File.NII)
+        assert root.gfile(Dir.T1W, Dir.MNI, File.NII) == [[session / "S02_T1w" / "mni" / "wS02_T1w.nii"]]
 
     def test_gfile_stays_in_its_dir(self, session):
         """gfile does not look into subdirs: the files of mni/ and native/ are not found from S02_T1w."""
-        assert PathList(session).gfile(T1W_DIR, NIFTI).name == [["S02_T1w.nii.gz"]]
+        assert PathList(session).gfile(Dir.T1W, File.NIFTI).name == [["S02_T1w.nii.gz"]]
 
     def test_no_match_in_a_dir_level(self, session):
         """No dir matching the first pattern: it warns for that pattern, and there is nothing to search further."""
         with pytest.warns(SearchWarning) as warned:
-            found = PathList(session).gdir("nope", MNI_DIR)
+            found = PathList(session).gdir("nope", Dir.MNI)
         assert found == []
         assert len(warned) == 1
         assert "'nope'" in str(warned[0].message)
@@ -231,22 +227,22 @@ class TestOrList:
     """A list of patterns = OR: a name matching ANY of them is found."""
 
     def test_gdir_or(self, session):
-        bold_dir = PathList(session).gdir([BOLD_DIR, BOLD_REVPE_DIR])
+        bold_dir = PathList(session).gdir([Dir.BOLD, Dir.BOLD_REVPE])
         assert bold_dir.name == ["S04_BOLD_run1_AP", "S05_BOLD_run1_PA", "S07_BOLD_run2_AP", "S08_BOLD_run2_PA"]
 
     def test_gfile_or(self, session):
         """In one dir, `.nii.gz` OR `.json`: both files of the T1w."""
-        assert PathList(session / "S02_T1w").gfile([NII_GZ, JSON]).name == [["S02_T1w.json", "S02_T1w.nii.gz"]]
+        assert PathList(session / "S02_T1w").gfile([File.NII_GZ, File.JSON]).name == [["S02_T1w.json", "S02_T1w.nii.gz"]]
 
     def test_compiled_regex_in_list(self, session):
         """str and re.Pattern can be mixed in the list, and a re.Pattern keeps its flags (here: ignore case)."""
         bold_revpe_lowercase = re.compile(r"_bold_run\d_pa$", re.IGNORECASE)
-        bold_dir = PathList(session).gdir([BOLD_DIR, bold_revpe_lowercase])
+        bold_dir = PathList(session).gdir([Dir.BOLD, bold_revpe_lowercase])
         assert bold_dir.name == ["S04_BOLD_run1_AP", "S05_BOLD_run1_PA", "S07_BOLD_run2_AP", "S08_BOLD_run2_PA"]
 
     def test_or_then_level(self, session):
         """A list can be one level among several: the 4 BOLD dirs (AP OR PA), then their nifti file."""
-        bold_file = PathList(session).gfile([BOLD_DIR, BOLD_REVPE_DIR], NIFTI)
+        bold_file = PathList(session).gfile([Dir.BOLD, Dir.BOLD_REVPE], File.NIFTI)
         assert bold_file.name == [
             ["S04_BOLD_run1_AP.nii"   ],
             ["S05_BOLD_run1_PA.nii"   ],
@@ -255,21 +251,21 @@ class TestOrList:
         ]
 
     def test_matching_several_patterns_is_found_once(self, session):
-        """S04 and S07 match both BOLD_DIR and "_BOLD_": they are returned once, not twice."""
-        bold_dir = PathList(session).gdir([BOLD_DIR, "_BOLD_"])
+        """S04 and S07 match both Dir.BOLD and "_BOLD_": they are returned once, not twice."""
+        bold_dir = PathList(session).gdir([Dir.BOLD, "_BOLD_"])
         assert bold_dir.name == ["S04_BOLD_run1_AP", "S05_BOLD_run1_PA", "S07_BOLD_run2_AP", "S08_BOLD_run2_PA"]
 
     def test_list_is_not_levels(self, session):
         """Pitfall: the brackets change everything.
-            gdir( T1W_DIR, MNI_DIR )    2 levels : "mni" INSIDE the T1w dir
-            gdir([T1W_DIR, MNI_DIR])    1 level  : T1w dir OR "mni", side by side (there is no "mni" at the top)"""
+            gdir( Dir.T1W, Dir.MNI )    2 levels : "mni" INSIDE the T1w dir
+            gdir([Dir.T1W, Dir.MNI])    1 level  : T1w dir OR "mni", side by side (there is no "mni" at the top)"""
         root = PathList(session)
-        assert root.gdir( T1W_DIR, MNI_DIR ) == [session / "S02_T1w" / "mni"]
-        assert root.gdir([T1W_DIR, MNI_DIR]) == [session / "S02_T1w"]
+        assert root.gdir( Dir.T1W, Dir.MNI ) == [session / "S02_T1w" / "mni"]
+        assert root.gdir([Dir.T1W, Dir.MNI]) == [session / "S02_T1w"]
 
     def test_or_as_last_level(self, session):
         """In the T1w dir, "native" OR "mni": both subdirs, sorted by name."""
-        assert PathList(session).gdir(T1W_DIR, [NATIVE_DIR, MNI_DIR]).name == ["mni", "native"]
+        assert PathList(session).gdir(Dir.T1W, [Dir.NATIVE, Dir.MNI]).name == ["mni", "native"]
 
     def test_empty_list_raises(self, session):
         with pytest.raises(ValueError):
@@ -281,26 +277,26 @@ class TestExpectedNumber:
     Without n: at least 1 match expected. The matches found are always returned."""
 
     def test_gdir_right_n(self, session, recwarn):
-        bold_dir = PathList(session).gdir(BOLD_DIR, n=2)
+        bold_dir = PathList(session).gdir(Dir.BOLD, n=2)
         assert len(bold_dir) == 2
         assert len(recwarn) == 0  # no warning
 
     def test_gdir_wrong_n_warns(self, session):
         with pytest.warns(SearchWarning, match=r"number of directories \(n=3\)"):
-            bold_dir = PathList(session).gdir(BOLD_DIR, n=3)
+            bold_dir = PathList(session).gdir(Dir.BOLD, n=3)
         assert len(bold_dir) == 2  # returned anyway
 
     def test_gfile_n_is_per_dir(self, session, recwarn):
         """For gfile, n is checked in each dir: 6 echoes in S12, and 6 in S13.
-        n only checks the LAST pattern: PDW_DIR finds 2 dirs, and that is not compared to n=6."""
-        pdw_file = PathList(session).gfile(PDW_DIR, NII, n=6)
+        n only checks the LAST pattern: Dir.PDW finds 2 dirs, and that is not compared to n=6."""
+        pdw_file = PathList(session).gfile(Dir.PDW, File.NII, n=6)
         assert pdw_file.count == 12
         assert len(recwarn) == 0  # no warning
 
     def test_gfile_wrong_n_lists_the_dirs(self, session):
         """MPM: PDw dirs have 6 echoes, MTw dirs have 3: n=6 gives ONE warning, listing the 2 MTw dirs only."""
         with pytest.warns(SearchWarning) as warned:
-            mpm_file = PathList(session).gfile(MPM_DIR, NII, n=6)
+            mpm_file = PathList(session).gfile(Dir.MPM, File.NII, n=6)
         assert len(warned) == 1
         assert str(warned[0].message) == "\n".join([
             r"'\.nii$' : not the expected number of files (n=6) in 2 of 4 searched dirs:",
@@ -322,7 +318,7 @@ class TestExpectedNumber:
     ])
     def test_invalid_n_raises(self, session, n, error):
         with pytest.raises(error):
-            PathList(session).gdir(BOLD_DIR, n=n)
+            PathList(session).gdir(Dir.BOLD, n=n)
 
 
 class TestWarningMessage:
@@ -331,7 +327,7 @@ class TestWarningMessage:
     def test_one_warning_listing_the_dirs(self, session):
         """Only S02_T1w has a `mni/` subdir: the 10 other series dirs are listed in ONE warning."""
         with pytest.warns(SearchWarning) as warned:
-            mni_dir = PathList(session).gdir(ALL_DIR, MNI_DIR)
+            mni_dir = PathList(session).gdir(Dir.ALL, Dir.MNI)
         assert mni_dir == [session / "S02_T1w" / "mni"]  # found anyway
         assert len(warned) == 1
         assert str(warned[0].message) == "\n".join([
@@ -358,18 +354,18 @@ class TestWarningMessage:
         ])
 
     def test_chained_warns_the_same(self, session):
-        """gdir(ALL_DIR, MNI_DIR) and gdir(ALL_DIR).gdir(MNI_DIR) give the same warning."""
+        """gdir(Dir.ALL, Dir.MNI) and gdir(Dir.ALL).gdir(Dir.MNI) give the same warning."""
         with pytest.warns(SearchWarning) as warned_levels:
-            PathList(session).gdir(ALL_DIR, MNI_DIR)
+            PathList(session).gdir(Dir.ALL, Dir.MNI)
         with pytest.warns(SearchWarning) as warned_chained:
-            PathList(session).gdir(ALL_DIR).gdir(MNI_DIR)
+            PathList(session).gdir(Dir.ALL).gdir(Dir.MNI)
         assert str(warned_levels[0].message) == str(warned_chained[0].message)
 
     def test_one_warning_per_wrong_pattern(self, session):
         """2 patterns with a problem -> 2 warnings, in the order of the patterns.
         `mni/` is missing in 10 series dirs ; then, in S02_T1w/mni/, there is no .json file."""
         with pytest.warns(SearchWarning) as warned:
-            PathList(session).gfile(ALL_DIR, MNI_DIR, JSON)
+            PathList(session).gfile(Dir.ALL, Dir.MNI, File.JSON)
         assert len(warned) == 2
         assert str(warned[0].message).startswith("'^mni$' : ")
         assert str(warned[1].message).startswith(r"'\.json$' : ")
@@ -399,34 +395,34 @@ class TestMissingOk:
     Use it when you know some dirs will not match, e.g. `mni/` exists only in S02_T1w."""
 
     def test_gdir(self, session, recwarn):
-        mni_dir = PathList(session).gdir(ALL_DIR, MNI_DIR, missing_ok=True)
+        mni_dir = PathList(session).gdir(Dir.ALL, Dir.MNI, missing_ok=True)
         assert mni_dir == [session / "S02_T1w" / "mni"]
         assert len(recwarn) == 0  # no warning
 
     def test_gfile_gives_empty_groups(self, session, recwarn):
         """A dir without match still gives its group, empty: still one group per dir."""
-        dcm_file = PathList(session).gfile(BOLD_DIR, r"\.dcm$", missing_ok=True)
+        dcm_file = PathList(session).gfile(Dir.BOLD, r"\.dcm$", missing_ok=True)
         assert dcm_file == [[], []]
         assert len(recwarn) == 0  # no warning
 
     def test_applies_to_every_pattern(self, session, recwarn):
         """missing_ok is for all the patterns, the dir patterns and the last one:
-          MNI_DIR : `mni/` is missing in 10 of the 11 series dirs
-          JSON    : `mni/` has no .json file  ->  its group is empty"""
-        mni_json = PathList(session).gfile(ALL_DIR, MNI_DIR, JSON, missing_ok=True)
+          Dir.MNI   : `mni/` is missing in 10 of the 11 series dirs
+          File.JSON : `mni/` has no .json file  ->  its group is empty"""
+        mni_json = PathList(session).gfile(Dir.ALL, Dir.MNI, File.JSON, missing_ok=True)
         assert mni_json == [[]]
         assert len(recwarn) == 0  # no warning
 
     def test_with_n_zero_is_fine(self, session, recwarn):
         """With n, 0 OR n matches are fine: each series dir has 0 or 1 `mni/` subdir, and `mni/` has 1 .nii."""
-        mni_file = PathList(session).gfile(ALL_DIR, MNI_DIR, NII, n=1, missing_ok=True)
+        mni_file = PathList(session).gfile(Dir.ALL, Dir.MNI, File.NII, n=1, missing_ok=True)
         assert mni_file.name == [["wS02_T1w.nii"]]
         assert len(recwarn) == 0  # no warning
 
     def test_with_n_other_number_warns(self, session):
         """With n, 0 OR n matches are fine: MTw dirs have 3 echoes, not 0 nor 6, so they still warn."""
         with pytest.warns(SearchWarning, match=r"\(n=6, or 0\) in 2 of 4 searched dirs"):
-            PathList(session).gfile(MPM_DIR, NII, n=6, missing_ok=True)
+            PathList(session).gfile(Dir.MPM, File.NII, n=6, missing_ok=True)
 
     def test_pitfall_hides_typos(self, session, recwarn):
         """Pitfall: missing_ok=True also hides a typo, the result is silently empty.
@@ -437,4 +433,4 @@ class TestMissingOk:
 
     def test_must_be_bool(self, session):
         with pytest.raises(TypeError):
-            PathList(session).gdir(BOLD_DIR, missing_ok="yes")
+            PathList(session).gdir(Dir.BOLD, missing_ok="yes")

@@ -2,11 +2,11 @@
 
 The `session` fixture (in conftest.py) writes it in a temp dir, fresh for each test.
 """
-from enum import Enum
+from enum import Enum, StrEnum
 from pathlib import Path
 
 
-# --- fake MRI session, written in a temp dir ----------------------------------------------------
+# --- fake MRI session, written in a temp dir -----------------------------------------------------
 #
 #   Notation, like in bash:
 #     `.{json,nii}`  -> 2 files per echo: `.json` and `.nii`
@@ -18,7 +18,7 @@ from pathlib import Path
 #
 #   Series numbers have gaps (no S01 S03 S06 S09 S14), like in a real session.
 #
-#   S02_T1w has 2 subdirs, `native/` and `mni/`, to search on 2 levels: gdir(T1W_DIR, MNI_DIR).
+#   S02_T1w has 2 subdirs, `native/` and `mni/`, to search on 2 levels: gdir(Dir.T1W, Dir.MNI).
 #
 #   <tmp>/session/
 #   ├── S02_T1w/                                   single echo: no `_e1` in the file name
@@ -89,23 +89,28 @@ T1W_SUBDIRS = {
 }
 
 
-# --- regex to search the fake session ------------------------------------------------------------
+# --- regex to search the fake session: Dir.xxx and File.xxx --------------------------------------
 
-ALL_DIR        = r"^S\d+_"               # S02 .. S16, and the S99 file (skipped by gdir)
-T1W_DIR        = r"_T1w$"                # S02
-NATIVE_DIR     = r"^native$"             # inside S02
-MNI_DIR        = r"^mni$"                # inside S02
-BOLD_DIR       = r"_BOLD_run\d_AP$"      # S04, S07
-BOLD_REVPE_DIR = r"_BOLD_run\d_PA$"      # S05, S08
-PDW_DIR        = r"_MPM_PDw$"            # S12 S13 (not S10 S11 `_ND`, excluded by `$`)
-MTW_DIR        = r"_MPM_MTw$"            # S15 S16
-MPM_DIR        = r"_MPM_(PDw|MTw)$"      # S12 S13, S15 S16 : distortion corrected
-MPM_ND_DIR     = r"_MPM_(PDw|MTw)_ND$"   # S10 S11          : not corrected
-NII            = r"\.nii$"               # .nii    only (not .nii.gz, not .json)
-NII_GZ         = r"\.nii\.gz$"           # .nii.gz only
-NIFTI          = r"\.nii(\.gz)?$"        # .nii and .nii.gz
-JSON           = r"\.json$"              # .json sidecars
+class Dir(StrEnum):
+    """Regex of the dirs of the fake session. Members ARE str: gdir(Dir.BOLD) works as is."""
+    ALL        = r"^S\d+_"               # S02 .. S16, and the S99 file (skipped by gdir)
+    T1W        = r"_T1w$"                # S02
+    NATIVE     = r"^native$"             # inside S02
+    MNI        = r"^mni$"                # inside S02
+    BOLD       = r"_BOLD_run\d_AP$"      # S04, S07
+    BOLD_REVPE = r"_BOLD_run\d_PA$"      # S05, S08
+    PDW        = r"_MPM_PDw$"            # S12 S13 (not S10 S11 `_ND`, excluded by `$`)
+    MTW        = r"_MPM_MTw$"            # S15 S16
+    MPM        = r"_MPM_(PDw|MTw)$"      # S12 S13, S15 S16 : distortion corrected
+    MPM_ND     = r"_MPM_(PDw|MTw)_ND$"   # S10 S11          : not corrected
 
+
+class File(StrEnum):
+    """Regex of the files of the fake session. Members ARE str: gfile(File.NII) works as is."""
+    NII        = r"\.nii$"               # .nii    only (not .nii.gz, not .json)
+    NII_GZ     = r"\.nii\.gz$"           # .nii.gz only
+    NIFTI      = r"\.nii(\.gz)?$"        # .nii and .nii.gz
+    JSON       = r"\.json$"              # .json sidecars
 
 # --- write it ------------------------------------------------------------------------------------
 
