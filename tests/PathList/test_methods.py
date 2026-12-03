@@ -61,11 +61,11 @@ class TestExtension:
 
     # Each row: file name  ->  its suffix and its stem.
     @pytest.mark.parametrize("name, suffix, stem", [
-        ("T1w.nii",        ".nii",    "T1w"        ),
-        ("T1w.nii.gz",     ".nii.gz", "T1w"        ),  # pathlib: ".gz", "T1w.nii"
-        ("T1w.json",       ".json",   "T1w"        ),
-        ("archive.tar.gz", ".gz",     "archive.tar"),  # only .nii.gz is special, like pathlib here
-        ("S02_T1w",        "",        "S02_T1w"    ),  # a dir: no extension
+        pytest.param("T1w.nii",        ".nii",    "T1w",         id=".nii"                          ),
+        pytest.param("T1w.nii.gz",     ".nii.gz", "T1w",         id=".nii.gz is ONE extension"      ),  # pathlib: ".gz", "T1w.nii"
+        pytest.param("T1w.json",       ".json",   "T1w",         id=".json"                         ),
+        pytest.param("archive.tar.gz", ".gz",     "archive.tar", id=".tar.gz is not nifti: .gz only"),  # only .nii.gz is special, like pathlib here
+        pytest.param("S02_T1w",        "",        "S02_T1w",     id="no extension"                  ),  # a dir
     ])
     def test_suffix_and_stem(self, name, suffix, stem):
         pl = PathList(f"/data/{name}")
@@ -74,11 +74,11 @@ class TestExtension:
 
     # Each row: file name, new suffix  ->  new file name.
     @pytest.mark.parametrize("name, new_suffix, new_name", [
-        ("T1w.nii",    ".json",   "T1w.json"  ),
-        ("T1w.nii.gz", ".json",   "T1w.json"  ),  # pathlib: "T1w.nii.json"
-        ("T1w.json",   ".nii.gz", "T1w.nii.gz"),
-        ("T1w.nii.gz", ".nii",    "T1w.nii"   ),  # gz -> plain
-        ("T1w.nii.gz", "",        "T1w"       ),  # "" removes the extension
+        pytest.param("T1w.nii",    ".json",   "T1w.json",   id=".nii -> .json"          ),
+        pytest.param("T1w.nii.gz", ".json",   "T1w.json",   id=".nii.gz -> .json"       ),  # pathlib: "T1w.nii.json"
+        pytest.param("T1w.json",   ".nii.gz", "T1w.nii.gz", id=".json -> .nii.gz"       ),
+        pytest.param("T1w.nii.gz", ".nii",    "T1w.nii",    id=".nii.gz -> .nii"        ),  # gz -> plain
+        pytest.param("T1w.nii.gz", "",        "T1w",        id=".nii.gz -> no extension"),  # "" removes the extension
     ])
     def test_with_suffix(self, name, new_suffix, new_name):
         pl = PathList(f"/data/{name}").with_suffix(new_suffix)
@@ -86,9 +86,9 @@ class TestExtension:
 
     # Each row: file name, new stem  ->  new file name.
     @pytest.mark.parametrize("name, new_stem, new_name", [
-        ("T1w.nii",    "T2w", "T2w.nii"   ),
-        ("T1w.nii.gz", "T2w", "T2w.nii.gz"),  # pathlib: "T2w.gz"
-        ("T1w.json",   "T2w", "T2w.json"  ),
+        pytest.param("T1w.nii",    "T2w", "T2w.nii",    id=".nii"   ),
+        pytest.param("T1w.nii.gz", "T2w", "T2w.nii.gz", id=".nii.gz"),  # pathlib: "T2w.gz"
+        pytest.param("T1w.json",   "T2w", "T2w.json",   id=".json"  ),
     ])
     def test_with_stem(self, name, new_stem, new_name):
         pl = PathList(f"/data/{name}").with_stem(new_stem)
