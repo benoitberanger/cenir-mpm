@@ -8,7 +8,7 @@
 """
 import pytest
 
-from fake_session import BOLD_DIR, NIFTI
+from fake_session import BOLD_DIR, MTW_DIR, NIFTI
 
 # the thing to test
 from cenir.path import PathList
@@ -38,7 +38,7 @@ class TestNameParent:
 
     def test_nested_keeps_groups(self, session):
         """On groups of files, .name and .parent have the same groups."""
-        mtw_file = PathList(session).gdir(r"_MPM_MTw$").gfile(NIFTI)
+        mtw_file = PathList(session).gdir(MTW_DIR).gfile(NIFTI)
         assert mtw_file.name == [
             ["S15_MPM_MTw_e1.nii",    "S15_MPM_MTw_e2.nii",    "S15_MPM_MTw_e3.nii"   ],
             ["S16_MPM_MTw_e1_ph.nii", "S16_MPM_MTw_e2_ph.nii", "S16_MPM_MTw_e3_ph.nii"],
@@ -50,7 +50,7 @@ class TestNameParent:
 
     def test_files_back_to_their_dir(self, session):
         """From files back to their dir: take the parent of the first file of each group."""
-        mtw_dir  = PathList(session).gdir(r"_MPM_MTw$")
+        mtw_dir  = PathList(session).gdir(MTW_DIR)
         mtw_file = mtw_dir.gfile(NIFTI)
         assert PathList(group[0] for group in mtw_file).parent == mtw_dir
 
@@ -179,7 +179,7 @@ class TestReturnsPaths:
 
     def test_glob(self, session):
         """.glob gives one group per path, sorted (Path.glob gives them in any order)."""
-        mtw_dir = PathList(session).gdir(r"_MPM_MTw$")
+        mtw_dir = PathList(session).gdir(MTW_DIR)
         assert mtw_dir.glob("*_e1*.nii").name == [["S15_MPM_MTw_e1.nii"], ["S16_MPM_MTw_e1_ph.nii"]]
 
     def test_iterdir(self, session):

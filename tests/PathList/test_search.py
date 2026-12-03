@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from fake_session import ALL_DIR, BOLD_DIR, BOLD_REVPE_DIR, MPM_DIR, MPM_ND_DIR, NII, NII_GZ, NIFTI
+from fake_session import ALL_DIR, BOLD_DIR, BOLD_REVPE_DIR, MPM_DIR, MPM_ND_DIR, NII, NII_GZ, NIFTI, PDW_DIR
 
 # the thing to test
 from cenir.path import PathList
@@ -17,7 +17,7 @@ class TestGdir:
     @pytest.mark.parametrize("pattern, expected_dirs", [
         (BOLD_DIR,       ["S04_BOLD_run1_AP", "S07_BOLD_run2_AP"]),
         (BOLD_REVPE_DIR, ["S05_BOLD_run1_PA", "S08_BOLD_run2_PA"]),
-        (r"_MPM_PDw$",   ["S12_MPM_PDw", "S13_MPM_PDw"]),         # S10 S11 `_ND` are excluded by `$`
+        (PDW_DIR,        ["S12_MPM_PDw", "S13_MPM_PDw"]),         # S10 S11 `_ND` are excluded by `$`
         (MPM_DIR,        ["S12_MPM_PDw", "S13_MPM_PDw",
                           "S15_MPM_MTw", "S16_MPM_MTw"]),
         (MPM_ND_DIR,     ["S10_MPM_PDw_ND", "S11_MPM_PDw_ND"]),
@@ -76,8 +76,7 @@ class TestGfile:
 
     def test_one_group_per_dir(self, session):
         """gfile on 2 dirs returns 2 groups: the files of each dir stay together."""
-        pdw_dir  = PathList(session).gdir(r"_MPM_PDw$")
-        pdw_file = pdw_dir.gfile(NII)
+        pdw_file = PathList(session).gdir(PDW_DIR).gfile(NII)
 
         assert len(pdw_file)  == 2   # 2 groups
         assert pdw_file.count == 12  # 12 files in total

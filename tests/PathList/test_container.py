@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from fake_session import BOLD_DIR, NII
+from fake_session import BOLD_DIR, MTW_DIR, NII
 
 # the thing to test
 from cenir.path import PathList
@@ -207,7 +207,7 @@ class TestDisplay:
 
     def test_tree(self, session):
         """tree() draws all paths like the `tree` command, from their common parent dir."""
-        mtw_file = PathList(session).gdir(r"_MPM_MTw$").gfile(NII)
+        mtw_file = PathList(session).gdir(MTW_DIR).gfile(NII)
         assert mtw_file.tree().splitlines() == [
             str(session),
             "├── S15_MPM_MTw",
