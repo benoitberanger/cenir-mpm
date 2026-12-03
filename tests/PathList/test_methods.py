@@ -99,10 +99,25 @@ class TestExtension:
         assert isinstance(pl, PathList)
         assert pl == ["/data/T1w.json", "/data/FLAIR.json"]
 
-    def test_with_suffix_invalid_raises(self):
-        """Like pathlib: the new suffix must start with '.'."""
+    # Each row: an invalid new suffix  ->  ValueError, like pathlib.
+    @pytest.mark.parametrize("new_suffix", [
+        pytest.param("json", id="no dot"  ),
+        pytest.param(".",    id="dot only"),
+    ])
+    def test_with_suffix_invalid_raises(self, new_suffix):
+        """Like pathlib: the new suffix must start with '.', and have something after it."""
         with pytest.raises(ValueError):
-            PathList("/data/T1w.nii").with_suffix("json")
+            PathList("/data/T1w.nii").with_suffix(new_suffix)
+
+    def test_name_is_only_nii_gz(self):
+        """A file named exactly `.nii.gz` is a hidden file, not an extension alone: like pathlib, suffix `.gz`."""
+        pl = PathList("/data/.nii.gz")
+        assert pl.suffix == [".gz" ]
+        assert pl.stem   == [".nii"]
+
+    def test_suffixes_like_pathlib(self):
+        """.suffixes is NOT changed: `.nii.gz` gives 2 suffixes, like pathlib."""
+        assert PathList("/data/T1w.nii.gz").suffixes == [[".nii", ".gz"]]
 
     def test_nested_keeps_groups(self, session):
         """On groups of files, the result has the same groups.
@@ -139,6 +154,31 @@ class TestReturnsValues:
     def test_parts(self):
         pl = PathList(["/data/T1w.nii"])
         assert pl.parts == [("/", "data", "T1w.nii")]
+
+    def test_is_relative_to(self, session):
+        pl = PathList([session / "S02_T1w", "/elsewhere"])
+        assert pl.is_relative_to(session) == [True, False]
+
+    def test_as_posix(self):
+        pl = PathList(["/data/T1w.nii", "/data/FLAIR.nii"])
+        assert pl.as_posix() == ["/data/T1w.nii", "/data/FLAIR.nii"]
+
+    def test_samefile(self, session, tmp_path):
+        """A symlink and its target are the same file."""
+        target = session / "S02_T1w" / "S02_T1w.json"
+        link   = tmp_path / "link.json"
+        link.symlink_to(target)
+        assert PathList([link, target]).samefile(target) == [True, True]
+
+    def test_stat_lstat(self, session, tmp_path):
+        """stat() follows the symlink (gives the target), lstat() and stat(follow_symlinks=False) do not."""
+        target = session / "S02_T1w" / "S02_T1w.json"
+        link   = tmp_path / "link.json"
+        link.symlink_to(target)
+        pl = PathList(link)
+        assert pl.stat()                     [0].st_ino == target.stat().st_ino
+        assert pl.lstat()                    [0].st_ino == link.lstat()  .st_ino
+        assert pl.stat(follow_symlinks=False)[0].st_ino == link.lstat()  .st_ino
 
     def test_nested_keeps_groups(self, session):
         """On groups of files, the result has the same groups: here 2 groups of 1 file."""
@@ -187,6 +227,28 @@ class TestReturnsPaths:
         pl = PathList(session / "S02_T1w")
         assert pl.iterdir().name == [["S02_T1w.json", "S02_T1w.nii.gz", "mni", "native"]]
 
+    def test_rglob(self, session):
+        """.rglob also looks into subdirs: one group per path, sorted."""
+        pl = PathList(session / "S02_T1w")
+        assert pl.rglob("*.nii") == [[
+            session / "S02_T1w" / "mni"    / "wS02_T1w.nii",
+            session / "S02_T1w" / "native" / "c1S02_T1w.nii",
+        ]]
+
+    def test_resolve_absolute(self, session, monkeypatch):
+        """From relative paths: absolute() adds the current dir, resolve() also removes `..`."""
+        monkeypatch.chdir(session)
+        pl = PathList(["S02_T1w/../S04_BOLD_run1_AP"])
+        assert pl.absolute() == [session / "S02_T1w" / ".." / "S04_BOLD_run1_AP"]
+        assert pl.resolve()  == [session.resolve() / "S04_BOLD_run1_AP"]
+
+    def test_readlink(self, session, tmp_path):
+        """.readlink gives the target of each symlink."""
+        target = session / "S02_T1w" / "S02_T1w.json"
+        link   = tmp_path / "link.json"
+        link.symlink_to(target)
+        assert PathList(link).readlink() == [target]
+
 
 class TestActions:
     """Path methods doing something (mkdir, write_text, ...) -> done on every path, give None."""
@@ -215,6 +277,42 @@ class TestActions:
         renamed = pl.with_suffix(".bak")
         assert pl.rename(renamed) == renamed  # one target per path
         assert renamed.exists()   == [True, True]
+
+    def test_rmdir(self, tmp_path):
+        pl = PathList([tmp_path / "sub1", tmp_path / "sub2"])
+        pl.mkdir()
+        pl.rmdir()
+        assert pl.exists() == [False, False]
+
+    def test_chmod_per_item(self, tmp_path):
+        """One mode per file."""
+        pl = PathList([tmp_path / "a.nii", tmp_path / "b.nii"])
+        pl.touch()
+        pl.chmod([0o600, 0o644])
+        assert [stat.st_mode & 0o777 for stat in pl.stat()] == [0o600, 0o644]
+
+    def test_write_bytes_read_bytes(self, tmp_path):
+        pl = PathList([tmp_path / "a.bin", tmp_path / "b.bin"])
+        pl.write_bytes([b"\x00\x01", b"\x02"])  # one value per file
+        assert pl.read_bytes() == [b"\x00\x01", b"\x02"]
+
+    def test_hardlink_to(self, session, tmp_path):
+        """A hard link is the same file as its target."""
+        target = PathList(session / "S02_T1w" / "S02_T1w.json")
+        link   = PathList(tmp_path / "link.json")
+        link.hardlink_to(target)
+        assert link.samefile(target[0]) == [True]
+        assert link.is_symlink()        == [False]
+
+    def test_replace(self, tmp_path):
+        """.replace gives the new paths, like Path.replace, and overwrites an existing target."""
+        pl     = PathList([tmp_path / "a.nii", tmp_path / "b.nii"])
+        target = pl.with_suffix(".bak")
+        pl    .write_text("new")
+        target.write_text("old")
+        assert pl.replace(target) == target
+        assert target.read_text() == ["new", "new"]
+        assert pl.exists()        == [False, False]
 
     def test_symlink_to(self, session, tmp_path):
         """One link per nifti file, pointing to that file: the typical `link the raw data` step."""
@@ -264,6 +362,15 @@ class TestArguments:
         pl = PathList(["/data/T1w.nii", "/data/FLAIR.nii"])
         with pytest.raises(ValueError, match="ONE value"):
             pl.with_suffix([[".json", ".txt"], ".json"])
+
+    def test_empty_pathlist_one_value(self):
+        """An empty PathList gives an empty result: ONE value is used for no path."""
+        assert PathList().with_suffix(".json") == []
+
+    def test_empty_pathlist_values_raises(self):
+        """An empty PathList has 0 items: an Iterable of values must be empty too."""
+        with pytest.raises(ValueError, match="one per item"):
+            PathList().with_suffix([".json"])
 
     def test_keyword_argument_per_path(self, tmp_path):
         """Keyword arguments follow the same rule."""

@@ -18,6 +18,12 @@ from fake_session import Dir, File
 from cenir.path import PathList, SearchWarning
 
 
+def search_warnings(recwarn):
+    """Only the SearchWarning caught by `recwarn`, not the other warnings (e.g. a DeprecationWarning from Python).
+    So "no SearchWarning" tests do not fail because of an unrelated warning."""
+    return [warning for warning in recwarn if issubclass(warning.category, SearchWarning)]
+
+
 class TestGdir:
     """gdir(pattern) on the fake session."""
 
@@ -279,7 +285,7 @@ class TestExpectedNumber:
     def test_gdir_right_n(self, session, recwarn):
         bold_dir = PathList(session).gdir(Dir.BOLD, n=2)
         assert len(bold_dir) == 2
-        assert len(recwarn) == 0  # no warning
+        assert search_warnings(recwarn) == []  # no warning
 
     def test_gdir_wrong_n_warns(self, session):
         with pytest.warns(SearchWarning, match=r"number of directories \(n=3\)"):
@@ -291,7 +297,7 @@ class TestExpectedNumber:
         n only checks the LAST pattern: Dir.PDW finds 2 dirs, and that is not compared to n=6."""
         pdw_file = PathList(session).gfile(Dir.PDW, File.NII, n=6)
         assert pdw_file.count == 12
-        assert len(recwarn) == 0  # no warning
+        assert search_warnings(recwarn) == []  # no warning
 
     def test_gfile_wrong_n_lists_the_dirs(self, session):
         """MPM: PDw dirs have 6 echoes, MTw dirs have 3: n=6 gives ONE warning, listing the 2 MTw dirs only."""
@@ -308,7 +314,7 @@ class TestExpectedNumber:
     def test_n_zero(self, session, recwarn):
         """n=0: expect no match (no warning when there is none)."""
         assert PathList(session).gdir("nope", n=0) == []
-        assert len(recwarn) == 0
+        assert search_warnings(recwarn) == []
 
     @pytest.mark.parametrize("n, error", [
         pytest.param(-1,   ValueError, id="negative"),
@@ -397,13 +403,13 @@ class TestMissingOk:
     def test_gdir(self, session, recwarn):
         mni_dir = PathList(session).gdir(Dir.ALL, Dir.MNI, missing_ok=True)
         assert mni_dir == [session / "S02_T1w" / "mni"]
-        assert len(recwarn) == 0  # no warning
+        assert search_warnings(recwarn) == []  # no warning
 
     def test_gfile_gives_empty_groups(self, session, recwarn):
         """A dir without match still gives its group, empty: still one group per dir."""
         dcm_file = PathList(session).gfile(Dir.BOLD, r"\.dcm$", missing_ok=True)
         assert dcm_file == [[], []]
-        assert len(recwarn) == 0  # no warning
+        assert search_warnings(recwarn) == []  # no warning
 
     def test_applies_to_every_pattern(self, session, recwarn):
         """missing_ok is for all the patterns, the dir patterns and the last one:
@@ -411,13 +417,13 @@ class TestMissingOk:
           File.JSON : `mni/` has no .json file  ->  its group is empty"""
         mni_json = PathList(session).gfile(Dir.ALL, Dir.MNI, File.JSON, missing_ok=True)
         assert mni_json == [[]]
-        assert len(recwarn) == 0  # no warning
+        assert search_warnings(recwarn) == []  # no warning
 
     def test_with_n_zero_is_fine(self, session, recwarn):
         """With n, 0 OR n matches are fine: each series dir has 0 or 1 `mni/` subdir, and `mni/` has 1 .nii."""
         mni_file = PathList(session).gfile(Dir.ALL, Dir.MNI, File.NII, n=1, missing_ok=True)
         assert mni_file.name == [["wS02_T1w.nii"]]
-        assert len(recwarn) == 0  # no warning
+        assert search_warnings(recwarn) == []  # no warning
 
     def test_with_n_other_number_warns(self, session):
         """With n, 0 OR n matches are fine: MTw dirs have 3 echoes, not 0 nor 6, so they still warn."""
@@ -429,7 +435,7 @@ class TestMissingOk:
         Use missing_ok only on patterns you trust, and without it while writing a script."""
         typo_dir = PathList(session).gdir("_MPM_PDW$", missing_ok=True)  # PDW instead of PDw
         assert typo_dir == []
-        assert len(recwarn) == 0  # no warning: nothing tells you about the typo
+        assert search_warnings(recwarn) == []  # no warning: nothing tells you about the typo
 
     def test_must_be_bool(self, session):
         with pytest.raises(TypeError):

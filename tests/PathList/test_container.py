@@ -97,6 +97,11 @@ class TestConvertToPath:
         with pytest.raises(TypeError):
             PathList("/data/T1w").append(1)
 
+    def test_slice_assignment_non_path_raises(self):
+        pl = PathList(["/data/T1w", "/data/FLAIR"])
+        with pytest.raises(TypeError):
+            pl[1:] = [1]
+
 
 class TestStrIsOnePath:
     """A str is never split into characters.
@@ -135,9 +140,22 @@ class TestCompare:
         """Looking for something that is not a path returns False, it does not raise."""
         assert 3 not in PathList("/data/T1w")
 
+    def test_in_group(self):
+        """A group is found with a list of paths, like a list of lists."""
+        pl = PathList([["/data/T1w", "/data/FLAIR"], ["/data/3DT2"]])
+        assert ["/data/T1w", "/data/FLAIR"] in     pl
+        assert "/data/T1w"                  not in pl  # a path of a group is not a top-level item
+
     def test_index(self):
         pl = PathList(["/data/T1w", "/data/FLAIR"])
         assert pl.index("/data/FLAIR") == 1
+
+    def test_index_start_stop(self):
+        """Like list.index: search only between `start` and `stop`."""
+        pl = PathList(["/data/T1w", "/data/FLAIR", "/data/T1w"])
+        assert pl.index("/data/T1w", 1) == 2  # from index 1: skips the first one
+        with pytest.raises(ValueError):
+            pl.index("/data/T1w", 1, 2)       # only index 1: FLAIR
 
     def test_remove(self):
         pl = PathList(["/data/T1w", "/data/FLAIR"])
@@ -157,6 +175,10 @@ class TestCompare:
         pl = PathList(["/data/T1w", "/data/FLAIR"])
         assert pl != ["/data/T1w"]  # different length
         assert pl != [1, 2]         # not paths
+
+    def test_not_equal_str(self):
+        """A PathList is never equal to a str, even with ONE path: like `["/data/T1w"] != "/data/T1w"`."""
+        assert PathList("/data/T1w") != "/data/T1w"
 
     def test_unhashable(self):
         """A PathList is mutable, so like list it cannot be hashed (no use as dict key)."""
@@ -179,6 +201,45 @@ class TestIndexing:
         pl = PathList(["/data/T1w", "/data/FLAIR", "/data/3DT2"])
         assert isinstance(pl[1:], PathList)
         assert pl[::-1] == ["/data/3DT2", "/data/FLAIR", "/data/T1w"]
+
+
+class TestMutate:
+    """Changing a PathList in place, like a list."""
+
+    def test_del_item(self):
+        pl = PathList(["/data/T1w", "/data/FLAIR", "/data/3DT2"])
+        del pl[0]
+        assert pl == ["/data/FLAIR", "/data/3DT2"]
+
+    def test_del_slice(self):
+        pl = PathList(["/data/T1w", "/data/FLAIR", "/data/3DT2"])
+        del pl[1:]
+        assert pl == ["/data/T1w"]
+
+    def test_copy(self):
+        """copy() gives a new PathList: changing the copy does not change the original."""
+        original = PathList(["/data/T1w", "/data/FLAIR"])
+        copy     = original.copy()
+        copy.append("/data/3DT2")
+        assert isinstance(copy, PathList)
+        assert original == ["/data/T1w", "/data/FLAIR"]
+        assert copy     == ["/data/T1w", "/data/FLAIR", "/data/3DT2"]
+
+    def test_pop(self):
+        pl = PathList(["/data/T1w", "/data/FLAIR"])
+        assert pl.pop() == Path("/data/FLAIR")
+        assert pl       == ["/data/T1w"]
+
+    def test_reverse(self):
+        pl = PathList(["/data/T1w", "/data/FLAIR"])
+        pl.reverse()
+        assert pl == ["/data/FLAIR", "/data/T1w"]
+        assert isinstance(pl[0], Path)
+
+    def test_clear(self):
+        pl = PathList(["/data/T1w", "/data/FLAIR"])
+        pl.clear()
+        assert pl == []
 
 
 class TestNesting:
@@ -218,6 +279,16 @@ class TestDisplay:
             "    ├── S16_MPM_MTw_e1_ph.nii",
             "    ├── S16_MPM_MTw_e2_ph.nii",
             "    └── S16_MPM_MTw_e3_ph.nii",
+        ]
+
+    def test_tree_empty(self):
+        assert PathList().tree() == "PathList([])"
+
+    def test_tree_one_path(self):
+        """With ONE path, the root is its parent dir (not the path itself)."""
+        assert PathList("/data/T1w.nii").tree().splitlines() == [
+            "/data",
+            "└── T1w.nii",
         ]
 
     def test_print(self, session, capsys):
