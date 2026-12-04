@@ -1,9 +1,9 @@
 r"""PathList: a list of paths, with every pathlib.Path method applied on all of them, and regex search (gdir, gfile).
 
 Typical use:
-    session  = PathList("/data/session")
-    pdw_file = session.gfile(r"_MPM_PDw$", r"\.nii$", n=6)    # one group of 6 nifti files (1 per echoe) per PDw dir
-    pdw_file.with_suffix(".json").exists()                    # Path methods work on every path
+    sub1  = PathList("/data/sub1")
+    pdw_file = sub1.gfile(r"_MPM_PDw$", r"\.nii$", n=6)    # one group of 6 nifti files (1 per echo) per PDw dir
+    pdw_file.with_suffix(".json").exists()                 # Path methods work on every path
 
 The file reads top-down:
   - the end-user part first: the types shown in the signatures, SearchWarning, PathList
@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any, Literal, Self, TypeAlias, TypeVar, Union, get_args, overload
 
 __all__ = ["PathList", "Item", "SearchWarning"]  # public API ; the rest is internal
+
 
 ###############################################################################
 # End-user part: types shown in the signatures
@@ -40,59 +41,95 @@ OnUnexpected: TypeAlias = Literal["warn", "error", "ignore"]
 # Typed for 2 levels (per item, then per path inside a group). Deeper groups work, but are not checked.
 OneOrEach: TypeAlias = Union[T, Iterable[Union[T, Iterable[T]]]]
 
-###############################################################################
-# End-user part: SearchWarning
-###############################################################################
-
-class SearchWarning(UserWarning):
-    """Warning from gdir() / gfile(): a search did not find the expected number of matches.
-
-    When:
-      - no match in a searched dir                  (default: at least 1 expected)
-      - not exactly `n` matches in a searched dir   (with n=...)
-      A searched dir without any match is fine with missing_ok=True: no warning.
-      A searched dir that does NOT EXIST is an error (FileNotFoundError), not a warning.
-
-    What you get:
-      ONE warning per pattern, listing the dirs concerned, pointing to the line that called gdir() / gfile().
-      The paths found are returned anyway: the script goes on.
-
-        '^mni$' : not the expected number of directories (at least 1) in 2 of 11 searched dirs:
-            0 found in /data/session/S04_BOLD_run1_AP
-            0 found in /data/session/S05_BOLD_run1_PA
-
-    Choose, for ONE search:   on_unexpected="warn" (default) | "error" | "ignore"   (any case)
-        session.gdir("T1w", on_unexpected="error")     # the script stops, nothing is returned
-        session.gdir("T1w", on_unexpected="ignore")    # no warning, the paths found are returned
-
-    Choose, for the whole script:
-        warnings.simplefilter("error",  SearchWarning)
-        warnings.simplefilter("ignore", SearchWarning)
-    """
-
 
 ###############################################################################
 # End-user part: PathList
 ###############################################################################
 
 class PathList(MutableSequence[Item]):
-    """Class behaving like a list[Path] with .gdir() .gfile() methods called on all its elements.
+    r"""A list of paths that you can use like ONE path: every pathlib.Path method works on all of them at once.
 
-    Items are pathlib.Path, or nested PathList (groups, e.g. one group of files per directory).
-    str / PathLike inputs are converted on the way in, and on comparisons (`in`, .index(), ==).
+    New to pathlib?
+      A Path is the location of a file or a folder. It knows the parts of its name:
+        >>> from pathlib import Path
+        >>> path = Path("/data/sub1/T1w.nii")
+        >>> path.name, path.stem, path.suffix
+        ('T1w.nii', 'T1w', '.nii')
+        >>> path.parent
+        PosixPath('/data/sub1')
 
-    Every Path method / attribute also exists here, applied on every path, keeping the groups:
-      - giving a Path      -> PathList                           pl.with_suffix(".json"), pl / "anat", pl.parent
-      - giving a value     -> list (nested lists for groups)     pl.exists(), pl.name, pl.stem
-      - giving many paths  -> PathList, one group per path       pl.glob("*.nii"), pl.iterdir()
-      - doing an action    -> None, done on every path           pl.mkdir(parents=True), pl.touch()
+      A PathList does the same, on MANY paths at once.
 
-    Arguments: ONE value -> the same for all paths ; an Iterable -> one value per item.
-      pl.with_suffix(".json") ; pl.with_suffix([".json", ".txt"]) ; links.symlink_to(targets)
+    1. Create a PathList: from a str, a Path, or a list of them
+        >>> pl = PathList(["/data/sub1/T1w.nii", "/data/sub2/T1w.nii"])
+        >>> pl
+        PathList(['/data/sub1/T1w.nii', '/data/sub2/T1w.nii'])
+        >>> len(pl)
+        2
+        >>> pl[0]                                   # each item is a normal Path
+        PosixPath('/data/sub1/T1w.nii')
+        >>> PathList("/data/sub1")                  # a single str is ONE path (never split into letters)
+        PathList(['/data/sub1'])
 
-    `.nii.gz` is ONE extension for .suffix .stem .with_suffix() .with_stem() (pathlib only sees `.gz`).
+    2. Use it like a Path: the method runs on every path
+        >>> pl.name                                 # a value for each path -> a list
+        ['T1w.nii', 'T1w.nii']
+        >>> pl.exists()                             # these paths are only an example: they do not exist
+        [False, False]
+        >>> pl.parent                               # a Path for each path -> a PathList
+        PathList(['/data/sub1', '/data/sub2'])
+        >>> pl.with_suffix(".json")                 # e.g. the JSON sidecar of each image
+        PathList(['/data/sub1/T1w.json', '/data/sub2/T1w.json'])
+        >>> pl.parent / "anat"                      # `/` joins, like with a Path
+        PathList(['/data/sub1/anat', '/data/sub2/anat'])
 
-    gdir() / gfile() give a SearchWarning when a search finds no match, or not the expected number: see SearchWarning.
+      Actions (mkdir, touch, write_text, unlink, ...) are done on every path and give None:
+        pl.parent.mkdir(parents=True, exist_ok=True)
+
+    3. Arguments: ONE value for all paths, or a list with one value per path (same order)
+        >>> pl.with_stem("mask")                    # the same for all
+        PathList(['/data/sub1/mask.nii', '/data/sub2/mask.nii'])
+        >>> pl.with_stem(["mask_a", "mask_b"])      # one each
+        PathList(['/data/sub1/mask_a.nii', '/data/sub2/mask_b.nii'])
+
+    4. Groups: a PathList can contain PathLists, e.g. one group of files per folder
+        >>> echo = PathList([["/data/sub1/e1.nii", "/data/sub1/e2.nii"], ["/data/sub2/e1.nii"]])
+        >>> len(echo)                               # len() counts the groups
+        2
+        >>> echo.count                              # .count counts all the paths
+        3
+        >>> echo.name                               # results keep the groups: a list of lists
+        [['e1.nii', 'e2.nii'], ['e1.nii']]
+        >>> echo.flat()                             # flat() removes the groups
+        PathList(['/data/sub1/e1.nii', '/data/sub1/e2.nii', '/data/sub2/e1.nii'])
+
+    5. Search folders with gdir(), and files with gfile(), by regex (see gdir() for a regex reminder)
+      With this sub1 folder:
+          /data/sub1
+          ├── S02_T1w
+          │   └── S02_T1w.nii.gz
+          ├── S12_MPM_PDw
+          │   └── S12_MPM_PDw_e1.nii   ...   S12_MPM_PDw_e6.nii          (6 files: 1 per echo)
+          └── S13_MPM_PDw
+              └── S13_MPM_PDw_e1_ph.nii   ...   S13_MPM_PDw_e6_ph.nii    (6 files: 1 per echo)
+
+        sub1  = PathList("/data/sub1")
+        pdw_dir  = sub1.gdir(r"_MPM_PDw$")          # PathList(['/data/sub1/S12_MPM_PDw', '/data/sub1/S13_MPM_PDw'])
+        pdw_file = pdw_dir.gfile(r"\.nii$", n=6)    # 2 groups (one per folder) of 6 files: n=6 checks it
+        pdw_file.print()                            # draws the files found, like the `tree` command
+        pdw_file.with_suffix(".json").exists()      # has each file its .json sidecar? True/False, in the same 2 groups
+
+      When a search does not find what you expect, you get a SearchWarning: see SearchWarning.
+
+    6. `.nii.gz` counts as ONE extension (pathlib only sees `.gz`), for .suffix .stem .with_suffix() .with_stem()
+        >>> PathList("/data/T1w.nii.gz").stem       # pathlib gives 'T1w.nii'
+        ['T1w']
+        >>> PathList("/data/T1w.nii.gz").with_suffix(".json")
+        PathList(['/data/T1w.json'])
+
+    Differences with a normal list:
+      - .count is the number of paths (a list's .count(x) counts how many times x is in it)
+      - `in`, .index() and == accept str as well as Path:  "/data/sub1/T1w.nii" in pl  ->  True
     """
 
     __slots__ = ("_data",)
@@ -108,8 +145,16 @@ class PathList(MutableSequence[Item]):
              missing_ok   : bool         = False,
              on_unexpected: OnUnexpected = "warn",
              ) -> Self:
-        """Subdirectories whose name matches the pattern (re.search).
+        r"""Subdirectories whose name matches the pattern (re.search).
         Keeps the shape: a flat list of dirs gives a flat list of matching subdirs.
+
+        Regex reminder (Python's `re` module ; write patterns as r"..." strings, so `\` is kept as is):
+          "T1w"         the name CONTAINS "T1w", anywhere          S02_T1w, T1w_mni
+          r"^S02"       the name STARTS with "S02"
+          r"_PDw$"      the name ENDS with "_PDw"                   S12_MPM_PDw, but not S10_MPM_PDw_ND
+          r"\.nii$"     ends with ".nii": `\.` is a real dot        (a lone `.` means "any character")
+          r"_e\d+"      `\d` is a digit, `+` means "one or more"    _e1, _e12
+          r"run[12]"    `[12]` means "1 or 2"                       run1, run2
 
           gdir("T1w")                           dirs matching "T1w"
           gdir("T1w", "raw")                    then, inside them, dirs matching "raw"   ==  gdir("T1w").gdir("raw")
@@ -457,6 +502,37 @@ class PathList(MutableSequence[Item]):
 
 
 ###############################################################################
+# End-user part: SearchWarning
+###############################################################################
+
+class SearchWarning(UserWarning):
+    """Warning from gdir() / gfile(): a search did not find the expected number of matches.
+
+    When:
+      - no match in a searched dir                  (default: at least 1 expected)
+      - not exactly `n` matches in a searched dir   (with n=...)
+      A searched dir without any match is fine with missing_ok=True: no warning.
+      A searched dir that does NOT EXIST is an error (FileNotFoundError), not a warning.
+
+    What you get:
+      ONE warning per pattern, listing the dirs concerned, pointing to the line that called gdir() / gfile().
+      The paths found are returned anyway: the script goes on.
+
+        '^mni$' : not the expected number of directories (at least 1) in 2 of 11 searched dirs:
+            0 found in /data/sub1/S04_BOLD_run1_AP
+            0 found in /data/sub1/S05_BOLD_run1_PA
+
+    Choose, for ONE search:   on_unexpected="warn" (default) | "error" | "ignore"   (any case)
+        sub1.gdir("T1w", on_unexpected="error")     # the script stops, nothing is returned
+        sub1.gdir("T1w", on_unexpected="ignore")    # no warning, the paths found are returned
+
+    Choose, for the whole script:
+        warnings.simplefilter("error",  SearchWarning)
+        warnings.simplefilter("ignore", SearchWarning)
+    """
+    
+
+###############################################################################
 # Internals: helpers used by PathList
 ###############################################################################
 
@@ -584,8 +660,8 @@ class _Level:
 
     def warning(self) -> str:
         """e.g.  '^mni$' : not the expected number of directories (at least 1) in 2 of 11 searched dirs:
-                     0 found in /data/session/S04_BOLD_run1_AP
-                     0 found in /data/session/S05_BOLD_run1_PA"""
+                     0 found in /data/sub1/S04_BOLD_run1_AP
+                     0 found in /data/sub1/S05_BOLD_run1_PA"""
         patterns = " OR ".join(f"'{regex.pattern}'" for regex in self.regexes)  # as written in r"...": no doubled backslash
         kind     = "directories" if self.want_dir else "files"
         expected = "at least 1"  if self.n is None else f"n={self.n}"
@@ -595,3 +671,5 @@ class _Level:
         header   = f"{patterns} : not the expected number of {kind} ({expected}) in {len(self.wrong)} of {self.searched} searched {dirs}:"
         lines    = [f"    {found} found in {directory}" for directory, found in self.wrong]
         return "\n".join([header, *lines])
+
+
