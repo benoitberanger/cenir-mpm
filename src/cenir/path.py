@@ -8,6 +8,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Self, TypeAlias, TypeVar, Union, overload
 
+__all__ = ["PathList", "Item", "SearchWarning"]  # public API ; the rest is internal
+
+###############################################################################
+
 T = TypeVar("T")
 
 PathInput: TypeAlias = Union[str, os.PathLike[str], "PathList", Iterable[Any]]  # one path, or several (nested = groups)
@@ -20,6 +24,7 @@ Pattern  : TypeAlias = Union[Regex, Iterable[Regex]]                            
 # Typed for 2 levels (per item, then per path inside a group). Deeper groups work, but are not checked.
 OneOrEach: TypeAlias = Union[T, Iterable[Union[T, Iterable[T]]]]
 
+###############################################################################
 
 def _to_item(item: Any) -> Item:
     """str / PathLike -> Path ; PathList stays ; other iterable -> nested PathList."""
