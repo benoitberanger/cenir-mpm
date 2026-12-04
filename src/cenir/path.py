@@ -1,3 +1,15 @@
+r"""PathList: a list of paths, with every pathlib.Path method applied on all of them, and regex search (gdir, gfile).
+
+Typical use:
+    session  = PathList("/data/session")
+    pdw_file = session.gfile(r"_MPM_PDw$", r"\.nii$", n=6)    # one group of 6 nifti files (1 per echoes) per PDw dir
+    pwd_file.with_suffix(".json").exists()                    # Path methods work on every path
+
+The file reads top-down:
+  - the end-user part first: the types shown in the signatures, SearchWarning, PathList
+  - the internals at the bottom: helpers used by PathList (names starting with `_`)
+"""
+
 from __future__ import annotations
 
 import os
@@ -11,12 +23,13 @@ from typing import Any, Literal, Self, TypeAlias, TypeVar, Union, get_args, over
 __all__ = ["PathList", "Item", "SearchWarning"]  # public API ; the rest is internal
 
 ###############################################################################
+# End-user part: types shown in the signatures
+###############################################################################
 
-T = TypeVar("T")
+T = TypeVar("T")  # placeholder for "any type", used by OneOrEach below
 
 PathInput: TypeAlias = Union[str, os.PathLike[str], "PathList", Iterable[Any]]  # one path, or several (nested = groups)
 Item     : TypeAlias = Union[Path, "PathList"]                                  # an item of a PathList: a path, or a group
-Tree     : TypeAlias = dict[str, "Tree"]                                        # used by tree(): {name: {child name: {...}}}
 Regex    : TypeAlias = Union[str, re.Pattern[str]]                              # a regex, as str or compiled
 Pattern  : TypeAlias = Union[Regex, Iterable[Regex]]                            # a regex, or several: matched with OR
 
@@ -28,80 +41,8 @@ OnUnexpected: TypeAlias = Literal["warn", "error", "ignore"]
 OneOrEach: TypeAlias = Union[T, Iterable[Union[T, Iterable[T]]]]
 
 ###############################################################################
-
-def _to_item(item: Any) -> Item:
-    """str / PathLike -> Path ; PathList stays ; other iterable -> nested PathList."""
-    if isinstance(item, (Path, PathList))  : return item
-    if isinstance(item, (str, os.PathLike)): return Path(item)
-    if isinstance(item, Iterable)          : return PathList(item)
-    raise TypeError(f"PathList items must be str, PathLike or iterable of them, not {type(item).__name__}")
-
-
-def _to_items(items: Any) -> list[Item]:
-    """A single str / PathLike counts as ONE path (never iterated character by character)."""
-    if isinstance(items, (str, os.PathLike)):
-        return [_to_item(items)]
-    return [_to_item(item) for item in items]
-
-
-NIFTI_GZ = ".nii.gz"
-
-
-def _suffix(path: Path) -> str:
-    """Like Path.suffix, but `.nii.gz` is ONE extension: `T1w.nii.gz` -> `.nii.gz` (Path gives `.gz`)."""
-    if path.name.endswith(NIFTI_GZ) and path.name != NIFTI_GZ:
-        return NIFTI_GZ
-    return path.suffix
-
-
-def _stem(path: Path) -> str:
-    """Like Path.stem, but `.nii.gz` is ONE extension: `T1w.nii.gz` -> `T1w` (Path gives `T1w.nii`)."""
-    return path.name[: len(path.name) - len(_suffix(path))]
-
-
-def _with_suffix(path: Path, suffix: str) -> Path:
-    """Like Path.with_suffix, but `.nii.gz` is ONE extension: `T1w.nii.gz` -> `T1w.json` (Path gives `T1w.nii.json`)."""
-    if suffix and (not suffix.startswith(".") or suffix == "."):
-        raise ValueError(f"invalid suffix {suffix!r}: must start with '.', like '.json'")
-    return path.with_name(_stem(path) + suffix)
-
-
-def _with_stem(path: Path, stem: str) -> Path:
-    """Like Path.with_stem, but `.nii.gz` is ONE extension: `T1w.nii.gz` -> `T2w.nii.gz` (Path gives `T2w.gz`)."""
-    return path.with_name(stem + _suffix(path))
-
-
-# Path methods giving several paths: they give a sorted list, which becomes one group per path.
-def _glob   (path: Path, pattern: str) -> list[Path]: return sorted(path.glob   (pattern))
-def _rglob  (path: Path, pattern: str) -> list[Path]: return sorted(path.rglob  (pattern))
-def _iterdir(path: Path              ) -> list[Path]: return sorted(path.iterdir(       ))
-def _parents(path: Path              ) -> list[Path]: return list  (path.parents        )  # closest first, like Path
-
-
-# --- Arguments of the Path methods applied on every path -------------------------------------------
-#
-#   ONE value (str, bytes, PathLike, int, bool, None, ...)  -> the same for all paths
-#   an Iterable (list, tuple, PathList, generator, ...)    -> one value per item (same length)
-#
-#   The rule applies again inside each group: a group can get ONE value for all its paths,
-#   or an Iterable with one value per path.
-
-def _is_one_value(value: Any) -> bool:
-    """str / bytes / PathLike are iterable, but count as ONE value (never split into characters)."""
-    return isinstance(value, (str, bytes, bytearray, os.PathLike)) or not isinstance(value, Iterable)
-
-
-def _split(value: Any, n: int) -> list[Any]:
-    """ONE value -> repeated n times ; Iterable -> its values, which must be n."""
-    if _is_one_value(value):
-        return [value] * n
-    values = list(value)
-    if len(values) != n:
-        raise ValueError(f"expected ONE value, or {n} values (one per item), got {len(values)}: {values!r}")
-    return values
-
-
-# --- Search: gdir() and gfile() ---------------------------------------------------------------------
+# End-user part: SearchWarning
+###############################################################################
 
 class SearchWarning(UserWarning):
     """Warning from gdir() / gfile(): a search did not find the expected number of matches.
@@ -130,69 +71,9 @@ class SearchWarning(UserWarning):
     """
 
 
-def _compile(pattern: Pattern) -> list[re.Pattern[str]]:
-    """One regex -> [regex] ; a list of regex -> all of them (a name matching ANY of them is found: OR)."""
-    if isinstance(pattern, (str, re.Pattern)):
-        return [re.compile(pattern)]
-    regexes = [re.compile(p) for p in pattern]
-    if not regexes:
-        raise ValueError("empty list of patterns: give at least one regex")
-    return regexes
-
-
-def _check_n(n: int | None) -> None:
-    if n is None:
-        return
-    if not isinstance(n, int) or isinstance(n, bool):
-        raise TypeError(f"n must be an int or None, not {type(n).__name__}")
-    if n < 0:
-        raise ValueError(f"n must be >= 0, got {n}")
-
-
-@dataclass
-class _Level:
-    """One level of a search (one pattern), and what went wrong in it: shown as ONE warning per level."""
-    regexes   : list[re.Pattern[str]]                                   # a name matching ANY of them is found
-    want_dir  : bool                                                    # True: search dirs ; False: search files
-    n         : int | None                                              # expected matches in each dir ; None: at least 1
-    missing_ok: bool                                                    # True: a dir without any match is fine
-    searched  : int                    = 0                              # number of dirs searched
-    wrong     : list[tuple[Path, int]] = field(default_factory=list)    # (dir, number found), when not expected
-
-    def is_expected(self, found: int) -> bool:
-        if found == 0 and self.missing_ok:
-            return True
-        return found >= 1 if self.n is None else found == self.n
-
-    def scan(self, directory: Path) -> list[Path]:
-        """Entries of `directory` whose name matches ANY of the regexes (re.search), sorted by name.
-        Notes `directory` in `wrong` when the number found is not the expected one."""
-        with os.scandir(directory) as entries:
-            found = sorted(
-                Path(entry.path)
-                for entry in entries
-                if any(regex.search(entry.name) for regex in self.regexes)
-                and (entry.is_dir() if self.want_dir else entry.is_file())
-            )
-        self.searched += 1
-        if not self.is_expected(len(found)):
-            self.wrong.append((directory, len(found)))
-        return found
-
-    def warning(self) -> str:
-        """e.g.  '^mni$' : not the expected number of directories (at least 1) in 2 of 11 searched dirs:
-                     0 found in /data/session/S04_BOLD_run1_AP
-                     0 found in /data/session/S05_BOLD_run1_PA"""
-        patterns = " OR ".join(f"'{regex.pattern}'" for regex in self.regexes)  # as written in r"...": no doubled backslash
-        kind     = "directories" if self.want_dir else "files"
-        expected = "at least 1"  if self.n is None else f"n={self.n}"
-        if self.missing_ok and self.n is not None:  # (without n, missing_ok accepts any number: no warning)
-            expected += ", or 0"
-        dirs     = "dir" if self.searched == 1 else "dirs"
-        header   = f"{patterns} : not the expected number of {kind} ({expected}) in {len(self.wrong)} of {self.searched} searched {dirs}:"
-        lines    = [f"    {found} found in {directory}" for directory, found in self.wrong]
-        return "\n".join([header, *lines])
-
+###############################################################################
+# End-user part: PathList
+###############################################################################
 
 class PathList(MutableSequence[Item]):
     """Class behaving like a list[Path] with .gdir() .gfile() methods called on all its elements.
@@ -219,88 +100,14 @@ class PathList(MutableSequence[Item]):
     def __init__(self, paths: PathInput = ()) -> None:
         self._data: list[Item] = _to_items(paths)
 
-    # --- MutableSequence abstract methods -------------------------------------------------------
-
-    @overload
-    def __getitem__(self, index: int  ) -> Item: ...
-    @overload
-    def __getitem__(self, index: slice) -> Self: ...
-    def __getitem__(self, index: int | slice) -> Item | Self:
-        if isinstance(index, slice):
-            return type(self)(self._data[index])
-        return self._data[index]
-
-    def __setitem__(self, index: int | slice, value: Any) -> None:
-        if isinstance(index, slice):
-            self._data[index] = _to_items(value)
-        else:
-            self._data[index] = _to_item (value)
-
-    def __delitem__(self, index: int | slice) -> None:
-        del self._data[index]
-
-    def __len__(self) -> int:
-        return len(self._data)
-
-    def insert(self, index: int, value: Any) -> None:
-        self._data.insert(index, _to_item(value))
-
-    # --- Overrides: speed, and str -> Path conversion for lookups -------------------------------
-
-    def __iter__(self) -> Iterator[Item]:
-        return iter(self._data)
-
-    def __contains__(self, value: object) -> bool:
-        try:
-            return _to_item(value) in self._data
-        except TypeError:
-            return False
-
-    def index(self, value: Any, start: int = 0, stop: int | None = None) -> int:
-        stop = len(self._data) if stop is None else stop
-        return self._data.index(_to_item(value), start, stop)
-
-    @property
-    def count(self) -> int:  # type: ignore[override]
-        """Total number of paths, nested groups included (len() counts only the top level).
-        NB: replaces list.count(value)."""
-        return len(self.flat())
-
-    def extend(self, values: PathInput) -> None:
-        self._data.extend(_to_items(values))
-
-    def copy(self) -> Self:
-        return type(self)(self._data)
-
-    def __add__ (self, other: PathInput) -> Self: return type(self)(self._data       + _to_items(other))
-    def __radd__(self, other: PathInput) -> Self: return type(self)(_to_items(other) + self._data      )
-
-    def __eq__(self, other: object) -> bool:
-        if isinstance(other, PathList):
-            return self._data == other._data
-        if isinstance(other, (list, tuple)):
-            try:
-                return self._data == _to_items(other)
-            except TypeError:
-                return False
-        return NotImplemented
-
-    __hash__ = None  # type: ignore[assignment]  # mutable, like list
-
-    def _plain(self) -> list[Any]:
-        return [item._plain() if isinstance(item, PathList) else str(item) for item in self._data]
-
-    def __repr__(self) -> str:
-        return f"{type(self).__name__}({self._plain()!r})"
-
-    # --- Search ---------------------------------------------------------------------------------
+    # --- Search -----------------------------------------------------------------------------------
 
     def gdir(self,
              *patterns    : Pattern,
              n            : int | None   = None,
              missing_ok   : bool         = False,
              on_unexpected: OnUnexpected = "warn",
-             )-> Self:
+             ) -> Self:
         """Subdirectories whose name matches the pattern (re.search).
         Keeps the shape: a flat list of dirs gives a flat list of matching subdirs.
 
@@ -337,59 +144,7 @@ class PathList(MutableSequence[Item]):
         Without n: at least 1 expected. n only checks the last pattern. missing_ok applies to all patterns."""
         return self._search_levels(patterns, n, missing_ok, on_unexpected, last_is_file=True)
 
-    def _search_levels(self,
-                       patterns     : tuple[Pattern, ...],
-                       n            : int | None,
-                       missing_ok   : bool,
-                       on_unexpected: OnUnexpected,
-                       last_is_file : bool,
-                       ) -> Self:
-        """One search per pattern, each one inside the dirs found by the previous one."""
-        if not patterns:
-            raise TypeError("give at least one pattern")
-        _check_n(n)
-        if not isinstance(missing_ok, bool):
-            raise TypeError(f"missing_ok must be a bool, not {type(missing_ok).__name__}")
-        if not isinstance(on_unexpected, str):
-            raise TypeError(f"on_unexpected must be a str, not {type(on_unexpected).__name__}")
-        action = on_unexpected.lower()  # case insensitive: "Error" -> "error"
-        if action not in get_args(OnUnexpected):
-            raise ValueError(f"on_unexpected must be one of {get_args(OnUnexpected)} (any case), got {on_unexpected!r}")
-
-        *dir_patterns, last_pattern = patterns
-        levels  = [_Level(_compile(pattern), want_dir=True, n=None, missing_ok=missing_ok) for pattern in dir_patterns]
-        levels += [_Level(_compile(last_pattern), want_dir=not last_is_file, n=n, missing_ok=missing_ok)]
-
-        result = self
-        for level in levels:
-            is_last = level is levels[-1]
-            result  = result._search(level, group=is_last and last_is_file)
-
-        for level in levels:
-            if not level.wrong:
-                continue
-            if action == "ignore":
-                continue
-            if action == "error":
-                raise SearchWarning(level.warning())  # the first pattern with a problem ; same message as the warning
-            warnings.warn(level.warning(), SearchWarning, stacklevel=3)  # 3: points to the line calling gdir() / gfile()
-        return result
-
-    def _search(self,
-                level: _Level,
-                group: bool,
-                ) -> Self:
-        out: list[Item] = []
-        for item in self._data:
-            if isinstance(item, PathList):
-                out.append(item._search(level, group))
-            elif group:
-                out.append(type(self)(level.scan(item)))
-            else:
-                out.extend(level.scan(item))
-        return type(self)(out)
-
-    # --- Path methods and attributes, applied on every path ----------------------------------------
+    # --- Path methods and attributes, applied on every path ---------------------------------------
     #
     #   What the Path method gives   ->  what the PathList method gives (always with the same groups)
     #     a Path                     ->  a PathList                          _apply_path()
@@ -404,36 +159,8 @@ class PathList(MutableSequence[Item]):
     #
     #   Typing: values are typed as a flat list, e.g. list[bool], for readability in the IDE.
     #           On groups, the real value is nested: [[True, True], [True]].
-
-    def _apply(self,
-               func     : Callable[..., Any],
-               *args   : Any,
-               **kwargs: Any,
-               ) -> list[Any]:
-        """func(path, *args, **kwargs) for every path, keeping the groups as nested lists."""
-        n            = len(self._data)
-        split_args   = [_split(value, n) for value in args]
-        split_kwargs = {key: _split(value, n) for key, value in kwargs.items()}
-        out: list[Any] = []
-        for i, item in enumerate(self._data):
-            item_args   = [values[i] for values in split_args]
-            item_kwargs = {key: values[i] for key, values in split_kwargs.items()}
-            if isinstance(item, PathList):
-                out.append(item._apply(func, *item_args, **item_kwargs))
-                continue
-            for value in [*item_args, *item_kwargs.values()]:
-                if not _is_one_value(value):
-                    raise ValueError(f"expected ONE value for the path {item}, got an Iterable: {value!r}")
-            out.append(func(item, *item_args, **item_kwargs))
-        return out
-
-    def _apply_path(self,
-                    func    : Callable[..., Any],
-                    *args   : Any,
-                    **kwargs: Any,
-                    ) -> Self:
-        """Same as _apply(), for a `func` that gives a Path (or a list of paths, which becomes a group)."""
-        return type(self)(self._apply(func, *args, **kwargs))
+    #
+    #   The _names are internals: see the bottom of the class, and the bottom of the file.
 
     # Operator `/`, like Path:  pl / "anat"  ->  every path / "anat"  ;  "/data" / pl  ->  "/data" / every path
     def __truediv__ (self, other: OneOrEach[str | os.PathLike[str]]) -> Self: return self._apply_path(lambda path, other: path        / other, other)
@@ -526,7 +253,7 @@ class PathList(MutableSequence[Item]):
     def rename (self, target: PathInput) -> Self: return self._apply_path(Path.rename , target)
     def replace(self, target: PathInput) -> Self: return self._apply_path(Path.replace, target)
 
-    # --- Display --------------------------------------------------------------------------------
+    # --- Display and counting ---------------------------------------------------------------------
 
     def flat(self) -> Self:
         """All paths, nested groups removed."""
@@ -566,3 +293,305 @@ class PathList(MutableSequence[Item]):
 
     def print(self) -> None:
         print(self.tree())
+
+    @property
+    def count(self) -> int:  # type: ignore[override]
+        """Total number of paths, nested groups included (len() counts only the top level).
+        NB: replaces list.count(value)."""
+        return len(self.flat())
+
+    def __repr__(self) -> str:
+        return f"{type(self).__name__}({self._plain()!r})"
+
+    # --- List behaviour: MutableSequence methods, and str -> Path conversion for lookups ----------
+
+    @overload
+    def __getitem__(self, index: int  ) -> Item: ...
+    @overload
+    def __getitem__(self, index: slice) -> Self: ...
+    def __getitem__(self, index: int | slice) -> Item | Self:
+        if isinstance(index, slice):
+            return type(self)(self._data[index])
+        return self._data[index]
+
+    def __setitem__(self, index: int | slice, value: Any) -> None:
+        if isinstance(index, slice):
+            self._data[index] = _to_items(value)
+        else:
+            self._data[index] = _to_item (value)
+
+    def __delitem__(self, index: int | slice) -> None:
+        del self._data[index]
+
+    def __len__(self) -> int:
+        return len(self._data)
+
+    def insert(self, index: int, value: Any) -> None:
+        self._data.insert(index, _to_item(value))
+
+    def __iter__(self) -> Iterator[Item]:
+        return iter(self._data)
+
+    def __contains__(self, value: object) -> bool:
+        try:
+            return _to_item(value) in self._data
+        except TypeError:
+            return False
+
+    def index(self, value: Any, start: int = 0, stop: int | None = None) -> int:
+        stop = len(self._data) if stop is None else stop
+        return self._data.index(_to_item(value), start, stop)
+
+    def extend(self, values: PathInput) -> None:
+        self._data.extend(_to_items(values))
+
+    def copy(self) -> Self:
+        return type(self)(self._data)
+
+    def __add__ (self, other: PathInput) -> Self: return type(self)(self._data       + _to_items(other))
+    def __radd__(self, other: PathInput) -> Self: return type(self)(_to_items(other) + self._data      )
+
+    def __eq__(self, other: object) -> bool:
+        if isinstance(other, PathList):
+            return self._data == other._data
+        if isinstance(other, (list, tuple)):
+            try:
+                return self._data == _to_items(other)
+            except TypeError:
+                return False
+        return NotImplemented
+
+    __hash__ = None  # type: ignore[assignment]  # mutable, like list
+
+    # --- Internals --------------------------------------------------------------------------------
+
+    # used by gdir() / gfile()
+    def _search_levels(self,
+                       patterns     : tuple[Pattern, ...],
+                       n            : int | None,
+                       missing_ok   : bool,
+                       on_unexpected: OnUnexpected,
+                       last_is_file : bool,
+                       ) -> Self:
+        """One search per pattern, each one inside the dirs found by the previous one."""
+        if not patterns:
+            raise TypeError("give at least one pattern")
+        _check_n(n)
+        if not isinstance(missing_ok, bool):
+            raise TypeError(f"missing_ok must be a bool, not {type(missing_ok).__name__}")
+        if not isinstance(on_unexpected, str):
+            raise TypeError(f"on_unexpected must be a str, not {type(on_unexpected).__name__}")
+        action = on_unexpected.lower()  # case insensitive: "Error" -> "error"
+        if action not in get_args(OnUnexpected):
+            raise ValueError(f"on_unexpected must be one of {get_args(OnUnexpected)} (any case), got {on_unexpected!r}")
+
+        *dir_patterns, last_pattern = patterns
+        levels  = [_Level(_compile(pattern), want_dir=True, n=None, missing_ok=missing_ok) for pattern in dir_patterns]
+        levels += [_Level(_compile(last_pattern), want_dir=not last_is_file, n=n, missing_ok=missing_ok)]
+
+        result = self
+        for level in levels:
+            is_last = level is levels[-1]
+            result  = result._search(level, group=is_last and last_is_file)
+
+        for level in levels:
+            if not level.wrong:
+                continue
+            if action == "ignore":
+                continue
+            if action == "error":
+                raise SearchWarning(level.warning())  # the first pattern with a problem ; same message as the warning
+            warnings.warn(level.warning(), SearchWarning, stacklevel=3)  # 3: points to the line calling gdir() / gfile()
+        return result
+
+    def _search(self,
+                level: _Level,
+                group: bool,
+                ) -> Self:
+        """One level of search on every dir, keeping the groups. group=True: one group of results per dir (gfile)."""
+        out: list[Item] = []
+        for item in self._data:
+            if isinstance(item, PathList):
+                out.append(item._search(level, group))
+            elif group:
+                out.append(type(self)(level.scan(item)))
+            else:
+                out.extend(level.scan(item))
+        return type(self)(out)
+
+    # used by every Path method
+    def _apply(self,
+               func    : Callable[..., Any],
+               *args   : Any,
+               **kwargs: Any,
+               ) -> list[Any]:
+        """func(path, *args, **kwargs) for every path, keeping the groups as nested lists."""
+        n            = len(self._data)
+        split_args   = [_split(value, n) for value in args]
+        split_kwargs = {key: _split(value, n) for key, value in kwargs.items()}
+        out: list[Any] = []
+        for i, item in enumerate(self._data):
+            item_args   = [values[i] for values in split_args]
+            item_kwargs = {key: values[i] for key, values in split_kwargs.items()}
+            if isinstance(item, PathList):
+                out.append(item._apply(func, *item_args, **item_kwargs))
+                continue
+            for value in [*item_args, *item_kwargs.values()]:
+                if not _is_one_value(value):
+                    raise ValueError(f"expected ONE value for the path {item}, got an Iterable: {value!r}")
+            out.append(func(item, *item_args, **item_kwargs))
+        return out
+
+    def _apply_path(self,
+                    func    : Callable[..., Any],
+                    *args   : Any,
+                    **kwargs: Any,
+                    ) -> Self:
+        """Same as _apply(), for a `func` that gives a Path (or a list of paths, which becomes a group)."""
+        return type(self)(self._apply(func, *args, **kwargs))
+
+    # used by __repr__
+    def _plain(self) -> list[Any]:
+        """Nested list of str, for __repr__."""
+        return [item._plain() if isinstance(item, PathList) else str(item) for item in self._data]
+
+
+###############################################################################
+# Internals: helpers used by PathList
+###############################################################################
+
+# --- Used by tree() -------------------------------------------------------------------------------
+
+Tree: TypeAlias = dict[str, "Tree"]  # {name: {child name: {...}}}
+
+# --- Conversion: str / PathLike / iterable -> Item ------------------------------------------------
+
+def _to_item(item: Any) -> Item:
+    """str / PathLike -> Path ; PathList stays ; other iterable -> nested PathList."""
+    if isinstance(item, (Path, PathList))  : return item
+    if isinstance(item, (str, os.PathLike)): return Path(item)
+    if isinstance(item, Iterable)          : return PathList(item)
+    raise TypeError(f"PathList items must be str, PathLike or iterable of them, not {type(item).__name__}")
+
+def _to_items(items: Any) -> list[Item]:
+    """A single str / PathLike counts as ONE path (never iterated character by character)."""
+    if isinstance(items, (str, os.PathLike)):
+        return [_to_item(items)]
+    return [_to_item(item) for item in items]
+
+# --- .nii.gz is ONE extension ---------------------------------------------------------------------
+
+NIFTI_GZ = ".nii.gz"
+
+def _suffix(path: Path) -> str:
+    """Like Path.suffix, but `.nii.gz` is ONE extension: `T1w.nii.gz` -> `.nii.gz` (Path gives `.gz`)."""
+    if path.name.endswith(NIFTI_GZ) and path.name != NIFTI_GZ:
+        return NIFTI_GZ
+    return path.suffix
+
+def _stem(path: Path) -> str:
+    """Like Path.stem, but `.nii.gz` is ONE extension: `T1w.nii.gz` -> `T1w` (Path gives `T1w.nii`)."""
+    return path.name[: len(path.name) - len(_suffix(path))]
+
+def _with_suffix(path: Path, suffix: str) -> Path:
+    """Like Path.with_suffix, but `.nii.gz` is ONE extension: `T1w.nii.gz` -> `T1w.json` (Path gives `T1w.nii.json`)."""
+    if suffix and (not suffix.startswith(".") or suffix == "."):
+        raise ValueError(f"invalid suffix {suffix!r}: must start with '.', like '.json'")
+    return path.with_name(_stem(path) + suffix)
+
+def _with_stem(path: Path, stem: str) -> Path:
+    """Like Path.with_stem, but `.nii.gz` is ONE extension: `T1w.nii.gz` -> `T2w.nii.gz` (Path gives `T2w.gz`)."""
+    return path.with_name(stem + _suffix(path))
+
+# --- Path methods giving several paths -> a sorted list, which becomes one group per path ---------
+
+def _glob   (path: Path, pattern: str) -> list[Path]: return sorted(path.glob   (pattern))
+def _rglob  (path: Path, pattern: str) -> list[Path]: return sorted(path.rglob  (pattern))
+def _iterdir(path: Path              ) -> list[Path]: return sorted(path.iterdir(       ))
+def _parents(path: Path              ) -> list[Path]: return list  (path.parents        )  # closest first, like Path
+
+# --- Arguments of the Path methods applied on every path ------------------------------------------
+#
+#   ONE value (str, bytes, PathLike, int, bool, None, ...)  -> the same for all paths
+#   an Iterable (list, tuple, PathList, generator, ...)    -> one value per item (same length)
+#
+#   The rule applies again inside each group: a group can get ONE value for all its paths,
+#   or an Iterable with one value per path.
+
+def _is_one_value(value: Any) -> bool:
+    """str / bytes / PathLike are iterable, but count as ONE value (never split into characters)."""
+    return isinstance(value, (str, bytes, bytearray, os.PathLike)) or not isinstance(value, Iterable)
+
+def _split(value: Any, n: int) -> list[Any]:
+    """ONE value -> repeated n times ; Iterable -> its values, which must be n."""
+    if _is_one_value(value):
+        return [value] * n
+    values = list(value)
+    if len(values) != n:
+        raise ValueError(f"expected ONE value, or {n} values (one per item), got {len(values)}: {values!r}")
+    return values
+
+# --- Search helpers, used by gdir() / gfile() -----------------------------------------------------
+
+def _compile(pattern: Pattern) -> list[re.Pattern[str]]:
+    """One regex -> [regex] ; a list of regex -> all of them (a name matching ANY of them is found: OR)."""
+    if isinstance(pattern, (str, re.Pattern)):
+        return [re.compile(pattern)]
+    regexes = [re.compile(p) for p in pattern]
+    if not regexes:
+        raise ValueError("empty list of patterns: give at least one regex")
+    return regexes
+
+def _check_n(n: int | None) -> None:
+    """n must be None, or an int >= 0 (a bool is refused, though it is an int in Python)."""
+    if n is None:
+        return
+    if not isinstance(n, int) or isinstance(n, bool):
+        raise TypeError(f"n must be an int or None, not {type(n).__name__}")
+    if n < 0:
+        raise ValueError(f"n must be >= 0, got {n}")
+
+@dataclass
+class _Level:
+    """One level of a search (one pattern), and what went wrong in it: shown as ONE warning per level."""
+    regexes   : list[re.Pattern[str]]                                   # a name matching ANY of them is found
+    want_dir  : bool                                                    # True: search dirs ; False: search files
+    n         : int | None                                              # expected matches in each dir ; None: at least 1
+    missing_ok: bool                                                    # True: a dir without any match is fine
+    searched  : int                    = 0                              # number of dirs searched
+    wrong     : list[tuple[Path, int]] = field(default_factory=list)    # (dir, number found), when not expected
+
+    def is_expected(self, found: int) -> bool:
+        """Is `found` (number of matches in one dir) what this level expects?"""
+        if found == 0 and self.missing_ok:
+            return True
+        return found >= 1 if self.n is None else found == self.n
+
+    def scan(self, directory: Path) -> list[Path]:
+        """Entries of `directory` whose name matches ANY of the regexes (re.search), sorted by name.
+        Notes `directory` in `wrong` when the number found is not the expected one."""
+        with os.scandir(directory) as entries:
+            found = sorted(
+                Path(entry.path)
+                for entry in entries
+                if any(regex.search(entry.name) for regex in self.regexes)
+                and (entry.is_dir() if self.want_dir else entry.is_file())
+            )
+        self.searched += 1
+        if not self.is_expected(len(found)):
+            self.wrong.append((directory, len(found)))
+        return found
+
+    def warning(self) -> str:
+        """e.g.  '^mni$' : not the expected number of directories (at least 1) in 2 of 11 searched dirs:
+                     0 found in /data/session/S04_BOLD_run1_AP
+                     0 found in /data/session/S05_BOLD_run1_PA"""
+        patterns = " OR ".join(f"'{regex.pattern}'" for regex in self.regexes)  # as written in r"...": no doubled backslash
+        kind     = "directories" if self.want_dir else "files"
+        expected = "at least 1"  if self.n is None else f"n={self.n}"
+        if self.missing_ok and self.n is not None:  # (without n, missing_ok accepts any number: no warning)
+            expected += ", or 0"
+        dirs     = "dir" if self.searched == 1 else "dirs"
+        header   = f"{patterns} : not the expected number of {kind} ({expected}) in {len(self.wrong)} of {self.searched} searched {dirs}:"
+        lines    = [f"    {found} found in {directory}" for directory, found in self.wrong]
+        return "\n".join([header, *lines])

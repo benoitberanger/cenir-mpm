@@ -50,7 +50,7 @@ from pathlib import Path
 #   └── S99_BOLD_run1_AP                           decoy: a FILE (not a dir) whose name matches the BOLD dir regex
 
 
-class Image(Enum):
+class Image(StrEnum):
     """Image type of a series. The value is the suffix added to its file names.
     This follows `dcm2niix` naming. At least for Siemens DICOMs
     """
@@ -58,7 +58,7 @@ class Image(Enum):
     PHASE     = "_ph"
 
 
-class Nifti(Enum):
+class Nifti(StrEnum):
     """Nifti file extension of a series: plain, or compressed with gzip (`dcm2niix -z y`)."""
     PLAIN = ".nii"
     GZIP  = ".nii.gz"
@@ -67,7 +67,7 @@ class Nifti(Enum):
 # (series number, sequence name, number of echoes, image type, nifti extension)
 # Series numbers have gaps, like in a real session: S01 is the localizer, and S03 S06 S09 S14 were
 # aborted / discarded. Magnitude and phase of the same sequence come in 2 consecutive series.
-SERIES = [
+SERIES: list[tuple] = [
     ( 2, "T1w",          1, Image.MAGNITUDE, Nifti.GZIP ),
     ( 4, "BOLD_run1_AP", 1, Image.MAGNITUDE, Nifti.PLAIN),
     ( 5, "BOLD_run1_PA", 1, Image.MAGNITUDE, Nifti.PLAIN),
