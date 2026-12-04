@@ -48,7 +48,7 @@ OneOrEach: TypeAlias = Union[T, Iterable[Union[T, Iterable[T]]]]
 ###############################################################################
 
 class PathList(MutableSequence[Item]):
-    r"""A list of paths that you can use like ONE path: every pathlib.Path method works on all of them at once.
+    r"""A list of paths that you can use like ONE path: the pathlib.Path methods work on all of them at once.
 
     New to pathlib?
       A Path is the location of a file or a folder. It knows the parts of its name:
@@ -83,9 +83,12 @@ class PathList(MutableSequence[Item]):
         PathList(['/data/sub1/T1w.json', '/data/sub2/T1w.json'])
         >>> pl.parent / "anat"                      # `/` joins, like with a Path
         PathList(['/data/sub1/anat', '/data/sub2/anat'])
+        >>> "/data" / PathList(["sub1", "sub2"])    # also with the str on the left
+        PathList(['/data/sub1', '/data/sub2'])
 
       Actions (mkdir, touch, write_text, unlink, ...) are done on every path and give None:
         pl.parent.mkdir(parents=True, exist_ok=True)
+      rename() and replace() give the new paths (a PathList), like Path.
 
     3. Arguments: ONE value for all paths, or a list with one value per path (same order)
         >>> pl.with_stem("mask")                    # the same for all
@@ -114,7 +117,7 @@ class PathList(MutableSequence[Item]):
           └── S13_MPM_PDw
               └── S13_MPM_PDw_e1_ph.nii   ...   S13_MPM_PDw_e6_ph.nii    (6 files: 1 per echo)
 
-        sub1  = PathList("/data/sub1")
+        sub1     = PathList("/data/sub1")
         pdw_dir  = sub1.gdir(r"_MPM_PDw$")          # PathList(['/data/sub1/S12_MPM_PDw', '/data/sub1/S13_MPM_PDw'])
         pdw_file = pdw_dir.gfile(r"\.nii$", n=6)    # 2 groups (one per folder) of 6 files: n=6 checks it
         pdw_file.print()                            # draws the files found, like the `tree` command
@@ -128,12 +131,55 @@ class PathList(MutableSequence[Item]):
         >>> PathList("/data/T1w.nii.gz").with_suffix(".json")
         PathList(['/data/T1w.json'])
 
+    7. Show, order, loop
+        >>> echo.print()                            # draws all paths, like the `tree` command (tree() gives the str)
+        /data
+        ├── sub1
+        │   ├── e1.nii
+        │   └── e2.nii
+        └── sub2
+            └── e1.nii
+        >>> subjects = PathList(["/data/sub2", "/data/sub1"])
+        >>> subjects.sort()                         # sorts in place, like list.sort(): gives nothing (None)
+        >>> subjects
+        PathList(['/data/sub1', '/data/sub2'])
+        >>> for path in pl:                         # a loop gives each Path, one by one
+        ...     print(path.name)
+        T1w.nii
+        T1w.nii
+        >>> for path in echo.flat():                # with groups, a loop gives each GROUP: flat() gives each Path
+        ...     print(path.name)
+        e1.nii
+        e2.nii
+        e1.nii
+
+      print(pl) shows the PathList as a list ; pl.print() draws the tree.
+      help(PathList.exists) explains any Path method (it shows the doc of Path.exists).
+
+    Differences with a Path:
+      - even with ONE path, the result is a list:  PathList("/data/T1w.nii").name  ->  ['T1w.nii']
+        For ONE Path, take an item: pl[0].name  ->  'T1w.nii'
+      - a PathList is not a path: open(pl), Path(pl), nibabel.load(pl) fail.
+        Give them one path, pl[0], or loop: `for path in pl: ...`
+      - no open(), cwd(), home():  use pl[0].open(), Path.cwd(), Path.home()
+      - .glob() .rglob() .iterdir() give the paths sorted, one group per path (Path gives them in any order)
+      - .parent gives one parent per path: files of the same folder give the same folder several times
+      - .parents gives one group per path
+      - `.nii.gz` is ONE extension (see 6.)
+
     Differences with a normal list:
+      Every list method works: append, insert, extend, pop, remove, clear, reverse, sort, copy, index, del pl[0].
+      What differs:
+      - items are always paths: a str becomes a Path ; PathList([1]) -> TypeError
+      - a str is ONE path:  pl + "/data/x", pl += "/data/x", pl.extend("/data/x") add ONE path
+        (with a list: + fails, += and extend() add each letter as an item)
       - .count is the number of paths (a list's .count(x) counts how many times x is in it)
       - `in`, .index() and == accept str as well as Path:  "/data/sub1/T1w.nii" in pl  ->  True
+      - pl[1:3] gives a PathList
       - .sort() on groups sorts the paths inside each group, and keeps the order of the groups
       - groups are never shared: PathList(other), copy(), append(group), ... copy them.
         Changing a copy never changes the original (a list of lists shares its inner lists).
+      - no `pl * 2`, and no `<` `>` comparison between PathLists
     """
 
     __slots__ = ("_data",)
