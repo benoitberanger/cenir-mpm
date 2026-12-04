@@ -422,3 +422,11 @@ class TestSameAsPath:
         """`~` is replaced by the home directory of the user, in every path."""
         pl = PathList(["~/data", "/data"])
         assert pl.expanduser() == [Path("~/data").expanduser(), Path("/data")]
+
+    def test_help_shows_path_doc(self):
+        """help(PathList.exists) explains the method: the docstring of Path.exists is copied, with a first line."""
+        assert PathList.exists.__doc__.startswith("On every path: Path.exists()\n\nWhether this path exists.")
+        assert PathList.name  .__doc__.startswith("On every path: Path.name\n\n")  # a property: no ()
+        no_doc = [name for name in dir(Path)
+                  if not name.startswith("_") and hasattr(PathList, name) and not getattr(PathList, name).__doc__]
+        assert no_doc == []

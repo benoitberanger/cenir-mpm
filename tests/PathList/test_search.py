@@ -9,6 +9,7 @@
     gfile(...)                    the same, but the LAST pattern is for files: one group of files per dir
 """
 import re
+import warnings
 from pathlib import Path
 
 import pytest
@@ -225,9 +226,25 @@ class TestSeveralPatterns:
         assert len(warned) == 1
         assert "'nope'" in str(warned[0].message)
 
-    def test_no_pattern_raises(self, session):
-        with pytest.raises(TypeError):
-            PathList(session).gdir()
+    def test_no_pattern_gdir_gives_all_dirs(self, session):
+        """gdir() without pattern: every subdir (sorted), like gdir("")."""
+        assert PathList(session).gdir() == sorted(path for path in session.iterdir() if path.is_dir())
+
+    def test_no_pattern_gfile_gives_all_files(self, session):
+        """gfile() without pattern: every file of each dir, one group per dir."""
+        t1w_dir = session / "S02_T1w"
+        assert PathList(t1w_dir).gfile() == [sorted(path for path in t1w_dir.iterdir() if path.is_file())]
+
+    def test_no_pattern_warning_says_any_name(self, tmp_path):
+        """Without pattern, the warning says so, instead of showing an empty ''."""
+        with pytest.warns(SearchWarning, match=r"'' \(any name\) : not the expected number of files"):
+            PathList(tmp_path).gfile()  # an empty dir: no file
+
+    def test_no_pattern_missing_ok_no_warning(self, tmp_path):
+        """gfile(missing_ok=True): a dir without file gives an empty group, and no warning."""
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")  # any warning would fail the test
+            assert PathList(tmp_path).gfile(missing_ok=True) == [[]]
 
 
 class TestOrList:

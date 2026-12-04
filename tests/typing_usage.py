@@ -38,6 +38,8 @@ assert_type(session.gdir(["_AP$", re.compile("_PA$")])  , PathList)
 assert_type(session.gfile("T1w", r"\.nii$", n=1)        , PathList)
 assert_type(session.gdir("T1w", "mni", missing_ok=True) , PathList)
 assert_type(session.gdir("T1w", on_unexpected="error")  , PathList)
+assert_type(session.gdir()                              , PathList)  # no pattern: every name
+assert_type(session.gfile()                             , PathList)
 
 # --- Methods giving values -> list ------------------------------------------------------------------
 assert_type(mpm_file.exists()      , list[bool])
@@ -56,6 +58,7 @@ assert_type(len(mpm_file)          , int)
 # --- Actions -> None --------------------------------------------------------------------------------
 assert_type(mpm_dir.mkdir(parents=True, exist_ok=True), None)
 assert_type(mpm_dir.touch()                           , None)
+assert_type(mpm_dir.sort()                            , None)
 
 # --- An item is a Path, or a group (PathList) -------------------------------------------------------
 assert_type(mpm_dir[0], Item)

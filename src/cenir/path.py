@@ -132,6 +132,8 @@ class PathList(MutableSequence[Item]):
       - .count is the number of paths (a list's .count(x) counts how many times x is in it)
       - `in`, .index() and == accept str as well as Path:  "/data/sub1/T1w.nii" in pl  ->  True
       - .sort() on groups sorts the paths inside each group, and keeps the order of the groups
+      - groups are never shared: PathList(other), copy(), append(group), ... copy them.
+        Changing a copy never changes the original (a list of lists shares its inner lists).
     """
 
     __slots__ = ("_data",)
@@ -158,6 +160,7 @@ class PathList(MutableSequence[Item]):
           r"_e\d+"      `\d` is a digit, `+` means "one or more"    _e1, _e12
           r"run[12]"    `[12]` means "1 or 2"                       run1, run2
 
+          gdir()                                all subdirs (no pattern: every name matches)
           gdir("T1w")                           dirs matching "T1w"
           gdir("T1w", "raw")                    then, inside them, dirs matching "raw"   ==  gdir("T1w").gdir("raw")
           gdir(["T1w", "T2w"])                  dirs matching "T1w" OR "T2w"
@@ -180,9 +183,11 @@ class PathList(MutableSequence[Item]):
         r"""Files whose name matches the LAST pattern (re.search); the patterns before it are subdirectories.
         Adds one level: one group (PathList) of files per directory.
 
+          gfile()                                   all files, one group per dir (no pattern: every name matches)
           gfile(r"\.nii$")                          files matching ".nii$"
           gfile("T1w", r"\.nii$")                   in the dirs matching "T1w", files matching ".nii$"  ==  gdir("T1w").gfile(r"\.nii$")
           gfile([r"\.nii$", r"\.json$"])            files matching ".nii$" OR ".json$"
+          gdir().gfile(missing_ok=True)             all files of all subdirs, no warning for a dir without file
           gfile(r"\.nii$", n=6)                     exactly 6 files expected, in each dir
           gfile(r"\.nii$", missing_ok=True)         a dir without any match is fine (no warning): it gives an empty group
           gfile(r"\.nii$", on_unexpected="error")   not the expected number -> raise a SearchWarning ; "ignore" -> nothing
@@ -395,7 +400,12 @@ class PathList(MutableSequence[Item]):
         self._data.extend(_to_items(values))
 
     def copy(self) -> Self:
+        """A new PathList with the same paths. Its groups are copied too: changing the copy never changes the original."""
         return type(self)(self._data)
+
+    def reverse(self) -> None:
+        """Reverses the order in place, like list.reverse(). The groups are moved, not copied: g = pl[0] stays in pl."""
+        self._data.reverse()
 
     def sort(self,
              *,
@@ -445,8 +455,8 @@ class PathList(MutableSequence[Item]):
                        last_is_file : bool,
                        ) -> Self:
         """One search per pattern, each one inside the dirs found by the previous one."""
-        if not patterns:
-            raise TypeError("give at least one pattern")
+        if not patterns:  # no pattern: every name matches ("" is found in any name)
+            patterns = ("",)
         _check_n(n)
         if not isinstance(missing_ok, bool):
             raise TypeError(f"missing_ok must be a bool, not {type(missing_ok).__name__}")
@@ -569,8 +579,9 @@ Tree: TypeAlias = dict[str, "Tree"]  # {name: {child name: {...}}}
 # --- Conversion: str / PathLike / iterable -> Item ------------------------------------------------
 
 def _to_item(item: Any) -> Item:
-    """str / PathLike -> Path ; PathList stays ; other iterable -> nested PathList."""
-    if isinstance(item, (Path, PathList))  : return item
+    """str / PathLike -> Path ; PathList -> a copy of it ; other iterable -> nested PathList."""
+    if isinstance(item, Path)              : return item
+    if isinstance(item, PathList)          : return item.copy()  # its own copy: a group is never shared by 2 PathLists
     if isinstance(item, (str, os.PathLike)): return Path(item)
     if isinstance(item, Iterable)          : return PathList(item)
     raise TypeError(f"PathList items must be str, PathLike or iterable of them, not {type(item).__name__}")
@@ -689,6 +700,8 @@ class _Level:
                      0 found in /data/sub1/S04_BOLD_run1_AP
                      0 found in /data/sub1/S05_BOLD_run1_PA"""
         patterns = " OR ".join(f"'{regex.pattern}'" for regex in self.regexes)  # as written in r"...": no doubled backslash
+        if patterns == "''":  # gdir() / gfile() without pattern
+            patterns = "'' (any name)"
         kind     = "directories" if self.want_dir else "files"
         expected = "at least 1"  if self.n is None else f"n={self.n}"
         if self.missing_ok and self.n is not None:  # (without n, missing_ok accepts any number: no warning)

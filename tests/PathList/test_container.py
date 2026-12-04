@@ -63,6 +63,13 @@ class TestCreate:
         assert len(original) == 2
         assert len(copy)     == 3
 
+    def test_from_pathlist_copies_groups(self):
+        """The groups are copied too: changing a group of the copy does not change the original."""
+        original = PathList([["/data/sub1/e1"], ["/data/sub2/e1"]])
+        copy     = PathList(original)
+        copy[0].append("/data/sub1/e2")
+        assert original == [["/data/sub1/e1"], ["/data/sub2/e1"]]
+
     def test_keeps_input_order(self):
         """Items come out in the same order they were given (no sorting at creation)."""
         pl = PathList(["/data/FLAIR", "/data/T1w", "/data/3DT2"])
@@ -274,6 +281,28 @@ class TestMutate:
         with pytest.raises(TypeError):
             pl.sort()
 
+    def test_sort_copy_keeps_original(self):
+        """Sorting a copy does not change the original, even its groups."""
+        original = PathList([["/data/sub1/e2", "/data/sub1/e1"]])
+        copy     = original.copy()
+        copy.sort()
+        assert copy     == [["/data/sub1/e1", "/data/sub1/e2"]]
+        assert original == [["/data/sub1/e2", "/data/sub1/e1"]]
+
+    def test_reverse_keeps_held_group(self):
+        """reverse() moves the groups, it does not copy them: a group taken before is still in pl."""
+        pl    = PathList([["/data/sub1/e1"], ["/data/sub2/e1"]])
+        group = pl[0]
+        pl.reverse()
+        assert pl[-1] is group
+
+    def test_sort_held_group_is_sorted(self):
+        """sort() sorts the groups in place: a group taken before is sorted too (it is the same group)."""
+        pl    = PathList([["/data/sub1/e2", "/data/sub1/e1"]])
+        group = pl[0]
+        pl.sort()
+        assert group == ["/data/sub1/e1", "/data/sub1/e2"]
+
 
 class TestConvertToPath:
     """Every way of adding an item converts it to Path."""
@@ -282,6 +311,14 @@ class TestConvertToPath:
         pl = PathList("/data/T1w")
         pl.append("/data/FLAIR")
         assert pl[1] == Path("/data/FLAIR")
+
+    def test_append_group_is_copied(self):
+        """An appended group is copied: changing it afterwards does not change the PathList."""
+        pl    = PathList()
+        group = PathList(["/data/sub1/e1"])
+        pl.append(group)
+        group.append("/data/sub1/e2")
+        assert pl == [["/data/sub1/e1"]]
 
     def test_insert(self):
         pl = PathList("/data/T1w")
