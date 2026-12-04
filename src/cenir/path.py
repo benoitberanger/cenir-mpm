@@ -295,8 +295,12 @@ class PathList(MutableSequence[Item]):
 
     # --- Search ---------------------------------------------------------------------------------
 
-    def gdir(self, *patterns: Pattern, n: int | None = None, missing_ok: bool = False,
-             on_unexpected: OnUnexpected = "warn") -> Self:
+    def gdir(self,
+             *patterns    : Pattern,
+             n            : int | None   = None,
+             missing_ok   : bool         = False,
+             on_unexpected: OnUnexpected = "warn",
+             )-> Self:
         """Subdirectories whose name matches the pattern (re.search).
         Keeps the shape: a flat list of dirs gives a flat list of matching subdirs.
 
@@ -312,8 +316,12 @@ class PathList(MutableSequence[Item]):
         Without n: at least 1 expected. n only checks the last pattern. missing_ok applies to all patterns."""
         return self._search_levels(patterns, n, missing_ok, on_unexpected, last_is_file=False)
 
-    def gfile(self, *patterns: Pattern, n: int | None = None, missing_ok: bool = False,
-              on_unexpected: OnUnexpected = "warn") -> Self:
+    def gfile(self,
+              *patterns    : Pattern,
+              n            : int | None   = None,
+              missing_ok   : bool         = False,
+              on_unexpected: OnUnexpected = "warn",
+              ) -> Self:
         r"""Files whose name matches the LAST pattern (re.search); the patterns before it are subdirectories.
         Adds one level: one group (PathList) of files per directory.
 
@@ -329,8 +337,13 @@ class PathList(MutableSequence[Item]):
         Without n: at least 1 expected. n only checks the last pattern. missing_ok applies to all patterns."""
         return self._search_levels(patterns, n, missing_ok, on_unexpected, last_is_file=True)
 
-    def _search_levels(self, patterns: tuple[Pattern, ...], n: int | None, missing_ok: bool,
-                       on_unexpected: OnUnexpected, last_is_file: bool) -> Self:
+    def _search_levels(self,
+                       patterns     : tuple[Pattern, ...],
+                       n            : int | None,
+                       missing_ok   : bool,
+                       on_unexpected: OnUnexpected,
+                       last_is_file : bool,
+                       ) -> Self:
         """One search per pattern, each one inside the dirs found by the previous one."""
         if not patterns:
             raise TypeError("give at least one pattern")
@@ -362,7 +375,10 @@ class PathList(MutableSequence[Item]):
             warnings.warn(level.warning(), SearchWarning, stacklevel=3)  # 3: points to the line calling gdir() / gfile()
         return result
 
-    def _search(self, level: _Level, group: bool) -> Self:
+    def _search(self,
+                level: _Level,
+                group: bool,
+                ) -> Self:
         out: list[Item] = []
         for item in self._data:
             if isinstance(item, PathList):
@@ -389,7 +405,11 @@ class PathList(MutableSequence[Item]):
     #   Typing: values are typed as a flat list, e.g. list[bool], for readability in the IDE.
     #           On groups, the real value is nested: [[True, True], [True]].
 
-    def _apply(self, func: Callable[..., Any], *args: Any, **kwargs: Any) -> list[Any]:
+    def _apply(self,
+               func     : Callable[..., Any],
+               *args   : Any,
+               **kwargs: Any,
+               ) -> list[Any]:
         """func(path, *args, **kwargs) for every path, keeping the groups as nested lists."""
         n            = len(self._data)
         split_args   = [_split(value, n) for value in args]
@@ -407,7 +427,11 @@ class PathList(MutableSequence[Item]):
             out.append(func(item, *item_args, **item_kwargs))
         return out
 
-    def _apply_path(self, func: Callable[..., Any], *args: Any, **kwargs: Any) -> Self:
+    def _apply_path(self,
+                    func    : Callable[..., Any],
+                    *args   : Any,
+                    **kwargs: Any,
+                    ) -> Self:
         """Same as _apply(), for a `func` that gives a Path (or a list of paths, which becomes a group)."""
         return type(self)(self._apply(func, *args, **kwargs))
 
