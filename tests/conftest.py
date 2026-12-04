@@ -5,6 +5,10 @@ import pytest
 
 from fake_session import make_session
 
+# typing_usage.py is only read by mypy (tests/test_typing.py), never run:
+# with `pytest --doctest-modules`, pytest would import it and run its code (on paths that do not exist).
+collect_ignore = ["typing_usage.py"]
+
 
 @pytest.fixture
 def session(tmp_path: Path) -> Path:

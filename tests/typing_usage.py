@@ -1,7 +1,7 @@
 """What the IDE / type checker sees on typical PathList usage.
 
 This file is NEVER run: it is only checked by mypy, from tests/test_typing.py.
-(Its name does not start with `test_`, so pytest does not collect it.)
+(pytest never collects it: see collect_ignore in tests/conftest.py.)
 
     assert_type(x, T)        mypy fails if `x` is not of type T
     # type: ignore[code]     mypy fails if this line does NOT give this error (strict mode warns on unused ignores)
