@@ -37,6 +37,7 @@ assert_type(session.gdir("BOLD", "derivatives")         , PathList)
 assert_type(session.gdir(["_AP$", re.compile("_PA$")])  , PathList)
 assert_type(session.gfile("T1w", r"\.nii$", n=1)        , PathList)
 assert_type(session.gdir("T1w", "mni", missing_ok=True) , PathList)
+assert_type(session.gdir("T1w", on_unexpected="error")  , PathList)
 
 # --- Methods giving values -> list ------------------------------------------------------------------
 assert_type(mpm_file.exists()      , list[bool])
@@ -77,3 +78,5 @@ mpm_dir.exists(True)                  # type: ignore[call-arg]      # exists() t
 session.gdir("T1w", n="2")            # type: ignore[arg-type]      # n is an int
 session.gdir(3)                       # type: ignore[arg-type]      # a pattern is a str or re.Pattern
 session.gdir("T1w", missing_ok="yes") # type: ignore[arg-type]      # missing_ok is a bool
+session.gdir("T1w", on_unexpected="raise")  # type: ignore[arg-type]  # only "warn", "error", "ignore"
+session.gdir("T1w", on_unexpected="Error")  # type: ignore[arg-type]  # runs (any case), but the type is lowercase only

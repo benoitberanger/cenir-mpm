@@ -5,6 +5,7 @@
     gdir(["a", "b"])              dirs matching "a" OR "b"
     gdir("a", n=2)                exactly 2 matches expected, else a SearchWarning
     gdir("a", missing_ok=True)    a dir without any match is fine: no SearchWarning
+    gdir("a", on_unexpected=...)  "error": raise a SearchWarning instead of warning ; "ignore": no SearchWarning
     gfile(...)                    the same, but the LAST pattern is for files: one group of files per dir
 """
 import re
@@ -440,3 +441,88 @@ class TestMissingOk:
     def test_must_be_bool(self, session):
         with pytest.raises(TypeError):
             PathList(session).gdir(Dir.BOLD, missing_ok="yes")
+
+
+class TestOnUnexpected:
+    """on_unexpected= : what to do when a search does not find the expected number of matches.
+        "warn"   (default)  a SearchWarning, the paths found are returned
+        "error"             raise a SearchWarning, nothing is returned
+        "ignore"            nothing, the paths found are returned
+    Any case: "Error" works too."""
+
+    def test_default_is_warn(self, session):
+        with pytest.warns(SearchWarning, match="nope"):
+            PathList(session).gdir("nope")
+        with pytest.warns(SearchWarning, match="nope"):
+            PathList(session).gdir("nope", on_unexpected="warn")
+
+    def test_error_raises(self, session):
+        """The exception has the same message as the warning (see TestWarningMessage.test_one_dir)."""
+        with pytest.raises(SearchWarning) as raised:
+            PathList(session).gdir("nope", on_unexpected="error")
+        assert str(raised.value) == "\n".join([
+            "'nope' : not the expected number of directories (at least 1) in 1 of 1 searched dir:",
+            f"    0 found in {session}",
+        ])
+
+    def test_error_wrong_n(self, session):
+        """MPM: PDw dirs have 6 echoes, MTw dirs have 3: n=6 raises, listing the 2 MTw dirs."""
+        with pytest.raises(SearchWarning) as raised:
+            PathList(session).gfile(Dir.MPM, File.NII, n=6, on_unexpected="error")
+        assert str(raised.value) == "\n".join([
+            r"'\.nii$' : not the expected number of files (n=6) in 2 of 4 searched dirs:",
+            f"    3 found in {session / 'S15_MPM_MTw'}",
+            f"    3 found in {session / 'S16_MPM_MTw'}",
+        ])
+
+    def test_error_right_number_returns(self, session):
+        """The expected number of matches: no exception, the paths are returned."""
+        bold_dir = PathList(session).gdir(Dir.BOLD, n=2, on_unexpected="error")
+        assert bold_dir.name == ["S04_BOLD_run1_AP", "S07_BOLD_run2_AP"]
+
+    def test_error_first_wrong_pattern(self, session):
+        """2 patterns with a problem (`mni/` missing in 10 dirs, no .json in `mni/`): raises for the first one."""
+        with pytest.raises(SearchWarning) as raised:
+            PathList(session).gfile(Dir.ALL, Dir.MNI, File.JSON, on_unexpected="error")
+        assert str(raised.value).startswith("'^mni$' : ")
+
+    def test_error_with_missing_ok(self, session):
+        """What missing_ok accepts is not unexpected: no exception."""
+        mni_dir = PathList(session).gdir(Dir.ALL, Dir.MNI, missing_ok=True, on_unexpected="error")
+        assert mni_dir == [session / "S02_T1w" / "mni"]
+
+    def test_ignore_returns_without_warning(self, session, recwarn):
+        bold_dir = PathList(session).gdir(Dir.BOLD, n=3, on_unexpected="ignore")
+        assert len(bold_dir) == 2  # returned anyway
+        assert search_warnings(recwarn) == []  # no warning
+
+    def test_ignore_gfile_gives_empty_groups(self, session, recwarn):
+        """A dir without match still gives its group, empty: still one group per dir."""
+        dcm_file = PathList(session).gfile(Dir.BOLD, r"\.dcm$", on_unexpected="ignore")
+        assert dcm_file == [[], []]
+        assert search_warnings(recwarn) == []  # no warning
+
+    @pytest.mark.parametrize("on_unexpected, error", [
+        pytest.param("raise", ValueError, id="unknown str" ),
+        pytest.param("",      ValueError, id="empty str"   ),
+        pytest.param(True,    TypeError,  id="bool"        ),
+        pytest.param(None,    TypeError,  id="None"        ),
+    ])
+    def test_invalid_raises(self, session, on_unexpected, error):
+        with pytest.raises(error):
+            PathList(session).gdir(Dir.BOLD, on_unexpected=on_unexpected)
+
+    @pytest.mark.parametrize("on_unexpected", ["ERROR", "Error"])
+    def test_case_insensitive_error(self, session, on_unexpected):
+        with pytest.raises(SearchWarning):
+            PathList(session).gdir("nope", on_unexpected=on_unexpected)
+
+    @pytest.mark.parametrize("on_unexpected", ["IGNORE", "Ignore"])
+    def test_case_insensitive_ignore(self, session, recwarn, on_unexpected):
+        bold_dir = PathList(session).gdir(Dir.BOLD, n=3, on_unexpected=on_unexpected)
+        assert len(bold_dir) == 2  # returned anyway
+        assert search_warnings(recwarn) == []  # no warning
+
+    def test_case_insensitive_warn(self, session):
+        with pytest.warns(SearchWarning, match="nope"):
+            PathList(session).gdir("nope", on_unexpected="WARN")

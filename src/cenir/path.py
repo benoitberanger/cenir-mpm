@@ -6,7 +6,7 @@ import warnings
 from collections.abc import Callable, Iterable, Iterator, MutableSequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Self, TypeAlias, TypeVar, Union, overload
+from typing import Any, Literal, Self, TypeAlias, TypeVar, Union, get_args, overload
 
 __all__ = ["PathList", "Item", "SearchWarning"]  # public API ; the rest is internal
 
@@ -19,6 +19,9 @@ Item     : TypeAlias = Union[Path, "PathList"]                                  
 Tree     : TypeAlias = dict[str, "Tree"]                                        # used by tree(): {name: {child name: {...}}}
 Regex    : TypeAlias = Union[str, re.Pattern[str]]                              # a regex, as str or compiled
 Pattern  : TypeAlias = Union[Regex, Iterable[Regex]]                            # a regex, or several: matched with OR
+
+# gdir() / gfile(): what to do when a search does not find the expected number of matches. Any case: "Error" works too.
+OnUnexpected: TypeAlias = Literal["warn", "error", "ignore"]
 
 # Argument of a Path method applied on every path: ONE value for all paths, or an Iterable with one value per item.
 # Typed for 2 levels (per item, then per path inside a group). Deeper groups work, but are not checked.
@@ -101,7 +104,7 @@ def _split(value: Any, n: int) -> list[Any]:
 # --- Search: gdir() and gfile() ---------------------------------------------------------------------
 
 class SearchWarning(UserWarning):
-    r"""Warning from gdir() / gfile(): a search did not find the expected number of matches.
+    """Warning from gdir() / gfile(): a search did not find the expected number of matches.
 
     When:
       - no match in a searched dir                  (default: at least 1 expected)
@@ -117,13 +120,13 @@ class SearchWarning(UserWarning):
             0 found in /data/session/S04_BOLD_run1_AP
             0 found in /data/session/S05_BOLD_run1_PA
 
-    Make it an error (the script stops at the first wrong search, nothing is returned):
-        warnings.simplefilter("error", SearchWarning)
+    Choose, for ONE search:   on_unexpected="warn" (default) | "error" | "ignore"   (any case)
+        session.gdir("T1w", on_unexpected="error")     # the script stops, nothing is returned
+        session.gdir("T1w", on_unexpected="ignore")    # no warning, the paths found are returned
 
-    Ignore it, only for some searches:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", SearchWarning)
-            files = session.gfile(r"\.nii$")
+    Choose, for the whole script:
+        warnings.simplefilter("error",  SearchWarning)
+        warnings.simplefilter("ignore", SearchWarning)
     """
 
 
@@ -292,44 +295,53 @@ class PathList(MutableSequence[Item]):
 
     # --- Search ---------------------------------------------------------------------------------
 
-    def gdir(self, *patterns: Pattern, n: int | None = None, missing_ok: bool = False) -> Self:
+    def gdir(self, *patterns: Pattern, n: int | None = None, missing_ok: bool = False,
+             on_unexpected: OnUnexpected = "warn") -> Self:
         """Subdirectories whose name matches the pattern (re.search).
         Keeps the shape: a flat list of dirs gives a flat list of matching subdirs.
 
-          gdir("T1w")                       dirs matching "T1w"
-          gdir("T1w", "raw")                then, inside them, dirs matching "raw"   ==  gdir("T1w").gdir("raw")
-          gdir(["T1w", "T2w"])              dirs matching "T1w" OR "T2w"
-          gdir("T1w", n=2)                  exactly 2 dirs expected, in each searched dir
-          gdir("T1w", missing_ok=True)      a searched dir without any match is fine (no warning)
+          gdir("T1w")                           dirs matching "T1w"
+          gdir("T1w", "raw")                    then, inside them, dirs matching "raw"   ==  gdir("T1w").gdir("raw")
+          gdir(["T1w", "T2w"])                  dirs matching "T1w" OR "T2w"
+          gdir("T1w", n=2)                      exactly 2 dirs expected, in each searched dir
+          gdir("T1w", missing_ok=True)          a searched dir without any match is fine (no warning)
+          gdir("T1w", on_unexpected="error")    not the expected number -> raise a SearchWarning ; "ignore" -> nothing
 
-        Not the expected number of matches -> a SearchWarning (one per pattern, listing the dirs concerned),
+        Not the expected number of matches -> by default, a SearchWarning (one per pattern, listing the dirs concerned),
         and the dirs found are returned anyway.
         Without n: at least 1 expected. n only checks the last pattern. missing_ok applies to all patterns."""
-        return self._search_levels(patterns, n, missing_ok, last_is_file=False)
+        return self._search_levels(patterns, n, missing_ok, on_unexpected, last_is_file=False)
 
-    def gfile(self, *patterns: Pattern, n: int | None = None, missing_ok: bool = False) -> Self:
+    def gfile(self, *patterns: Pattern, n: int | None = None, missing_ok: bool = False,
+              on_unexpected: OnUnexpected = "warn") -> Self:
         r"""Files whose name matches the LAST pattern (re.search); the patterns before it are subdirectories.
         Adds one level: one group (PathList) of files per directory.
 
-          gfile(r"\.nii$")                  files matching ".nii$"
-          gfile("T1w", r"\.nii$")           in the dirs matching "T1w", files matching ".nii$"  ==  gdir("T1w").gfile(r"\.nii$")
-          gfile([r"\.nii$", r"\.json$"])    files matching ".nii$" OR ".json$"
-          gfile(r"\.nii$", n=6)             exactly 6 files expected, in each dir
-          gfile(r"\.nii$", missing_ok=True) a dir without any match is fine (no warning): it gives an empty group
+          gfile(r"\.nii$")                          files matching ".nii$"
+          gfile("T1w", r"\.nii$")                   in the dirs matching "T1w", files matching ".nii$"  ==  gdir("T1w").gfile(r"\.nii$")
+          gfile([r"\.nii$", r"\.json$"])            files matching ".nii$" OR ".json$"
+          gfile(r"\.nii$", n=6)                     exactly 6 files expected, in each dir
+          gfile(r"\.nii$", missing_ok=True)         a dir without any match is fine (no warning): it gives an empty group
+          gfile(r"\.nii$", on_unexpected="error")   not the expected number -> raise a SearchWarning ; "ignore" -> nothing
 
-        Not the expected number of matches -> a SearchWarning (one per pattern, listing the dirs concerned),
+        Not the expected number of matches -> by default, a SearchWarning (one per pattern, listing the dirs concerned),
         and the files found are returned anyway (a dir without match gives an empty group).
         Without n: at least 1 expected. n only checks the last pattern. missing_ok applies to all patterns."""
-        return self._search_levels(patterns, n, missing_ok, last_is_file=True)
+        return self._search_levels(patterns, n, missing_ok, on_unexpected, last_is_file=True)
 
     def _search_levels(self, patterns: tuple[Pattern, ...], n: int | None, missing_ok: bool,
-                       last_is_file: bool) -> Self:
+                       on_unexpected: OnUnexpected, last_is_file: bool) -> Self:
         """One search per pattern, each one inside the dirs found by the previous one."""
         if not patterns:
             raise TypeError("give at least one pattern")
         _check_n(n)
         if not isinstance(missing_ok, bool):
             raise TypeError(f"missing_ok must be a bool, not {type(missing_ok).__name__}")
+        if not isinstance(on_unexpected, str):
+            raise TypeError(f"on_unexpected must be a str, not {type(on_unexpected).__name__}")
+        action = on_unexpected.lower()  # case insensitive: "Error" -> "error"
+        if action not in get_args(OnUnexpected):
+            raise ValueError(f"on_unexpected must be one of {get_args(OnUnexpected)} (any case), got {on_unexpected!r}")
 
         *dir_patterns, last_pattern = patterns
         levels  = [_Level(_compile(pattern), want_dir=True, n=None, missing_ok=missing_ok) for pattern in dir_patterns]
@@ -341,8 +353,13 @@ class PathList(MutableSequence[Item]):
             result  = result._search(level, group=is_last and last_is_file)
 
         for level in levels:
-            if level.wrong:
-                warnings.warn(level.warning(), SearchWarning, stacklevel=3)  # 3: points to the line calling gdir() / gfile()
+            if not level.wrong:
+                continue
+            if action == "ignore":
+                continue
+            if action == "error":
+                raise SearchWarning(level.warning())  # the first pattern with a problem ; same message as the warning
+            warnings.warn(level.warning(), SearchWarning, stacklevel=3)  # 3: points to the line calling gdir() / gfile()
         return result
 
     def _search(self, level: _Level, group: bool) -> Self:
