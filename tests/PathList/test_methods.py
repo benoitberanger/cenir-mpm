@@ -135,57 +135,6 @@ class TestExtension:
 
 # --- by kind of result ------------------------------------------------------------------------------
 
-class TestReturnsValues:
-    """Path methods / attributes giving a value -> a list of values, nested like the groups."""
-
-    def test_exists(self, session):
-        pl = PathList([session / "S02_T1w", session / "nope"])
-        assert pl.exists() == [True, False]
-
-    def test_is_file_is_dir(self, session):
-        pl = PathList([session / "S02_T1w", session / "S99_BOLD_run1_AP"])
-        assert pl.is_dir()  == [True,  False]
-        assert pl.is_file() == [False, True ]
-
-    def test_match(self):
-        pl = PathList(["/data/T1w.nii", "/data/T1w.json"])
-        assert pl.match("*.nii") == [True, False]
-
-    def test_parts(self):
-        pl = PathList(["/data/T1w.nii"])
-        assert pl.parts == [("/", "data", "T1w.nii")]
-
-    def test_is_relative_to(self, session):
-        pl = PathList([session / "S02_T1w", "/elsewhere"])
-        assert pl.is_relative_to(session) == [True, False]
-
-    def test_as_posix(self):
-        pl = PathList(["/data/T1w.nii", "/data/FLAIR.nii"])
-        assert pl.as_posix() == ["/data/T1w.nii", "/data/FLAIR.nii"]
-
-    def test_samefile(self, session, tmp_path):
-        """A symlink and its target are the same file."""
-        target = session / "S02_T1w" / "S02_T1w.json"
-        link   = tmp_path / "link.json"
-        link.symlink_to(target)
-        assert PathList([link, target]).samefile(target) == [True, True]
-
-    def test_stat_lstat(self, session, tmp_path):
-        """stat() follows the symlink (gives the target), lstat() and stat(follow_symlinks=False) do not."""
-        target = session / "S02_T1w" / "S02_T1w.json"
-        link   = tmp_path / "link.json"
-        link.symlink_to(target)
-        pl = PathList(link)
-        assert pl.stat()                     [0].st_ino == target.stat().st_ino
-        assert pl.lstat()                    [0].st_ino == link.lstat()  .st_ino
-        assert pl.stat(follow_symlinks=False)[0].st_ino == link.lstat()  .st_ino
-
-    def test_nested_keeps_groups(self, session):
-        """On groups of files, the result has the same groups: here 2 groups of 1 file."""
-        bold_file = PathList(session).gdir(Dir.BOLD).gfile(File.NIFTI)
-        assert bold_file.is_file() == [[True], [True]]
-
-
 class TestReturnsPaths:
     """Path methods / attributes giving a Path -> a PathList, with the same groups."""
 
@@ -248,6 +197,57 @@ class TestReturnsPaths:
         link   = tmp_path / "link.json"
         link.symlink_to(target)
         assert PathList(link).readlink() == [target]
+
+
+class TestReturnsValues:
+    """Path methods / attributes giving a value -> a list of values, nested like the groups."""
+
+    def test_exists(self, session):
+        pl = PathList([session / "S02_T1w", session / "nope"])
+        assert pl.exists() == [True, False]
+
+    def test_is_file_is_dir(self, session):
+        pl = PathList([session / "S02_T1w", session / "S99_BOLD_run1_AP"])
+        assert pl.is_dir()  == [True,  False]
+        assert pl.is_file() == [False, True ]
+
+    def test_match(self):
+        pl = PathList(["/data/T1w.nii", "/data/T1w.json"])
+        assert pl.match("*.nii") == [True, False]
+
+    def test_parts(self):
+        pl = PathList(["/data/T1w.nii"])
+        assert pl.parts == [("/", "data", "T1w.nii")]
+
+    def test_is_relative_to(self, session):
+        pl = PathList([session / "S02_T1w", "/elsewhere"])
+        assert pl.is_relative_to(session) == [True, False]
+
+    def test_as_posix(self):
+        pl = PathList(["/data/T1w.nii", "/data/FLAIR.nii"])
+        assert pl.as_posix() == ["/data/T1w.nii", "/data/FLAIR.nii"]
+
+    def test_samefile(self, session, tmp_path):
+        """A symlink and its target are the same file."""
+        target = session / "S02_T1w" / "S02_T1w.json"
+        link   = tmp_path / "link.json"
+        link.symlink_to(target)
+        assert PathList([link, target]).samefile(target) == [True, True]
+
+    def test_stat_lstat(self, session, tmp_path):
+        """stat() follows the symlink (gives the target), lstat() and stat(follow_symlinks=False) do not."""
+        target = session / "S02_T1w" / "S02_T1w.json"
+        link   = tmp_path / "link.json"
+        link.symlink_to(target)
+        pl = PathList(link)
+        assert pl.stat()                     [0].st_ino == target.stat().st_ino
+        assert pl.lstat()                    [0].st_ino == link.lstat()  .st_ino
+        assert pl.stat(follow_symlinks=False)[0].st_ino == link.lstat()  .st_ino
+
+    def test_nested_keeps_groups(self, session):
+        """On groups of files, the result has the same groups: here 2 groups of 1 file."""
+        bold_file = PathList(session).gdir(Dir.BOLD).gfile(File.NIFTI)
+        assert bold_file.is_file() == [[True], [True]]
 
 
 class TestActions:

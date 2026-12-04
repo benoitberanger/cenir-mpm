@@ -328,75 +328,6 @@ class TestExpectedNumber:
             PathList(session).gdir(Dir.BOLD, n=n)
 
 
-class TestWarningMessage:
-    """ONE SearchWarning per pattern, listing all the searched dirs without the expected number of matches."""
-
-    def test_one_warning_listing_the_dirs(self, session):
-        """Only S02_T1w has a `mni/` subdir: the 10 other series dirs are listed in ONE warning."""
-        with pytest.warns(SearchWarning) as warned:
-            mni_dir = PathList(session).gdir(Dir.ALL, Dir.MNI)
-        assert mni_dir == [session / "S02_T1w" / "mni"]  # found anyway
-        assert len(warned) == 1
-        assert str(warned[0].message) == "\n".join([
-            "'^mni$' : not the expected number of directories (at least 1) in 10 of 11 searched dirs:",
-            f"    0 found in {session / 'S04_BOLD_run1_AP'}",
-            f"    0 found in {session / 'S05_BOLD_run1_PA'}",
-            f"    0 found in {session / 'S07_BOLD_run2_AP'}",
-            f"    0 found in {session / 'S08_BOLD_run2_PA'}",
-            f"    0 found in {session / 'S10_MPM_PDw_ND'}",
-            f"    0 found in {session / 'S11_MPM_PDw_ND'}",
-            f"    0 found in {session / 'S12_MPM_PDw'}",
-            f"    0 found in {session / 'S13_MPM_PDw'}",
-            f"    0 found in {session / 'S15_MPM_MTw'}",
-            f"    0 found in {session / 'S16_MPM_MTw'}",
-        ])  # no S02_T1w: it has a `mni/` subdir
-
-    def test_one_dir(self, session):
-        """With one searched dir, the message says "1 searched dir"."""
-        with pytest.warns(SearchWarning) as warned:
-            PathList(session).gdir("nope")
-        assert str(warned[0].message) == "\n".join([
-            "'nope' : not the expected number of directories (at least 1) in 1 of 1 searched dir:",
-            f"    0 found in {session}",
-        ])
-
-    def test_chained_warns_the_same(self, session):
-        """gdir(Dir.ALL, Dir.MNI) and gdir(Dir.ALL).gdir(Dir.MNI) give the same warning."""
-        with pytest.warns(SearchWarning) as warned_levels:
-            PathList(session).gdir(Dir.ALL, Dir.MNI)
-        with pytest.warns(SearchWarning) as warned_chained:
-            PathList(session).gdir(Dir.ALL).gdir(Dir.MNI)
-        assert str(warned_levels[0].message) == str(warned_chained[0].message)
-
-    def test_one_warning_per_wrong_pattern(self, session):
-        """2 patterns with a problem -> 2 warnings, in the order of the patterns.
-        `mni/` is missing in 10 series dirs ; then, in S02_T1w/mni/, there is no .json file."""
-        with pytest.warns(SearchWarning) as warned:
-            PathList(session).gfile(Dir.ALL, Dir.MNI, File.JSON)
-        assert len(warned) == 2
-        assert str(warned[0].message).startswith("'^mni$' : ")
-        assert str(warned[1].message).startswith(r"'\.json$' : ")
-
-    def test_counts_dirs_in_every_group(self, session):
-        """On a nested PathList, the dirs of all the groups are counted, and listed, in ONE warning."""
-        with pytest.warns(SearchWarning) as warned:
-            PathList([[session], [session / "S02_T1w"]]).gdir("nope")
-        assert len(warned) == 1
-        assert "in 2 of 2 searched dirs" in str(warned[0].message)
-
-    def test_or_list(self, session):
-        """A list of patterns is shown with OR between them."""
-        with pytest.warns(SearchWarning) as warned:
-            PathList(session).gdir(["nope", "nada"])
-        assert str(warned[0].message).startswith("'nope' OR 'nada' : not the expected number of directories")
-
-    def test_warning_points_to_the_caller(self, session):
-        """The warning shows the line of the user's script, not a line inside PathList."""
-        with pytest.warns(SearchWarning) as warned:
-            PathList(session).gdir("nope")
-        assert warned[0].filename == __file__
-
-
 class TestMissingOk:
     """missing_ok=True : a searched dir without any match is fine, no SearchWarning.
     Use it when you know some dirs will not match, e.g. `mni/` exists only in S02_T1w."""
@@ -526,3 +457,72 @@ class TestOnUnexpected:
     def test_case_insensitive_warn(self, session):
         with pytest.warns(SearchWarning, match="nope"):
             PathList(session).gdir("nope", on_unexpected="WARN")
+
+
+class TestWarningMessage:
+    """ONE SearchWarning per pattern, listing all the searched dirs without the expected number of matches."""
+
+    def test_one_warning_listing_the_dirs(self, session):
+        """Only S02_T1w has a `mni/` subdir: the 10 other series dirs are listed in ONE warning."""
+        with pytest.warns(SearchWarning) as warned:
+            mni_dir = PathList(session).gdir(Dir.ALL, Dir.MNI)
+        assert mni_dir == [session / "S02_T1w" / "mni"]  # found anyway
+        assert len(warned) == 1
+        assert str(warned[0].message) == "\n".join([
+            "'^mni$' : not the expected number of directories (at least 1) in 10 of 11 searched dirs:",
+            f"    0 found in {session / 'S04_BOLD_run1_AP'}",
+            f"    0 found in {session / 'S05_BOLD_run1_PA'}",
+            f"    0 found in {session / 'S07_BOLD_run2_AP'}",
+            f"    0 found in {session / 'S08_BOLD_run2_PA'}",
+            f"    0 found in {session / 'S10_MPM_PDw_ND'}",
+            f"    0 found in {session / 'S11_MPM_PDw_ND'}",
+            f"    0 found in {session / 'S12_MPM_PDw'}",
+            f"    0 found in {session / 'S13_MPM_PDw'}",
+            f"    0 found in {session / 'S15_MPM_MTw'}",
+            f"    0 found in {session / 'S16_MPM_MTw'}",
+        ])  # no S02_T1w: it has a `mni/` subdir
+
+    def test_one_dir(self, session):
+        """With one searched dir, the message says "1 searched dir"."""
+        with pytest.warns(SearchWarning) as warned:
+            PathList(session).gdir("nope")
+        assert str(warned[0].message) == "\n".join([
+            "'nope' : not the expected number of directories (at least 1) in 1 of 1 searched dir:",
+            f"    0 found in {session}",
+        ])
+
+    def test_chained_warns_the_same(self, session):
+        """gdir(Dir.ALL, Dir.MNI) and gdir(Dir.ALL).gdir(Dir.MNI) give the same warning."""
+        with pytest.warns(SearchWarning) as warned_levels:
+            PathList(session).gdir(Dir.ALL, Dir.MNI)
+        with pytest.warns(SearchWarning) as warned_chained:
+            PathList(session).gdir(Dir.ALL).gdir(Dir.MNI)
+        assert str(warned_levels[0].message) == str(warned_chained[0].message)
+
+    def test_one_warning_per_wrong_pattern(self, session):
+        """2 patterns with a problem -> 2 warnings, in the order of the patterns.
+        `mni/` is missing in 10 series dirs ; then, in S02_T1w/mni/, there is no .json file."""
+        with pytest.warns(SearchWarning) as warned:
+            PathList(session).gfile(Dir.ALL, Dir.MNI, File.JSON)
+        assert len(warned) == 2
+        assert str(warned[0].message).startswith("'^mni$' : ")
+        assert str(warned[1].message).startswith(r"'\.json$' : ")
+
+    def test_counts_dirs_in_every_group(self, session):
+        """On a nested PathList, the dirs of all the groups are counted, and listed, in ONE warning."""
+        with pytest.warns(SearchWarning) as warned:
+            PathList([[session], [session / "S02_T1w"]]).gdir("nope")
+        assert len(warned) == 1
+        assert "in 2 of 2 searched dirs" in str(warned[0].message)
+
+    def test_or_list(self, session):
+        """A list of patterns is shown with OR between them."""
+        with pytest.warns(SearchWarning) as warned:
+            PathList(session).gdir(["nope", "nada"])
+        assert str(warned[0].message).startswith("'nope' OR 'nada' : not the expected number of directories")
+
+    def test_warning_points_to_the_caller(self, session):
+        """The warning shows the line of the user's script, not a line inside PathList."""
+        with pytest.warns(SearchWarning) as warned:
+            PathList(session).gdir("nope")
+        assert warned[0].filename == __file__

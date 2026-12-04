@@ -2,8 +2,8 @@ r"""PathList: a list of paths, with every pathlib.Path method applied on all of 
 
 Typical use:
     session  = PathList("/data/session")
-    pdw_file = session.gfile(r"_MPM_PDw$", r"\.nii$", n=6)    # one group of 6 nifti files (1 per echoes) per PDw dir
-    pwd_file.with_suffix(".json").exists()                    # Path methods work on every path
+    pdw_file = session.gfile(r"_MPM_PDw$", r"\.nii$", n=6)    # one group of 6 nifti files (1 per echoe) per PDw dir
+    pdw_file.with_suffix(".json").exists()                    # Path methods work on every path
 
 The file reads top-down:
   - the end-user part first: the types shown in the signatures, SearchWarning, PathList
