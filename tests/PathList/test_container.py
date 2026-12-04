@@ -245,6 +245,35 @@ class TestMutate:
         pl.clear()
         assert pl == []
 
+    def test_sort(self):
+        """sort() sorts in place, like list.sort(): alphabetical (uppercase before lowercase)."""
+        pl = PathList(["/data/T1w", "/data/FLAIR", "/data/3DT2"])
+        assert pl.sort() is None
+        assert pl == ["/data/3DT2", "/data/FLAIR", "/data/T1w"]
+        assert isinstance(pl, PathList)
+
+    def test_sort_reverse_key(self):
+        """reverse= and key= work like list.sort(): the key gets each Path."""
+        pl = PathList(["/data/sub1/T1w", "/data/sub2/FLAIR"])
+        pl.sort(reverse=True)
+        assert pl == ["/data/sub2/FLAIR", "/data/sub1/T1w"]
+        pl.sort()                            # by full path: /data/sub1 before /data/sub2
+        assert pl == ["/data/sub1/T1w", "/data/sub2/FLAIR"]
+        pl.sort(key=lambda path: path.name)  # by file name only: FLAIR before T1w
+        assert pl == ["/data/sub2/FLAIR", "/data/sub1/T1w"]
+
+    def test_sort_groups(self):
+        """With groups: the paths inside each group are sorted, the groups keep their order."""
+        pl = PathList([["/data/sub2/e2", "/data/sub2/e1"], ["/data/sub1/e2", "/data/sub1/e1"]])
+        pl.sort()
+        assert pl == [["/data/sub2/e1", "/data/sub2/e2"], ["/data/sub1/e1", "/data/sub1/e2"]]
+
+    def test_sort_paths_and_groups_raises(self):
+        """A path and a group side by side cannot be compared, like [1, "a"].sort()."""
+        pl = PathList(["/data/T1w", ["/data/FLAIR"]])
+        with pytest.raises(TypeError):
+            pl.sort()
+
 
 class TestConvertToPath:
     """Every way of adding an item converts it to Path."""

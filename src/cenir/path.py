@@ -131,7 +131,7 @@ class PathList(MutableSequence[Item]):
     Differences with a normal list:
       - .count is the number of paths (a list's .count(x) counts how many times x is in it)
       - `in`, .index() and == accept str as well as Path:  "/data/sub1/T1w.nii" in pl  ->  True
-      - no .sort(): use sorted() instead, e.g.  pl = PathList(sorted(pl))   (on a PathList without groups)
+      - .sort() on groups sorts the paths inside each group, and keeps the order of the groups
     """
 
     __slots__ = ("_data",)
@@ -396,6 +396,28 @@ class PathList(MutableSequence[Item]):
 
     def copy(self) -> Self:
         return type(self)(self._data)
+
+    def sort(self,
+             *,
+             key    : Callable[[Path], Any] | None = None,
+             reverse: bool                         = False,
+             ) -> None:
+        """Sorts the paths in place, like list.sort(). With groups: sorts the paths INSIDE each group,
+        and the groups keep their order.
+
+          pl.sort()                                         alphabetical: '/data/sub1' before '/data/sub2'
+          pl.sort(reverse=True)                             the other way
+          pl.sort(key=lambda path: path.stat().st_mtime)    by date of last change, oldest first
+
+        Paths and groups side by side cannot be compared: TypeError (like [1, "a"].sort())."""
+        paths  = [item for item in self._data if isinstance(item, Path    )]
+        groups = [item for item in self._data if isinstance(item, PathList)]
+        if paths and groups:
+            raise TypeError("cannot sort paths and groups side by side: sort a PathList of paths, or of groups")
+        for group in groups:
+            group.sort(key=key, reverse=reverse)
+        if paths:
+            self._data = [*sorted(paths, key=key, reverse=reverse)]
 
     def __add__ (self, other: PathInput) -> Self: return type(self)(self._data       + _to_items(other))
     def __radd__(self, other: PathInput) -> Self: return type(self)(_to_items(other) + self._data      )
