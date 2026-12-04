@@ -6,6 +6,9 @@
                                 one group per path
     Path does an action     ->  None         pl.mkdir(parents=True), pl.touch()
 """
+import os
+from pathlib import Path
+
 import pytest
 
 from fake_session import Dir, File
@@ -378,3 +381,44 @@ class TestArguments:
         (tmp_path / "exists").mkdir()
         pl.mkdir(exist_ok=[True, False])
         assert pl.is_dir() == [True, True]
+
+
+# --- the rarely used Path methods: same result as Path, on every path -----------------------------
+
+class TestSameAsPath:
+    """Each one-line Path method of PathList gives the same as Path, for each path.
+    (test_covers_path.py only checks that they EXIST: here, that each one calls the right Path method.)"""
+
+    # The names of the Path methods and attributes not tested elsewhere.
+    @pytest.mark.parametrize("name", [
+        "drive", "root", "anchor",                   # parts of the path
+        "is_absolute", "is_reserved", "as_uri",      # about the path itself
+        "owner", "group",                            # who owns the file
+        "is_mount", "is_socket", "is_fifo",          # special kinds of file
+        "is_block_device", "is_char_device",         # special kinds of file
+    ])
+    def test_same_as_path(self, name, tmp_path):
+        """pl.<name> == [path.<name> for each path]  (called, if it is a method).
+        Different kinds of path, so that e.g. is_fifo() calling Path.is_socket by mistake would fail."""
+        file_path = tmp_path / "a.nii"
+        fifo_path = tmp_path / "fifo"
+        file_path.touch()
+        os.mkfifo(fifo_path)
+        paths = [
+            tmp_path,           # a dir
+            file_path,          # a file
+            fifo_path,          # a fifo                is_fifo() is True
+            Path("/dev/null"),  # a character device    is_char_device() is True
+            Path("/"),          # a mount point         is_mount() is True
+        ]
+
+        def get(obj):
+            value = getattr(obj, name)
+            return value() if callable(value) else value
+
+        assert get(PathList(paths)) == [get(path) for path in paths]
+
+    def test_expanduser(self):
+        """`~` is replaced by the home directory of the user, in every path."""
+        pl = PathList(["~/data", "/data"])
+        assert pl.expanduser() == [Path("~/data").expanduser(), Path("/data")]

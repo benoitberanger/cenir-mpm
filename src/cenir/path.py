@@ -1,7 +1,7 @@
 r"""PathList: a list of paths, with every pathlib.Path method applied on all of them, and regex search (gdir, gfile).
 
 Typical use:
-    sub1  = PathList("/data/sub1")
+    sub1     = PathList("/data/sub1")
     pdw_file = sub1.gfile(r"_MPM_PDw$", r"\.nii$", n=6)    # one group of 6 nifti files (1 per echo) per PDw dir
     pdw_file.with_suffix(".json").exists()                 # Path methods work on every path
 
@@ -12,6 +12,7 @@ The file reads top-down:
 
 from __future__ import annotations
 
+import inspect
 import os
 import re
 import warnings
@@ -130,6 +131,7 @@ class PathList(MutableSequence[Item]):
     Differences with a normal list:
       - .count is the number of paths (a list's .count(x) counts how many times x is in it)
       - `in`, .index() and == accept str as well as Path:  "/data/sub1/T1w.nii" in pl  ->  True
+      - no .sort(): use sorted() instead, e.g.  pl = PathList(sorted(pl))   (on a PathList without groups)
     """
 
     __slots__ = ("_data",)
@@ -145,8 +147,8 @@ class PathList(MutableSequence[Item]):
              missing_ok   : bool         = False,
              on_unexpected: OnUnexpected = "warn",
              ) -> Self:
-        r"""Subdirectories whose name matches the pattern (re.search).
-        Keeps the shape: a flat list of dirs gives a flat list of matching subdirs.
+        r"""Subdirectories whose name matches the pattern (the pattern is found anywhere in the name: re.search).
+        One PathList of dirs in -> one PathList of subdirs out (no group added ; gfile() adds one group per dir).
 
         Regex reminder (Python's `re` module ; write patterns as r"..." strings, so `\` is kept as is):
           "T1w"         the name CONTAINS "T1w", anywhere          S02_T1w, T1w_mni
@@ -160,6 +162,7 @@ class PathList(MutableSequence[Item]):
           gdir("T1w", "raw")                    then, inside them, dirs matching "raw"   ==  gdir("T1w").gdir("raw")
           gdir(["T1w", "T2w"])                  dirs matching "T1w" OR "T2w"
           gdir("T1w", n=2)                      exactly 2 dirs expected, in each searched dir
+          gdir("T1w", "raw", n=1)               n is checked for "raw" only (the last pattern)
           gdir("T1w", missing_ok=True)          a searched dir without any match is fine (no warning)
           gdir("T1w", on_unexpected="error")    not the expected number -> raise a SearchWarning ; "ignore" -> nothing
 
@@ -337,6 +340,7 @@ class PathList(MutableSequence[Item]):
         return "\n".join(lines)
 
     def print(self) -> None:
+        """Shows tree() in the terminal: all paths, drawn like the `tree` command."""
         print(self.tree())
 
     @property
@@ -671,5 +675,25 @@ class _Level:
         header   = f"{patterns} : not the expected number of {kind} ({expected}) in {len(self.wrong)} of {self.searched} searched {dirs}:"
         lines    = [f"    {found} found in {directory}" for directory, found in self.wrong]
         return "\n".join([header, *lines])
+
+# --- Docstrings of the Path methods, for help() ---------------------------------------------------
+#
+#   The one-line Path methods of PathList have no docstring of their own.
+#   Each one gets the docstring of the Path method, so that help() explains it:
+#       help(PathList.exists)  ->  "On every path: Path.exists()" + the doc of Path.exists
+#   NB: only help() sees it. An IDE reads the source code, and shows the signature only.
+
+def _copy_path_docstrings() -> None:
+    for name in dir(Path):
+        if name.startswith("_"):
+            continue
+        member   = PathList.__dict__.get(name)  # defined in PathList itself (not inherited from MutableSequence)
+        path_doc = getattr(Path, name).__doc__
+        if member is None or member.__doc__ is not None or not path_doc:
+            continue
+        call = "" if isinstance(member, property) else "()"
+        member.__doc__ = f"On every path: Path.{name}{call}\n\n{inspect.cleandoc(path_doc)}"
+
+_copy_path_docstrings()
 
 

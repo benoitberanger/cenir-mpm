@@ -193,6 +193,10 @@ class TestCompare:
         assert pl != ["/data/T1w"]  # different length
         assert pl != [1, 2]         # not paths
 
+    def test_not_equal_other_type(self):
+        """Compared with something that is not a list of paths: not equal, no error."""
+        assert PathList("/data/T1w") != 3
+
     def test_not_equal_str(self):
         """A PathList is never equal to a str, even with ONE path: like `["/data/T1w"] != "/data/T1w"`."""
         assert PathList("/data/T1w") != "/data/T1w"
