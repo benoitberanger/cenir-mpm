@@ -1,0 +1,34 @@
+# On every push to main and every pull request: lint, then the tests.
+# `pytest --cov` also runs mypy (tests/test_typing.py), the doctests, and fails below 100% coverage.
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false  # see the result of every Python version, even if one fails
+      matrix:
+        python-version: ["3.11", "3.13"]  # the oldest supported (requires-python), and a recent one
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install the package and the dev tools
+        run: |
+          python -m pip install --upgrade pip  # pip >= 25.1 for --group
+          pip install -e . --group dev
+
+      - name: Lint
+        run: ruff check src tests
+
+      - name: Tests, typing, doctests, coverage
+        run: pytest --cov
