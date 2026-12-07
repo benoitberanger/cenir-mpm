@@ -424,9 +424,31 @@ class TestSameAsPath:
         assert pl.expanduser() == [Path("~/data").expanduser(), Path("/data")]
 
     def test_help_shows_path_doc(self):
-        """help(PathList.exists) explains the method: the docstring of Path.exists is copied, with a first line."""
-        assert PathList.exists.__doc__.startswith("On every path: Path.exists()\n\nWhether this path exists.")
-        assert PathList.name  .__doc__.startswith("On every path: Path.name\n\n")  # a property: no ()
+        """help(PathList.exists) explains the method: the docstring of Path.exists is copied, after 2 lines:
+        what is done, and what the PathList method gives."""
+        assert PathList.exists.__doc__.startswith("On every path: Path.exists()\n"
+                                                  "Gives a list[bool]: one value per path, nested like the groups.\n\n"
+                                                  "Whether this path exists.")
+        assert PathList.name  .__doc__.startswith("On every path: Path.name\n")  # a property: no ()
         no_doc = [name for name in dir(Path)
                   if not name.startswith("_") and hasattr(PathList, name) and not getattr(PathList, name).__doc__]
         assert no_doc == []
+
+    # Each row: a method of each kind  ->  its "Gives" line in help()
+    @pytest.mark.parametrize("name, gives", [
+        pytest.param("exists", "Gives a list[bool]: one value per path, nested like the groups.",       id="value"  ),
+        pytest.param("parent", "Gives a PathList: one path per path, with the same groups.",            id="path"   ),
+        pytest.param("glob",   "Gives a PathList: one group of paths per path (sorted).",               id="groups" ),
+        pytest.param("parents","Gives a PathList: one group of paths per path (closest parent first).", id="parents"),
+        pytest.param("mkdir",  "Gives None: the action is done on every path.",                         id="action" ),
+    ])
+    def test_help_says_what_it_gives(self, name, gives):
+        """The 2nd line of help(PathList.<name>) says what the PathList method gives."""
+        assert getattr(PathList, name).__doc__.splitlines()[1] == gives
+
+    def test_help_gives_line_everywhere(self):
+        """Every Path method of PathList has its "Gives" line."""
+        without = [name for name in dir(Path)
+                   if not name.startswith("_") and hasattr(PathList, name)
+                   and not getattr(PathList, name).__doc__.splitlines()[1].startswith("Gives ")]
+        assert without == []

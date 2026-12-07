@@ -95,6 +95,12 @@ class PathList(MutableSequence[Item]):
         PathList(['/data/sub1/mask.nii', '/data/sub2/mask.nii'])
         >>> pl.with_stem(["mask_a", "mask_b"])      # one each
         PathList(['/data/sub1/mask_a.nii', '/data/sub2/mask_b.nii'])
+        >>> pl.with_stem(["a", "b", "c"])           # not one value per path -> ValueError
+        Traceback (most recent call last):
+        ...
+        ValueError: expected ONE value, or 2 values (one per item), got 3: ['a', 'b', 'c']
+
+      With groups (see 4.), the list gives one value per GROUP ; a list inside it gives one value per path of that group.
 
     4. Groups: a PathList can contain PathLists, e.g. one group of files per folder
         >>> echo = PathList([["/data/sub1/e1.nii", "/data/sub1/e2.nii"], ["/data/sub2/e1.nii"]])
@@ -106,30 +112,82 @@ class PathList(MutableSequence[Item]):
         [['e1.nii', 'e2.nii'], ['e1.nii']]
         >>> echo.flat()                             # flat() removes the groups
         PathList(['/data/sub1/e1.nii', '/data/sub1/e2.nii', '/data/sub2/e1.nii'])
+        >>> echo[0]                                 # an item is a group: a PathList
+        PathList(['/data/sub1/e1.nii', '/data/sub1/e2.nii'])
+        >>> echo.with_stem(["a", "b"])              # one value per group: the same for all its paths
+        PathList([['/data/sub1/a.nii', '/data/sub1/a.nii'], ['/data/sub2/b.nii']])
+        >>> echo.with_stem([["a", "b"], "c"])       # a list inside: one value per path of that group
+        PathList([['/data/sub1/a.nii', '/data/sub1/b.nii'], ['/data/sub2/c.nii']])
+        >>> echo.parent                             # one parent per FILE: repeated inside a group (see 8. for one per group)
+        PathList([['/data/sub1', '/data/sub1'], ['/data/sub2']])
 
     5. Search folders with gdir(), and files with gfile(), by regex (see gdir() for a regex reminder)
-      With this sub1 folder:
-          /data/sub1
+      With this sub1 folder (each .nii has its .json sidecar, but S13_MPM_PDw_e6_ph.json is missing):
+          data/sub1
           ├── S02_T1w
-          │   └── S02_T1w.nii.gz
+          │   └── S02_T1w.nii.gz, S02_T1w.json
+          ├── S04_BOLD_run1_AP
+          │   └── S04_BOLD_run1_AP.nii, S04_BOLD_run1_AP.json
+          ├── S07_BOLD_run2_AP
+          │   └── S07_BOLD_run2_AP.nii.gz, S07_BOLD_run2_AP.json
+          ├── S10_MPM_PDw_ND
+          │   └── S10_MPM_PDw_ND_e1.nii   ...   S10_MPM_PDw_ND_e6.nii    (and .json)
           ├── S12_MPM_PDw
-          │   └── S12_MPM_PDw_e1.nii   ...   S12_MPM_PDw_e6.nii          (6 files: 1 per echo)
-          └── S13_MPM_PDw
-              └── S13_MPM_PDw_e1_ph.nii   ...   S13_MPM_PDw_e6_ph.nii    (6 files: 1 per echo)
+          │   └── S12_MPM_PDw_e1.nii      ...   S12_MPM_PDw_e6.nii       (and .json: 1 per echo)
+          ├── S13_MPM_PDw
+          │   └── S13_MPM_PDw_e1_ph.nii   ...   S13_MPM_PDw_e6_ph.nii    (and .json, but not e6_ph.json)
+          └── ...                                                        (other series)
 
-        sub1     = PathList("/data/sub1")
-        pdw_dir  = sub1.gdir(r"_MPM_PDw$")          # PathList(['/data/sub1/S12_MPM_PDw', '/data/sub1/S13_MPM_PDw'])
-        pdw_file = pdw_dir.gfile(r"\.nii$", n=6)    # 2 groups (one per folder) of 6 files: n=6 checks it
-        pdw_file.print()                            # draws the files found, like the `tree` command
-        pdw_file.with_suffix(".json").exists()      # has each file its .json sidecar? True/False, in the same 2 groups
+        >>> sub1     = PathList("data/sub1")        # a relative path: from the current dir
+        >>> pdw_dir  = sub1.gdir(r"_MPM_PDw$")      # `$`: the name ENDS with _MPM_PDw, so S10_MPM_PDw_ND is not found
+        >>> pdw_dir
+        PathList(['data/sub1/S12_MPM_PDw', 'data/sub1/S13_MPM_PDw'])
 
-      When a search does not find what you expect, you get a SearchWarning: see SearchWarning.
+        >>> pdw_file = pdw_dir.gfile(r"\.nii$", n=6)    # one group of files per dir ; n=6 checks there are 6 in each
+        >>> len(pdw_file), pdw_file.count               # 2 groups, 12 files
+        (2, 12)
+        >>> pdw_file.print()
+        data/sub1
+        ├── S12_MPM_PDw
+        │   ├── S12_MPM_PDw_e1.nii
+        │   ├── S12_MPM_PDw_e2.nii
+        │   ├── S12_MPM_PDw_e3.nii
+        │   ├── S12_MPM_PDw_e4.nii
+        │   ├── S12_MPM_PDw_e5.nii
+        │   └── S12_MPM_PDw_e6.nii
+        └── S13_MPM_PDw
+            ├── S13_MPM_PDw_e1_ph.nii
+            ├── S13_MPM_PDw_e2_ph.nii
+            ├── S13_MPM_PDw_e3_ph.nii
+            ├── S13_MPM_PDw_e4_ph.nii
+            ├── S13_MPM_PDw_e5_ph.nii
+            └── S13_MPM_PDw_e6_ph.nii
+
+        >>> pdw_file.with_suffix(".json").exists()      # has each file its .json sidecar? in the same 2 groups
+        [[True, True, True, True, True, True], [True, True, True, True, True, False]]
+
+        >>> sub1.gfile(r"_MPM_PDw$", r"\.nii$", n=6) == pdw_file    # the same in ONE call: dir pattern(s) first, file pattern last
+        True
+
+        >>> pdw_file.gdir("x")                          # gfile() gives files: no search inside them
+        Traceback (most recent call last):
+        ...
+        NotADirectoryError: [Errno 20] Not a directory: 'data/sub1/S12_MPM_PDw/S12_MPM_PDw_e1.nii'
+
+      When a search does not find what you expect, you get a SearchWarning, and the script goes on:
+        sub1.gdir(r"_BOLD_run\d_AP$").gdir(r"^mni$")
+            SearchWarning: '^mni$' : not the expected number of directories (at least 1) in 2 of 2 searched dirs:
+                0 found in data/sub1/S04_BOLD_run1_AP
+                0 found in data/sub1/S07_BOLD_run2_AP
+      See help(SearchWarning) to turn it into an error, or to silence it.
 
     6. `.nii.gz` counts as ONE extension (pathlib only sees `.gz`), for .suffix .stem .with_suffix() .with_stem()
         >>> PathList("/data/T1w.nii.gz").stem       # pathlib gives 'T1w.nii'
         ['T1w']
         >>> PathList("/data/T1w.nii.gz").with_suffix(".json")
         PathList(['/data/T1w.json'])
+        >>> PathList("/data/T1w.nii.gz").with_suffix("")   # "" removes the extension
+        PathList(['/data/T1w'])
 
     7. Show, order, loop
         >>> echo.print()                            # draws all paths, like the `tree` command (tree() gives the str)
@@ -154,7 +212,64 @@ class PathList(MutableSequence[Item]):
         e1.nii
 
       print(pl) shows the PathList as a list ; pl.print() draws the tree.
-      help(PathList.exists) explains any Path method (it shows the doc of Path.exists).
+
+    8. Recipes
+      Keep only some paths: a method gives a list of True/False, zip() pairs it with the paths
+        >>> nii     = PathList(["/data/sub1/T1w.nii", "/data/sub2/T1w.nii"])
+        >>> missing = PathList(path for path, ok in zip(nii, nii.with_suffix(".json").exists()) if not ok)
+        >>> missing                                 # no file exists here: all are missing
+        PathList(['/data/sub1/T1w.nii', '/data/sub2/T1w.nii'])
+        >>> PathList(path for path in nii if "sub2" in path.parts)
+        PathList(['/data/sub2/T1w.nii'])
+
+      One folder per group (.parent gives one per file):
+        >>> PathList(group[0].parent for group in echo)
+        PathList(['/data/sub1', '/data/sub2'])
+
+      or keep the dirs given by gdir(), before gfile().
+
+      Pair files one by one, e.g. magnitude and phase of each echo:
+        >>> magnitude = PathList(["/data/S12/e1.nii",    "/data/S12/e2.nii"   ])
+        >>> phase     = PathList(["/data/S13/e1_ph.nii", "/data/S13/e2_ph.nii"])
+        >>> for mag, pha in zip(magnitude, phase):
+        ...     print(mag.name, pha.name)
+        e1.nii e1_ph.nii
+        e2.nii e2_ph.nii
+
+      Give ONE path to a tool that does not know PathList (nibabel, subprocess, ...):
+        for path in pdw_file.flat():
+            image = nibabel.load(path)
+
+      Several subjects: put each one in its own group, so that their results stay apart
+        >>> subjects = PathList([["data/sub1"], ["data/sub1"]])          # here the same subject twice, for the example
+        >>> subjects.gdir(r"_MPM_PDw$")                                  # one group of dirs per subject
+        PathList([['data/sub1/S12_MPM_PDw', 'data/sub1/S13_MPM_PDw'], ['data/sub1/S12_MPM_PDw', 'data/sub1/S13_MPM_PDw']])
+        >>> subjects.gdir(r"_MPM_PDw$").gfile(r"\.nii$", n=6).name[0][0]   # [subject][dir] -> 6 files
+        ['S12_MPM_PDw_e1.nii', 'S12_MPM_PDw_e2.nii', 'S12_MPM_PDw_e3.nii', 'S12_MPM_PDw_e4.nii', 'S12_MPM_PDw_e5.nii', 'S12_MPM_PDw_e6.nii']
+        >>> PathList(["data/sub1", "data/sub1"]).gdir(r"_MPM_PDw$")      # WITHOUT groups: all the dirs mixed in one list
+        PathList(['data/sub1/S12_MPM_PDw', 'data/sub1/S13_MPM_PDw', 'data/sub1/S12_MPM_PDw', 'data/sub1/S13_MPM_PDw'])
+
+      With real data, one group per subject dir:
+        subjects = PathList([[subject] for subject in PathList("/data").gdir(r"^sub")])
+
+      Or loop over subjects, then search inside each one:
+        for subject in PathList("/data").gdir(r"^sub"):
+            t1w = PathList(subject).gfile(r"_T1w$", r"\.nii(\.gz)?$", n=1)
+
+    All methods (help(PathList.<name>) explains each one ; help(SearchWarning) for the search warnings):
+      search          gdir()  gfile()
+      give values     name  stem  suffix  suffixes  parts  drive  root  anchor
+                      exists()  is_file()  is_dir()  is_symlink()  is_absolute()  is_relative_to()  match()  samefile()
+                      is_mount()  is_socket()  is_fifo()  is_block_device()  is_char_device()  is_reserved()
+                      read_text()  read_bytes()  stat()  lstat()  owner()  group()  as_posix()  as_uri()
+      give paths      /  parent  with_name()  with_stem()  with_suffix()  joinpath()  relative_to()
+                      resolve()  absolute()  expanduser()  readlink()
+      give groups     parents  glob()  rglob()  iterdir()            (one group per path)
+      actions         mkdir()  touch()  write_text()  write_bytes()  unlink()  rmdir()  chmod()
+                      symlink_to()  hardlink_to()  rename()  replace()  (rename/replace give the new paths)
+      show, count     print()  tree()  count  flat()  len()
+      list            append()  insert()  extend()  pop()  remove()  clear()  reverse()  sort()  copy()  index()
+                      +  +=  ==  in  pl[i]  pl[i:j]  del pl[i]
 
     Differences with a Path:
       - even with ONE path, the result is a list:  PathList("/data/T1w.nii").name  ->  ['T1w.nii']
@@ -166,6 +281,8 @@ class PathList(MutableSequence[Item]):
       - .parent gives one parent per path: files of the same folder give the same folder several times
       - .parents gives one group per path
       - `.nii.gz` is ONE extension (see 6.)
+      - gdir() and gfile() search INSIDE dirs: after gfile() (files), another gdir() / gfile() -> NotADirectoryError
+      - your IDE shows a flat type, e.g. list[bool], but with groups the value is nested: [[True, True], [True]]
 
     Differences with a normal list:
       Every list method works: append, insert, extend, pop, remove, clear, reverse, sort, copy, index, del pl[0].
@@ -197,6 +314,7 @@ class PathList(MutableSequence[Item]):
              ) -> Self:
         r"""Subdirectories whose name matches the pattern (the pattern is found anywhere in the name: re.search).
         One PathList of dirs in -> one PathList of subdirs out (no group added ; gfile() adds one group per dir).
+        Groups are kept: one group of dirs in (e.g. a subject) -> one group of subdirs out (see "Several subjects" in help(PathList)).
 
         Regex reminder (Python's `re` module ; write patterns as r"..." strings, so `\` is kept as is):
           "T1w"         the name CONTAINS "T1w", anywhere          S02_T1w, T1w_mni
@@ -211,8 +329,10 @@ class PathList(MutableSequence[Item]):
           gdir("T1w", "raw")                    then, inside them, dirs matching "raw"   ==  gdir("T1w").gdir("raw")
           gdir(["T1w", "T2w"])                  dirs matching "T1w" OR "T2w"
           gdir("T1w", n=2)                      exactly 2 dirs expected, in each searched dir
+          gdir("T1w", n=0)                      none expected: warns if one is found
           gdir("T1w", "raw", n=1)               n is checked for "raw" only (the last pattern)
           gdir("T1w", missing_ok=True)          a searched dir without any match is fine (no warning)
+          gdir("T1w", n=2, missing_ok=True)     2 dirs expected, or none
           gdir("T1w", on_unexpected="error")    not the expected number -> raise a SearchWarning ; "ignore" -> nothing
 
         Not the expected number of matches -> by default, a SearchWarning (one per pattern, listing the dirs concerned),
@@ -236,6 +356,7 @@ class PathList(MutableSequence[Item]):
           gdir().gfile(missing_ok=True)             all files of all subdirs, no warning for a dir without file
           gfile(r"\.nii$", n=6)                     exactly 6 files expected, in each dir
           gfile(r"\.nii$", missing_ok=True)         a dir without any match is fine (no warning): it gives an empty group
+          gfile(r"\.nii$", n=6, missing_ok=True)    6 files expected in each dir, or none
           gfile(r"\.nii$", on_unexpected="error")   not the expected number -> raise a SearchWarning ; "ignore" -> nothing
 
         Not the expected number of matches -> by default, a SearchWarning (one per pattern, listing the dirs concerned),
@@ -760,9 +881,27 @@ class _Level:
 # --- Docstrings of the Path methods, for help() ---------------------------------------------------
 #
 #   The one-line Path methods of PathList have no docstring of their own.
-#   Each one gets the docstring of the Path method, so that help() explains it:
-#       help(PathList.exists)  ->  "On every path: Path.exists()" + the doc of Path.exists
+#   Each one gets the docstring of the Path method, with what the PathList method gives, so that help() explains it:
+#       help(PathList.exists)  ->  On every path: Path.exists()
+#                                  Gives a list[bool]: one value per path, nested like the groups.
+#                                  <the doc of Path.exists>
 #   NB: only help() sees it. An IDE reads the source code, and shows the signature only.
+
+GIVES_GROUPS = {"parents", "glob", "rglob", "iterdir"}  # Path gives several paths -> one group per path
+
+def _gives(name: str, annotation: str) -> str:
+    """What the PathList method `name` gives, from its return annotation (a str: `from __future__ import annotations`)."""
+    if annotation == "None":
+        return "Gives None: the action is done on every path."
+    if annotation == "Self" and name == "parents":
+        return "Gives a PathList: one group of paths per path (closest parent first)."
+    if annotation == "Self" and name in GIVES_GROUPS:
+        return "Gives a PathList: one group of paths per path (sorted)."
+    if annotation == "Self":
+        return "Gives a PathList: one path per path, with the same groups."
+    if annotation.startswith("list["):
+        return f"Gives a {annotation}: one value per path, nested like the groups."
+    raise TypeError(f"PathList.{name}: unknown return annotation {annotation!r}: add it to _gives()")
 
 def _copy_path_docstrings() -> None:
     for name in dir(Path):
@@ -772,8 +911,11 @@ def _copy_path_docstrings() -> None:
         path_doc = getattr(Path, name).__doc__
         if member is None or member.__doc__ is not None or not path_doc:
             continue
-        call = "" if isinstance(member, property) else "()"
-        member.__doc__ = f"On every path: Path.{name}{call}\n\n{inspect.cleandoc(path_doc)}"
+        is_property = isinstance(member, property)
+        function    = member.fget if is_property else member
+        call        = ""          if is_property else "()"
+        gives       = _gives(name, function.__annotations__["return"])
+        member.__doc__ = f"On every path: Path.{name}{call}\n{gives}\n\n{inspect.cleandoc(path_doc)}"
 
 _copy_path_docstrings()
 
