@@ -71,6 +71,10 @@ class PathList(MutableSequence[Item]):
         PosixPath('/data/sub1/T1w.nii')
         >>> PathList("/data/sub1")                  # a single str is ONE path (never split into letters)
         PathList(['/data/sub1'])
+        >>> for path in pl:                         # a loop gives each Path, one by one
+        ...     print(path.name)
+        T1w.nii
+        T1w.nii
 
     2. Use it like a Path: the method runs on every path
         >>> pl.name                                 # a value for each path -> a list
@@ -85,12 +89,24 @@ class PathList(MutableSequence[Item]):
         PathList(['/data/sub1/anat', '/data/sub2/anat'])
         >>> "/data" / PathList(["sub1", "sub2"])    # also with the str on the left
         PathList(['/data/sub1', '/data/sub2'])
+        >>> PathList("/data/T1w.nii").name          # even with ONE path, the result is a list
+        ['T1w.nii']
+        >>> pl[0].name                              # for ONE value, take ONE Path first
+        'T1w.nii'
 
       Actions (mkdir, touch, write_text, unlink, ...) are done on every path and give None:
         pl.parent.mkdir(parents=True, exist_ok=True)
       rename() and replace() give the new paths (a PathList), like Path.
 
-    3. Arguments: ONE value for all paths, or a list with one value per path (same order)
+    3. `.nii.gz` counts as ONE extension (pathlib only sees `.gz`), for .suffix .stem .with_suffix() .with_stem()
+        >>> PathList("/data/T1w.nii.gz").stem       # pathlib gives 'T1w.nii'
+        ['T1w']
+        >>> PathList("/data/T1w.nii.gz").with_suffix(".json")
+        PathList(['/data/T1w.json'])
+        >>> PathList("/data/T1w.nii.gz").with_suffix("")   # "" removes the extension
+        PathList(['/data/T1w'])
+
+    4. Arguments: ONE value for all paths, or a list with one value per path (same order)
         >>> pl.with_stem("mask")                    # the same for all
         PathList(['/data/sub1/mask.nii', '/data/sub2/mask.nii'])
         >>> pl.with_stem(["mask_a", "mask_b"])      # one each
@@ -100,9 +116,7 @@ class PathList(MutableSequence[Item]):
         ...
         ValueError: expected ONE value, or 2 values (one per item), got 3: ['a', 'b', 'c']
 
-      With groups (see 4.), the list gives one value per GROUP ; a list inside it gives one value per path of that group.
-
-    4. Groups: a PathList can contain PathLists, e.g. one group of files per folder
+    5. Groups: a PathList can contain PathLists, e.g. one group of files per folder
         >>> echo = PathList([["/data/sub1/e1.nii", "/data/sub1/e2.nii"], ["/data/sub2/e1.nii"]])
         >>> len(echo)                               # len() counts the groups
         2
@@ -120,8 +134,22 @@ class PathList(MutableSequence[Item]):
         PathList([['/data/sub1/a.nii', '/data/sub1/b.nii'], ['/data/sub2/c.nii']])
         >>> echo.parent                             # one parent per FILE: repeated inside a group (see 8. for one per group)
         PathList([['/data/sub1', '/data/sub1'], ['/data/sub2']])
+        >>> for path in echo.flat():                # with groups, a loop gives each GROUP: flat() gives each Path
+        ...     print(path.name)
+        e1.nii
+        e2.nii
+        e1.nii
+        >>> echo.print()                            # draws all paths, like the `tree` command (tree() gives the str)
+        /data
+        ├── sub1
+        │   ├── e1.nii
+        │   └── e2.nii
+        └── sub2
+            └── e1.nii
 
-    5. Search folders with gdir(), and files with gfile(), by regex (see gdir() for a regex reminder)
+      print(echo) shows the PathList as a list ; echo.print() draws the tree.
+
+    6. Search folders with gdir(), and files with gfile(), by regex (see gdir() for a regex reminder)
       With this sub1 folder (each .nii has its .json sidecar, but S13_MPM_PDw_e6_ph.json is missing):
           data/sub1
           ├── S02_T1w
@@ -181,37 +209,11 @@ class PathList(MutableSequence[Item]):
                 0 found in data/sub1/S07_BOLD_run2_AP
       See help(SearchWarning) to turn it into an error, or to silence it.
 
-    6. `.nii.gz` counts as ONE extension (pathlib only sees `.gz`), for .suffix .stem .with_suffix() .with_stem()
-        >>> PathList("/data/T1w.nii.gz").stem       # pathlib gives 'T1w.nii'
-        ['T1w']
-        >>> PathList("/data/T1w.nii.gz").with_suffix(".json")
-        PathList(['/data/T1w.json'])
-        >>> PathList("/data/T1w.nii.gz").with_suffix("")   # "" removes the extension
-        PathList(['/data/T1w'])
-
-    7. Show, order, loop
-        >>> echo.print()                            # draws all paths, like the `tree` command (tree() gives the str)
-        /data
-        ├── sub1
-        │   ├── e1.nii
-        │   └── e2.nii
-        └── sub2
-            └── e1.nii
+    7. Order
         >>> subjects = PathList(["/data/sub2", "/data/sub1"])
         >>> subjects.sort()                         # sorts in place, like list.sort(): gives nothing (None)
         >>> subjects
         PathList(['/data/sub1', '/data/sub2'])
-        >>> for path in pl:                         # a loop gives each Path, one by one
-        ...     print(path.name)
-        T1w.nii
-        T1w.nii
-        >>> for path in echo.flat():                # with groups, a loop gives each GROUP: flat() gives each Path
-        ...     print(path.name)
-        e1.nii
-        e2.nii
-        e1.nii
-
-      print(pl) shows the PathList as a list ; pl.print() draws the tree.
 
     8. Recipes
       Keep only some paths: a method gives a list of True/False, zip() pairs it with the paths
@@ -280,7 +282,7 @@ class PathList(MutableSequence[Item]):
       - .glob() .rglob() .iterdir() give the paths sorted, one group per path (Path gives them in any order)
       - .parent gives one parent per path: files of the same folder give the same folder several times
       - .parents gives one group per path
-      - `.nii.gz` is ONE extension (see 6.)
+      - `.nii.gz` is ONE extension (see 3.)
       - gdir() and gfile() search INSIDE dirs: after gfile() (files), another gdir() / gfile() -> NotADirectoryError
       - your IDE shows a flat type, e.g. list[bool], but with groups the value is nested: [[True, True], [True]]
 
