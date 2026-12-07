@@ -22,6 +22,13 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
+      # qMT and its dependency tMPPCA build C++ extensions with CMake: find_package(pybind11 / Eigen3 / NLopt).
+      # Their build-system only requires scikit-build-core, so these libraries must already be on the system.
+      - name: Install the C++ build dependencies of qMT and tMPPCA (pybind11, Eigen3, NLopt)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pybind11-dev libeigen3-dev libnlopt-cxx-dev
+
       - name: Install the package and the dev tools
         run: |
           python -m pip install --upgrade pip  # pip >= 25.1 for --group
