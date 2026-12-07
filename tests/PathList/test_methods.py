@@ -14,6 +14,7 @@ import pytest
 from fake_session import Dir, File
 
 # the thing to test
+import cenir.path
 from cenir.path import PathList
 
 
@@ -452,3 +453,8 @@ class TestSameAsPath:
                    if not name.startswith("_") and hasattr(PathList, name)
                    and not getattr(PathList, name).__doc__.splitlines()[1].startswith("Gives ")]
         assert without == []
+
+    def test_help_unknown_annotation_raises(self):
+        """A new method with a return annotation that _gives() does not know: TypeError, so it is not forgotten."""
+        with pytest.raises(TypeError, match="add it to _gives"):
+            cenir.path._gives("new_method", "dict[str, int]")

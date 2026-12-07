@@ -23,6 +23,7 @@ dependencies = [
 [dependency-groups]
 dev = [
     "pytest>=8",
+    "pytest-cov>=5",
     "mypy>=1.10",
 ]
 
@@ -40,6 +41,13 @@ version = {attr = "cenir.__version__"}
 testpaths  = ["tests"]
 pythonpath = ["tests"]  # so test files can `from fake_session import ...`
 addopts    = ["--import-mode=importlib"]
+
+[tool.coverage.run]
+source = ["cenir"]
+branch = true  # also check that both sides of each if/else are exercised
+
+[tool.coverage.report]
+show_missing = true  # list the line numbers not covered
 
 [tool.mypy]
 python_version = "3.11"

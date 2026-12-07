@@ -282,7 +282,7 @@ class PathList(MutableSequence[Item]):
       - .glob() .rglob() .iterdir() give the paths sorted, one group per path (Path gives them in any order)
       - .parent gives one parent per path: files of the same folder give the same folder several times
       - .parents gives one group per path
-      - `.nii.gz` is ONE extension (see 3.)
+      - `.nii.gz` is ONE extension (see 6.)
       - gdir() and gfile() search INSIDE dirs: after gfile() (files), another gdir() / gfile() -> NotADirectoryError
       - your IDE shows a flat type, e.g. list[bool], but with groups the value is nested: [[True, True], [True]]
 
