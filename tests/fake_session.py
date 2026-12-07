@@ -2,7 +2,7 @@
 
 The `session` fixture (in conftest.py) writes it in a temp dir, fresh for each test.
 """
-from enum import Enum, StrEnum
+from enum import StrEnum
 from pathlib import Path
 
 

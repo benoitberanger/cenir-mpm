@@ -25,6 +25,7 @@ dev = [
     "pytest>=8",
     "pytest-cov>=5",
     "mypy>=1.10",
+    "ruff>=0.8",
 ]
 
 [tool.setuptools.packages.find]
@@ -48,6 +49,19 @@ branch = true  # also check that both sides of each if/else are exercised
 
 [tool.coverage.report]
 show_missing = true  # list the line numbers not covered
+fail_under   = 100   # `pytest --cov` fails if a new line is not covered
+
+[tool.ruff]  # lint only: `ruff check src tests`. No `ruff format`: it would undo the vertical alignment.
+target-version = "py311"
+src            = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "UP"]  # pycodestyle errors/warnings, pyflakes, bugbear, pyupgrade
+ignore = [
+    "E501",   # long lines are fine: readability over wrapping
+    "E701",   # aligned one-line `if ...: return ...` tables are fine
+    "UP007",  # Union[...]: the type aliases with a "PathList" forward ref need it, the others keep it to match
+]
 
 [tool.mypy]
 python_version = "3.11"

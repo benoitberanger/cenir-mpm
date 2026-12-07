@@ -735,7 +735,7 @@ class SearchWarning(UserWarning):
         warnings.simplefilter("error",  SearchWarning)
         warnings.simplefilter("ignore", SearchWarning)
     """
-    
+
 
 ###############################################################################
 # Internals: helpers used by PathList
