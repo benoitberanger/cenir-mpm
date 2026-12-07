@@ -24,10 +24,24 @@ jobs:
 
       # qMT and its dependency tMPPCA build C++ extensions with CMake: find_package(pybind11 / Eigen3 / NLopt).
       # Their build-system only requires scikit-build-core, so these libraries must already be on the system.
-      - name: Install the C++ build dependencies of qMT and tMPPCA (pybind11, Eigen3, NLopt)
+      - name: Install the C++ build dependencies of qMT and tMPPCA (pybind11, Eigen3)
         run: |
           sudo apt-get update
-          sudo apt-get install -y pybind11-dev libeigen3-dev libnlopt-cxx-dev
+          sudo apt-get install -y pybind11-dev libeigen3-dev
+
+      # Ubuntu's libnlopt-dev has an NLoptConfig.cmake without the NLopt::nlopt target that qMT links to.
+      # The upstream build exports it (like the conda-forge package qMT's authors use).
+      - name: Build and install NLopt from source (for qMT)
+        run: |
+          git clone --depth 1 --branch v2.10.1 https://github.com/stevengj/nlopt.git "$RUNNER_TEMP/nlopt"
+          cmake -S "$RUNNER_TEMP/nlopt" -B "$RUNNER_TEMP/nlopt/build" \
+                -DCMAKE_BUILD_TYPE=Release \
+                -DNLOPT_PYTHON=OFF -DNLOPT_OCTAVE=OFF -DNLOPT_MATLAB=OFF \
+                -DNLOPT_GUILE=OFF  -DNLOPT_JAVA=OFF   -DNLOPT_SWIG=OFF \
+                -DNLOPT_TESTS=OFF
+          cmake --build "$RUNNER_TEMP/nlopt/build" --parallel
+          sudo cmake --install "$RUNNER_TEMP/nlopt/build"
+          sudo ldconfig  # so the built qMT extension finds libnlopt.so in /usr/local/lib at import time
 
       - name: Install the package and the dev tools
         run: |
