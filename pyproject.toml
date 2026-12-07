@@ -56,7 +56,7 @@ target-version = "py311"
 src            = ["src", "tests"]
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "B", "UP"]  # pycodestyle errors/warnings, pyflakes, bugbear, pyupgrade
+select = ["E", "F", "W", "B", "UP", "PT", "D301"]  # pycodestyle, pyflakes, bugbear, pyupgrade, pytest style, raw docstrings with backslashes
 ignore = [
     "E501",   # long lines are fine: readability over wrapping
     "E701",   # aligned one-line `if ...: return ...` tables are fine

@@ -30,7 +30,7 @@ class TestGdir:
     """gdir(pattern) on the fake session."""
 
     # Each row: pattern  ->  names of the dirs gdir must return, sorted.
-    @pytest.mark.parametrize("pattern, expected_dirs", [
+    @pytest.mark.parametrize(("pattern", "expected_dirs"), [
         pytest.param(Dir.T1W,        ["S02_T1w"],                              id="Dir.T1W"       ),  # the dir itself, not its subdirs
         pytest.param(Dir.BOLD,       ["S04_BOLD_run1_AP", "S07_BOLD_run2_AP"], id="Dir.BOLD"      ),
         pytest.param(Dir.BOLD_REVPE, ["S05_BOLD_run1_PA", "S08_BOLD_run2_PA"], id="Dir.BOLD_REVPE"),
@@ -166,24 +166,24 @@ class TestCompressedNifti:
     BOLD run1 (S04, S05) is `.nii`, BOLD run2 (S07, S08) is `.nii.gz`."""
 
     def test_nii_finds_plain_only(self, session):
-        """`\\.nii$` finds S04 `.nii`, but not S07 `.nii.gz`: S07 has no match, so it warns."""
+        r"""`\.nii$` finds S04 `.nii`, but not S07 `.nii.gz`: S07 has no match, so it warns."""
         assert PathList(session / "S04_BOLD_run1_AP").gfile(File.NII).name == [["S04_BOLD_run1_AP.nii"]]
         with pytest.warns(SearchWarning):
             PathList(session / "S07_BOLD_run2_AP").gfile(File.NII)
 
     def test_nii_gz_finds_compressed_only(self, session):
-        """`\\.nii\\.gz$` finds S07 `.nii.gz`, but not S04 `.nii`: S04 has no match, so it warns."""
+        r"""`\.nii\.gz$` finds S07 `.nii.gz`, but not S04 `.nii`: S04 has no match, so it warns."""
         assert PathList(session / "S07_BOLD_run2_AP").gfile(File.NII_GZ).name == [["S07_BOLD_run2_AP.nii.gz"]]
         with pytest.warns(SearchWarning):
             PathList(session / "S04_BOLD_run1_AP").gfile(File.NII_GZ)
 
     def test_nifti_finds_both(self, session):
-        """`\\.nii(\\.gz)?$` finds both: one group per BOLD dir, whatever the compression."""
+        r"""`\.nii(\.gz)?$` finds both: one group per BOLD dir, whatever the compression."""
         bold_file = PathList(session).gdir(Dir.BOLD).gfile(File.NIFTI)
         assert bold_file.name == [["S04_BOLD_run1_AP.nii"], ["S07_BOLD_run2_AP.nii.gz"]]
 
     def test_without_dollar_matches_both(self, session):
-        """Pitfall: matching uses re.search, so `\\.nii` without `$` also matches `.nii.gz`."""
+        r"""Pitfall: matching uses re.search, so `\.nii` without `$` also matches `.nii.gz`."""
         bold_file = PathList(session).gdir(Dir.BOLD).gfile(r"\.nii")
         assert bold_file.name == [["S04_BOLD_run1_AP.nii"], ["S07_BOLD_run2_AP.nii.gz"]]
 
@@ -292,7 +292,7 @@ class TestOrList:
         assert PathList(session).gdir(Dir.T1W, [Dir.NATIVE, Dir.MNI]).name == ["mni", "native"]
 
     def test_empty_list_raises(self, session):
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="empty list of patterns"):
             PathList(session).gdir([])
 
 
@@ -334,7 +334,7 @@ class TestExpectedNumber:
         assert PathList(session).gdir("nope", n=0) == []
         assert search_warnings(recwarn) == []
 
-    @pytest.mark.parametrize("n, error", [
+    @pytest.mark.parametrize(("n", "error"), [
         pytest.param(-1,   ValueError, id="negative"),
         pytest.param(2.0,  TypeError,  id="float"   ),
         pytest.param("2",  TypeError,  id="str"     ),
@@ -450,7 +450,7 @@ class TestOnUnexpected:
         assert dcm_file == [[], []]
         assert search_warnings(recwarn) == []  # no warning
 
-    @pytest.mark.parametrize("on_unexpected, error", [
+    @pytest.mark.parametrize(("on_unexpected", "error"), [
         pytest.param("raise", ValueError, id="unknown str" ),
         pytest.param("",      ValueError, id="empty str"   ),
         pytest.param(True,    TypeError,  id="bool"        ),

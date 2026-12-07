@@ -178,7 +178,7 @@ class TestCompare:
         """Like list.index: search only between `start` and `stop`."""
         pl = PathList(["/data/T1w", "/data/FLAIR", "/data/T1w"])
         assert pl.index("/data/T1w", 1) == 2  # from index 1: skips the first one
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="is not in list"):
             pl.index("/data/T1w", 1, 2)       # only index 1: FLAIR
 
     def test_remove(self):

@@ -64,7 +64,7 @@ class TestExtension:
     Except that `.nii.gz` is ONE extension (pathlib only sees `.gz`)."""
 
     # Each row: file name  ->  its suffix and its stem.
-    @pytest.mark.parametrize("name, suffix, stem", [
+    @pytest.mark.parametrize(("name", "suffix", "stem"), [
         pytest.param("T1w.nii",        ".nii",    "T1w",         id=".nii"                          ),
         pytest.param("T1w.nii.gz",     ".nii.gz", "T1w",         id=".nii.gz is ONE extension"      ),  # pathlib: ".gz", "T1w.nii"
         pytest.param("T1w.json",       ".json",   "T1w",         id=".json"                         ),
@@ -77,7 +77,7 @@ class TestExtension:
         assert pl.stem   == [stem  ]
 
     # Each row: file name, new suffix  ->  new file name.
-    @pytest.mark.parametrize("name, new_suffix, new_name", [
+    @pytest.mark.parametrize(("name", "new_suffix", "new_name"), [
         pytest.param("T1w.nii",    ".json",   "T1w.json",   id=".nii -> .json"          ),
         pytest.param("T1w.nii.gz", ".json",   "T1w.json",   id=".nii.gz -> .json"       ),  # pathlib: "T1w.nii.json"
         pytest.param("T1w.json",   ".nii.gz", "T1w.nii.gz", id=".json -> .nii.gz"       ),
@@ -89,7 +89,7 @@ class TestExtension:
         assert pl == [f"/data/{new_name}"]
 
     # Each row: file name, new stem  ->  new file name.
-    @pytest.mark.parametrize("name, new_stem, new_name", [
+    @pytest.mark.parametrize(("name", "new_stem", "new_name"), [
         pytest.param("T1w.nii",    "T2w", "T2w.nii",    id=".nii"   ),
         pytest.param("T1w.nii.gz", "T2w", "T2w.nii.gz", id=".nii.gz"),  # pathlib: "T2w.gz"
         pytest.param("T1w.json",   "T2w", "T2w.json",   id=".json"  ),
@@ -110,7 +110,7 @@ class TestExtension:
     ])
     def test_with_suffix_invalid_raises(self, new_suffix):
         """Like pathlib: the new suffix must start with '.', and have something after it."""
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="invalid suffix"):
             PathList("/data/T1w.nii").with_suffix(new_suffix)
 
     def test_name_is_only_nii_gz(self):
@@ -436,7 +436,7 @@ class TestSameAsPath:
         assert no_doc == []
 
     # Each row: a method of each kind  ->  its "Gives" line in help()
-    @pytest.mark.parametrize("name, gives", [
+    @pytest.mark.parametrize(("name", "gives"), [
         pytest.param("exists", "Gives a list[bool]: one value per path, nested like the groups.",       id="value"  ),
         pytest.param("parent", "Gives a PathList: one path per path, with the same groups.",            id="path"   ),
         pytest.param("glob",   "Gives a PathList: one group of paths per path (sorted).",               id="groups" ),
