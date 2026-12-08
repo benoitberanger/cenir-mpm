@@ -61,6 +61,16 @@ class PathList(MutableSequence[Item]):
 
       A PathList does the same, on MANY paths at once.
 
+      The parts of a path, in a PathList (`.nii.gz` is ONE extension; pathlib alone gives stem 'T1w.nii', suffix '.gz'):
+
+                                +-------------------- path.stem   'T1w'
+                                |         +---------- path.suffix '.nii.gz'
+                              --+-- ------+------
+        / d a t a / s u b 1 / T 1 w . n i i . g z
+        ---------+---------   ---------+---------
+                 |                     +------------- path.name   'T1w.nii.gz'
+                 +----------------------------------- path.parent '/data/sub1'
+
     1. Create a PathList: from a str, a Path, or a list of them
         >>> pl = PathList(["/data/sub1/T1w.nii", "/data/sub2/T1w.nii"])
         >>> pl
