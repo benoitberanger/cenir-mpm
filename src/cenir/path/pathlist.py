@@ -23,10 +23,12 @@ from ._pathlist_helpers import (
     _apply,
     _apply_path,
     _as_strings,
+    _check_max_items,
     _copy_path_docstrings,
     _flatten,
     _search_levels,
     _stem,
+    _structure,
     _suffix,
     _symlink_tree,
     _to_item,
@@ -169,7 +171,19 @@ class PathList(MutableSequence[Item]):
         e1.nii
         e2.nii
         e1.nii
-        >>> echo.print()                            # draws all paths, like the `tree` command (tree() gives the str)
+        >>> echo.print()                            # HOW it is built: the groups, and the index of each path (structure() gives the str)
+        PathList: 2 groups, 3 paths
+        root: /data
+        [0][0]  sub1/e1.nii
+        [0][1]  sub1/e2.nii
+        [1][0]  sub2/e1.nii
+        >>> echo.flatten().print()                  # the same paths, without groups: one index each
+        PathList: 3 paths
+        root: /data
+        [0]  sub1/e1.nii
+        [1]  sub1/e2.nii
+        [2]  sub2/e1.nii
+        >>> print(echo.tree())                      # WHERE they are: the folder view, like the `tree` command (no groups)
         /data
         ├── sub1
         │   ├── e1.nii
@@ -177,7 +191,8 @@ class PathList(MutableSequence[Item]):
         └── sub2
             └── e1.nii
 
-      print(echo) shows the PathList as a list ; echo.print() draws the tree.
+      print(echo) shows the PathList as a list ; echo.print() its groups ; print(echo.tree()) its folders.
+      A long PathList: echo.print(max_items=3), print(echo.tree(max_items=3)) show at most 3 items per group / per dir.
 
     6. Search folders with gdir(), and files with gfile(), by regex (see gdir() for a regex reminder)
       With this sub1 folder (each .nii has its .json sidecar, but S13_MPM_PDw_e6_ph.json is missing):
@@ -204,7 +219,16 @@ class PathList(MutableSequence[Item]):
         >>> pdw_file = pdw_dir.gfile(r"\.nii$", n=6)    # one group of files per dir ; n=6 checks there are 6 in each
         >>> len(pdw_file), pdw_file.count               # 2 groups, 12 files
         (2, 12)
-        >>> pdw_file.print()
+        >>> pdw_file.print(max_items=2)                 # one group per dir ; at most 2 files shown per group
+        PathList: 2 groups, 12 paths
+        root: data/sub1
+        [0][0]   S12_MPM_PDw/S12_MPM_PDw_e1.nii
+        [0][1]   S12_MPM_PDw/S12_MPM_PDw_e2.nii
+        [0][2:]  ... 4 more
+        [1][0]   S13_MPM_PDw/S13_MPM_PDw_e1_ph.nii
+        [1][1]   S13_MPM_PDw/S13_MPM_PDw_e2_ph.nii
+        [1][2:]  ... 4 more
+        >>> print(pdw_file.tree())
         data/sub1
         ├── S12_MPM_PDw
         │   ├── S12_MPM_PDw_e1.nii
@@ -301,7 +325,7 @@ class PathList(MutableSequence[Item]):
       actions         mkdir()  touch()  write_text()  write_bytes()  unlink()  rmdir()  chmod()
                       symlink_to()  hardlink_to()  rename()  replace()  (rename/replace give the new paths)
                       symlink_tree()                                   (not in Path: copy of a dir tree, one link per file)
-      show, count     print()  tree()  count  flatten()  len()
+      show, count     print()  structure()  tree()  count  flatten()  len()
       list            append()  insert()  extend()  pop()  remove()  clear()  reverse()  sort()  copy()  index()
                       +  +=  ==  in  pl[i]  pl[i:j]  del pl[i]
 
@@ -570,16 +594,38 @@ class PathList(MutableSequence[Item]):
         """All paths, nested groups removed."""
         return type(self)(_flatten(self))
 
-    def tree(self) -> str:
-        """`tree`-like view of all paths, from their common parent directory."""
+    def tree(self, max_items: int | None = None) -> str:
+        """WHERE the paths are: the folder view, like the `tree` command, from their common parent directory.
+        The groups are not shown (see structure()): pl.tree() == pl.flatten().tree().
+
+          print(pl.tree())                  all the paths
+          print(pl.tree(max_items=3))       at most 3 entries per dir, then '... N more'
+
+        A path given several times is drawn once, with '(x2)'.
+        Relative and absolute paths side by side: one tree for each kind."""
+        _check_max_items(max_items)
         flat_paths = _flatten(self)
         if not flat_paths:
             return f"{type(self).__name__}([])"
-        return _tree(flat_paths)
+        return _tree(flat_paths, max_items)
 
-    def print(self) -> None:
-        """Shows tree() in the terminal: all paths, drawn like the `tree` command."""
-        print(self.tree())
+    def structure(self, max_items: int | None = None) -> str:
+        """HOW the PathList is built: its groups, and the index of each path (pl[i][j]), paths relative to their common root.
+        print() shows it in the terminal.
+
+          pl.structure()                    all the paths
+          pl.structure(max_items=3)         at most 3 items per group, then '[i][3:]  ... N more'
+
+        An empty group (e.g. from gfile(missing_ok=True)) gets one line: '(empty group)'.
+        A path given several times is marked '(x2)' on each of its lines.
+        Relative and absolute paths side by side: no common root, the paths are written as they are."""
+        _check_max_items(max_items)
+        return _structure(self, max_items)
+
+    def print(self, max_items: int | None = None) -> None:
+        """Shows structure() in the terminal: the groups and the index of each path.
+        For the folder view: print(pl.tree())."""
+        print(self.structure(max_items))
 
     @property
     def count(self) -> int:  # type: ignore[override]

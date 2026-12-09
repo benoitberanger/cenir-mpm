@@ -5,7 +5,7 @@ The helpers that work on a PathList take it as first argument: `_apply(pathlist,
 
 The file follows the order of pathlist.py:
   conversion (str -> Path) | search: gdir() gfile() | Path methods on every path | .nii.gz |
-  symlink_tree() | flatten() tree() count | repr | help() of the Path methods
+  symlink_tree() | flatten() tree() structure() count | repr | help() of the Path methods
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ import inspect
 import os
 import re
 import warnings
+from collections import Counter
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -270,7 +271,7 @@ def _link(target: Path, link: Path) -> None:
     link.symlink_to(target)
 
 
-# --- flatten() tree() count -----------------------------------------------------------------------
+# --- flatten() tree() structure() count -----------------------------------------------------------
 
 def _flatten(pathlist: PathList) -> list[Path]:
     """All the paths of `pathlist`, nested groups removed (like numpy's flatten): flatten() gives them as a PathList, count is their number."""
@@ -282,13 +283,51 @@ def _flatten(pathlist: PathList) -> list[Path]:
             flat_paths.extend(_flatten(item))
     return flat_paths
 
-Tree: TypeAlias = dict[str, "Tree"]  # {name: {child name: {...}}}
+def _check_max_items(max_items: int | None) -> None:
+    """tree() / structure() / print(): max_items is None (show all), or an int >= 0."""
+    if max_items is not None and (not isinstance(max_items, int) or isinstance(max_items, bool)):
+        raise TypeError(f"max_items must be an int or None, not {type(max_items).__name__}")
+    if max_items is not None and max_items < 0:
+        raise ValueError(f"max_items must be >= 0, got {max_items}")
 
-def _tree(flat_paths: list[Path]) -> str:
-    """`tree`-like view of `flat_paths` (all the paths, groups removed: at least one), from their common parent directory."""
-    root = Path(os.path.commonpath(flat_paths))
+def _root(flat_paths: list[Path]) -> Path | None:
+    """The common parent dir of `flat_paths` (at least one), or None when relative and absolute paths are mixed.
+    When the common path is one of the paths (e.g. only ONE path), its parent: a path is never its own root."""
+    n_absolute = sum(path.is_absolute() for path in flat_paths)
+    if 0 < n_absolute < len(flat_paths):
+        return None
+    root = Path(os.path.commonpath(flat_paths))  # relative paths without a common dir: "" -> Path(".")
     if root in flat_paths:
         root = root.parent
+    return root
+
+def _times(path: Path, times: Counter[Path]) -> str:
+    """'  (x2)' when `path` is in the PathList several times ; '' when it is there once."""
+    return f"  (x{times[path]})" if times[path] > 1 else ""
+
+def _plural(n: int, word: str) -> str:
+    """_plural(1, "path") -> '1 path' ; _plural(3, "path") -> '3 paths'."""
+    return f"{n} {word}" if n == 1 else f"{n} {word}s"
+
+
+# tree(): the folder view, groups removed
+
+Tree: TypeAlias = dict[str, "Tree"]  # {name: {child name: {...}}}
+
+def _tree(flat_paths: list[Path], max_items: int | None) -> str:
+    """`tree`-like view of `flat_paths` (all the paths, groups removed: at least one), from their common parent directory.
+    Relative and absolute paths have no common dir: one tree for each kind, absolute first."""
+    absolute = [path for path in flat_paths if     path.is_absolute()]
+    relative = [path for path in flat_paths if not path.is_absolute()]
+    trees    = [_one_tree(paths, max_items) for paths in (absolute, relative) if paths]
+    return "\n\n".join(trees)
+
+def _one_tree(flat_paths: list[Path], max_items: int | None) -> str:
+    """One tree: all the paths are absolute, or all are relative (so they have a common root).
+    A path given several times is drawn once, with '(x2)'. More than `max_items` entries in a dir: '... N more'."""
+    root  = _root(flat_paths)
+    assert root is not None  # all absolute or all relative: there is a common root
+    times = Counter(flat_paths)
 
     nodes: Tree = {}
     for path in flat_paths:
@@ -298,14 +337,69 @@ def _tree(flat_paths: list[Path]) -> str:
 
     lines = [str(root)]
 
-    def walk(node: Tree, prefix: str) -> None:
-        for i, (name, child) in enumerate(node.items()):
-            last = i == len(node) - 1
-            lines.append(prefix + ("└── " if last else "├── ") + name)
-            walk(child, prefix + ("    " if last else "│   "))
+    def walk(node: Tree, directory: Path, prefix: str) -> None:
+        entries = list(node.items())
+        shown   = entries if max_items is None else entries[:max_items]
+        hidden  = len(entries) - len(shown)
+        for i, (name, child) in enumerate(shown):
+            last = i == len(shown) - 1 and not hidden
+            lines.append(prefix + ("└── " if last else "├── ") + name + _times(directory / name, times))
+            walk(child, directory / name, prefix + ("    " if last else "│   "))
+        if hidden:
+            lines.append(prefix + f"└── ... {hidden} more")
 
-    walk(nodes, "")
+    walk(nodes, root, "")
     return "\n".join(lines)
+
+
+# structure(): the PathList as it is built, with the groups and the index of each path
+
+def _structure(pathlist: PathList, max_items: int | None) -> str:
+    """One line per path, with its index ([i][j]: pl[i][j]) and its path relative to the common root.
+    An empty group gets one line ; a path given several times is marked '(x2)' ; more than `max_items`
+    items in a group: '[i][k:]  ... N more' (the slice of the hidden items)."""
+    if len(pathlist) == 0:
+        return f"{type(pathlist).__name__}: empty"
+
+    flat_paths = _flatten(pathlist)
+    root       = _root(flat_paths) if flat_paths else None
+    times      = Counter(flat_paths)
+    lines      = [f"{type(pathlist).__name__}: {_structure_counts(pathlist, flat_paths)}"]
+    if root is not None:
+        lines.append(f"root: {root}")
+
+    rows: list[tuple[str, str]] = []  # (index, text)
+
+    def walk(group: PathList, index_prefix: str) -> None:
+        items  = list(group)
+        shown  = items if max_items is None else items[:max_items]
+        hidden = len(items) - len(shown)
+        for i, item in enumerate(shown):
+            index = f"{index_prefix}[{i}]"
+            if isinstance(item, Path):
+                text = str(item) if root is None else str(item.relative_to(root))
+                rows.append((index, text + _times(item, times)))
+            elif len(item) == 0:
+                rows.append((index, "(empty group)"))
+            else:
+                walk(item, index)
+        if hidden:
+            rows.append((f"{index_prefix}[{len(shown)}:]", f"... {hidden} more"))
+
+    walk(pathlist, "")
+    width  = max(len(index) for index, _ in rows)
+    lines += [f"{index:<{width}}  {text}" for index, text in rows]
+    return "\n".join(lines)
+
+def _structure_counts(pathlist: PathList, flat_paths: list[Path]) -> str:
+    """'12 paths' (no group) ; '2 groups, 12 paths' (only groups) ; '3 items (2 groups), 12 paths' (paths and groups side by side)."""
+    n_groups = sum(not isinstance(item, Path) for item in pathlist)
+    paths    = _plural(len(flat_paths), "path")
+    if n_groups == 0:
+        return paths
+    if n_groups == len(pathlist):
+        return f"{_plural(n_groups, 'group')}, {paths}"
+    return f"{_plural(len(pathlist), 'item')} ({_plural(n_groups, 'group')}), {paths}"
 
 
 # --- repr -----------------------------------------------------------------------------------------

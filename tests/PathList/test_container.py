@@ -112,7 +112,7 @@ class TestNesting:
 
 
 class TestDisplay:
-    """repr(), tree() and print()."""
+    """repr(), tree(), structure() and print()."""
 
     def test_repr(self):
         assert repr(PathList(["/data/T1w", ["/data/FLAIR"]])) == "PathList(['/data/T1w', ['/data/FLAIR']])"
@@ -142,11 +142,138 @@ class TestDisplay:
             "└── T1w.nii",
         ]
 
+    def test_tree_ignores_groups(self, session):
+        """tree() is the folder view: the groups are not drawn."""
+        mtw_file = PathList(session).gdir(Dir.MTW).gfile(File.NII)
+        assert mtw_file.tree() == mtw_file.flatten().tree()
+
+    def test_tree_duplicates(self):
+        """A path given several times is drawn once, with (x2)."""
+        assert PathList(["/data/T1w.nii", "/data/T1w.nii", "/data/T2w.nii"]).tree().splitlines() == [
+            "/data",
+            "├── T1w.nii  (x2)",
+            "└── T2w.nii",
+        ]
+
+    def test_tree_mixed_roots(self):
+        """Relative and absolute paths have no common dir: one tree for each kind, absolute first."""
+        assert PathList(["data/T1w.nii", "/data/T2w.nii"]).tree().splitlines() == [
+            "/data",
+            "└── T2w.nii",
+            "",
+            "data",
+            "└── T1w.nii",
+        ]
+
+    def test_tree_max_items(self):
+        """max_items: at most N entries per dir, then '... N more'."""
+        pl = PathList([f"/data/sub{i}/T1w.nii" for i in range(1, 6)])
+        assert pl.tree(max_items=2).splitlines() == [
+            "/data",
+            "├── sub1",
+            "│   └── T1w.nii",
+            "├── sub2",
+            "│   └── T1w.nii",
+            "└── ... 3 more",
+        ]
+
+    def test_structure_groups(self, session):
+        """structure() shows each group: one line per path, with its index pl[i][j], relative to the root."""
+        mtw_file = PathList(session).gdir(Dir.MTW).gfile(File.NII)
+        assert mtw_file.structure().splitlines() == [
+            "PathList: 2 groups, 6 paths",
+            f"root: {session}",
+            "[0][0]  S15_MPM_MTw/S15_MPM_MTw_e1.nii",
+            "[0][1]  S15_MPM_MTw/S15_MPM_MTw_e2.nii",
+            "[0][2]  S15_MPM_MTw/S15_MPM_MTw_e3.nii",
+            "[1][0]  S16_MPM_MTw/S16_MPM_MTw_e1_ph.nii",
+            "[1][1]  S16_MPM_MTw/S16_MPM_MTw_e2_ph.nii",
+            "[1][2]  S16_MPM_MTw/S16_MPM_MTw_e3_ph.nii",
+        ]
+
+    def test_structure_flat(self):
+        """Without groups: one index per path, aligned."""
+        pl = PathList([f"/data/sub{i}" for i in range(11)])
+        lines = pl.structure().splitlines()
+        assert lines[:3] == ["PathList: 11 paths", "root: /data", "[0]   sub0"]
+        assert lines[-1] == "[10]  sub10"
+
+    def test_structure_one_path(self):
+        """With ONE path, the root is its parent dir (like tree()) ; singular words."""
+        assert PathList("/data/T1w.nii").structure().splitlines() == [
+            "PathList: 1 path",
+            "root: /data",
+            "[0]  T1w.nii",
+        ]
+
+    def test_structure_empty(self):
+        assert PathList().structure() == "PathList: empty"
+
+    def test_structure_empty_group(self):
+        """An empty group (e.g. from gfile(missing_ok=True)) gets one line ; paths and groups side by side are counted as items."""
+        pl = PathList(["/data/T1w.nii", [], ["/data/T2w.nii"]])
+        assert pl.structure().splitlines() == [
+            "PathList: 3 items (2 groups), 2 paths",
+            "root: /data",
+            "[0]     T1w.nii",
+            "[1]     (empty group)",
+            "[2][0]  T2w.nii",
+        ]
+
+    def test_structure_only_empty_groups(self):
+        """No path at all: no root line."""
+        assert PathList([[], []]).structure().splitlines() == [
+            "PathList: 2 groups, 0 paths",
+            "[0]  (empty group)",
+            "[1]  (empty group)",
+        ]
+
+    def test_structure_duplicates(self):
+        """A path given several times is marked (x2) on each of its lines."""
+        assert PathList(["/data/T1w.nii", "/data/T2w.nii", "/data/T1w.nii"]).structure().splitlines() == [
+            "PathList: 3 paths",
+            "root: /data",
+            "[0]  T1w.nii  (x2)",
+            "[1]  T2w.nii",
+            "[2]  T1w.nii  (x2)",
+        ]
+
+    def test_structure_mixed_roots(self):
+        """Relative and absolute paths: no common root, the paths are written as they are."""
+        assert PathList(["data/T1w.nii", "/data/T2w.nii"]).structure().splitlines() == [
+            "PathList: 2 paths",
+            "[0]  data/T1w.nii",
+            "[1]  /data/T2w.nii",
+        ]
+
+    def test_structure_max_items(self):
+        """max_items: at most N items per group, then the slice of the hidden ones."""
+        pl = PathList([["/data/e1.nii", "/data/e2.nii", "/data/e3.nii"], ["/data/e4.nii"]])
+        assert pl.structure(max_items=1).splitlines() == [
+            "PathList: 2 groups, 4 paths",
+            "root: /data",
+            "[0][0]   e1.nii",
+            "[0][1:]  ... 2 more",
+            "[1:]     ... 1 more",
+        ]
+
+    @pytest.mark.parametrize(("max_items", "error"), [
+        pytest.param("3",  TypeError,  id="str"     ),
+        pytest.param(True, TypeError,  id="bool"    ),
+        pytest.param(-1,   ValueError, id="negative"),
+    ])
+    def test_max_items_checked(self, max_items, error):
+        pl = PathList("/data/T1w.nii")
+        with pytest.raises(error):
+            pl.structure(max_items=max_items)
+        with pytest.raises(error):
+            pl.tree(max_items=max_items)
+
     def test_print(self, session, capsys):
-        """print() writes tree() to the terminal."""
+        """print() writes structure() to the terminal."""
         bold_dir = PathList(session).gdir(Dir.BOLD)
-        bold_dir.print()
-        assert capsys.readouterr().out == bold_dir.tree() + "\n"
+        bold_dir.print(max_items=1)
+        assert capsys.readouterr().out == bold_dir.structure(max_items=1) + "\n"
 
 
 # --- list behaviour: comparison, changes, str -> Path conversion ----------------------------------
