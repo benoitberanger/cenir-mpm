@@ -231,33 +231,11 @@ def _stem(path: Path) -> str:
     return path.name[: len(path.name) - len(_suffix(path))]
 
 def _with_suffix(path: Path, suffix: str) -> Path:
-    """Like Path.with_suffix, but `.nii.gz` is ONE extension: `T1w.nii.gz` -> `T1w.json` (Path gives `T1w.nii.json`)."""
+    """Like Path.with_suffix, but `.nii.gz` is ONE extension: `T1w.nii.gz` -> `T1w.json` (Path gives `T1w.nii.json`).
+    A function, not a lambda in pathlist.py: it checks the suffix, and a lambda cannot raise."""
     if suffix and (not suffix.startswith(".") or suffix == "."):
         raise ValueError(f"invalid suffix {suffix!r}: must start with '.', like '.json'")
     return path.with_name(_stem(path) + suffix)
-
-def _with_stem(path: Path, stem: str) -> Path:
-    """Like Path.with_stem, but `.nii.gz` is ONE extension: `T1w.nii.gz` -> `T2w.nii.gz` (Path gives `T2w.gz`)."""
-    return path.with_name(stem + _suffix(path))
-
-
-# --- Not in Path: add text to the name ------------------------------------------------------------
-
-def _add_prefix(path: Path, prefix: str) -> Path:
-    """Adds `prefix` before the name: `sub-01_` + `T1w.nii.gz` -> `sub-01_T1w.nii.gz`."""
-    return path.with_name(prefix + path.name)
-
-def _add_to_stem(path: Path, text: str) -> Path:
-    """Adds `text` at the end of the stem, before the extension (`.nii.gz` is ONE): `T1w.nii.gz` + `_brain` -> `T1w_brain.nii.gz`."""
-    return path.with_name(_stem(path) + text + _suffix(path))
-
-
-# --- Path methods giving several paths -> a sorted list, which becomes one group per path ---------
-
-def _glob   (path: Path, pattern: str) -> list[Path]: return sorted(path.glob   (pattern))
-def _rglob  (path: Path, pattern: str) -> list[Path]: return sorted(path.rglob  (pattern))
-def _iterdir(path: Path              ) -> list[Path]: return sorted(path.iterdir(       ))
-def _parents(path: Path              ) -> list[Path]: return list  (path.parents        )  # closest first, like Path
 
 
 # --- flat() tree() count --------------------------------------------------------------------------

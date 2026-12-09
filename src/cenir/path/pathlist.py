@@ -19,24 +19,17 @@ from pathlib import Path
 from typing import Any, Self, TypeAlias, TypeVar, Union, overload
 
 from ._pathlist_helpers import (
-    _add_prefix,
-    _add_to_stem,
     _apply,
     _apply_path,
     _as_strings,
     _copy_path_docstrings,
     _flatten,
-    _glob,
-    _iterdir,
-    _parents,
-    _rglob,
     _search_levels,
     _stem,
     _suffix,
     _to_item,
     _to_items,
     _tree,
-    _with_stem,
     _with_suffix,
 )
 from .search_warning import OnUnexpected
@@ -407,7 +400,7 @@ class PathList(MutableSequence[Item]):
     #   What the Path method gives   ->  what the PathList method gives (always with the same groups)
     #     a Path                     ->  a PathList                          _apply_path()
     #     a value (bool, str, ...)   ->  a list of values                    _apply()
-    #     several paths              ->  a PathList with one group per path  _apply_path() with _glob, _parents, ...
+    #     several paths              ->  a PathList with one group per path  _apply_path(), the lambda gives a list
     #     nothing (an action)        ->  None, the action is done on every path
     #
     #   `.nii.gz` is ONE extension for .suffix .stem .with_suffix() .with_stem() .add_to_stem().
@@ -444,14 +437,16 @@ class PathList(MutableSequence[Item]):
 
     # Attributes giving path(s) -> PathList
     @property
-    def parent (self) -> Self: return _apply_path(self, lambda path: path.parent)  # one per path: repeated for files of the same dir
+    def parent (self) -> Self: return _apply_path(self, lambda path: path.parent       )  # one per path: repeated for files of the same dir
     @property
-    def parents(self) -> Self: return _apply_path(self, _parents                )  # one group per path
+    def parents(self) -> Self: return _apply_path(self, lambda path: list(path.parents))  # one group per path, closest first
+
+    # Methods giving a Path -> PathList, with `.nii.gz` as ONE extension
+    def with_stem  (self, stem  : OneOrEach[str]) -> Self: return _apply_path(self, lambda path, stem: path.with_name(stem + _suffix(path)), stem  )
+    def with_suffix(self, suffix: OneOrEach[str]) -> Self: return _apply_path(self, _with_suffix                                          , suffix)  # '' removes it
 
     # Methods giving a Path -> PathList
     def with_name  (self, name  : OneOrEach[str ]        ) -> Self: return _apply_path(self, Path.with_name  , name  )
-    def with_stem  (self, stem  : OneOrEach[str ]        ) -> Self: return _apply_path(self, _with_stem      , stem  )  # `.nii.gz` is ONE extension
-    def with_suffix(self, suffix: OneOrEach[str ]        ) -> Self: return _apply_path(self, _with_suffix    , suffix)  # `.nii.gz` is ONE extension, '' removes it
     def joinpath   (self, *args : PathInput              ) -> Self: return _apply_path(self, Path.joinpath   , *args )
     def relative_to(self, *other: PathInput              ) -> Self: return _apply_path(self, Path.relative_to, *other)
     def resolve    (self, strict: OneOrEach[bool] = False) -> Self: return _apply_path(self, Path.resolve    , strict)
@@ -466,7 +461,7 @@ class PathList(MutableSequence[Item]):
         >>> PathList(["/data/T1w.nii.gz", "/data/anat"]).add_prefix("old_")
         PathList(['/data/old_T1w.nii.gz', '/data/old_anat'])
         """
-        return _apply_path(self, _add_prefix, prefix)
+        return _apply_path(self, lambda path, prefix: path.with_name(prefix + path.name), prefix)
 
     def add_to_stem(self, text: OneOrEach[str]) -> Self:
         """Adds `text` at the end of the stem of every path: BEFORE the extension (`.nii.gz` is ONE extension).
@@ -475,12 +470,12 @@ class PathList(MutableSequence[Item]):
         >>> PathList(["/data/T1w.nii.gz", "/data/anat"]).add_to_stem("_old")
         PathList(['/data/T1w_old.nii.gz', '/data/anat_old'])
         """
-        return _apply_path(self, _add_to_stem, text)
+        return _apply_path(self, lambda path, text: path.with_name(_stem(path) + text + _suffix(path)), text)
 
     # Methods giving several paths -> PathList, one group per path (sorted)
-    def glob   (self, pattern: OneOrEach[str]) -> Self: return _apply_path(self, _glob   , pattern)
-    def rglob  (self, pattern: OneOrEach[str]) -> Self: return _apply_path(self, _rglob  , pattern)
-    def iterdir(self                         ) -> Self: return _apply_path(self, _iterdir         )
+    def glob   (self, pattern: OneOrEach[str]) -> Self: return _apply_path(self, lambda path, pattern: sorted(path.glob (pattern)), pattern)
+    def rglob  (self, pattern: OneOrEach[str]) -> Self: return _apply_path(self, lambda path, pattern: sorted(path.rglob(pattern)), pattern)
+    def iterdir(self                         ) -> Self: return _apply_path(self, lambda path         : sorted(path.iterdir()     )         )
 
     # Methods giving a value -> list
     def exists         (self                              ) -> list[bool          ]: return _apply(self, Path.exists                       )
