@@ -5,7 +5,7 @@ The helpers that work on a PathList take it as first argument: `_apply(pathlist,
 
 The file follows the order of pathlist.py:
   conversion (str -> Path) | search: gdir() gfile() | Path methods on every path | .nii.gz |
-  symlink_tree() | flatten() tree() structure() count | repr | help() of the Path methods
+  symlink_tree() | run() | flatten() tree() structure() count | repr | help() of the Path methods
 """
 
 from __future__ import annotations
@@ -14,6 +14,8 @@ import errno
 import inspect
 import os
 import re
+import shlex
+import subprocess
 import warnings
 from collections import Counter
 from collections.abc import Callable, Iterable
@@ -269,6 +271,64 @@ def _link(target: Path, link: Path) -> None:
     if link.is_symlink() or link.exists():  # is_symlink(): a broken link does not "exist", but is there
         return
     link.symlink_to(target)
+
+
+# --- run(): a Linux command on the paths ------------------------------------------------------------
+
+PATH_PLACEHOLDER = "{}"  # where the path goes in the command, like `find -exec`
+
+def _command_args(command: str | list[str]) -> list[str]:
+    """The command as a list of arguments: a str is split like bash does (quotes kept together), a list is used as is."""
+    if isinstance(command, str):
+        args = shlex.split(command)
+    else:
+        args = [str(arg) for arg in command]
+    if not args:
+        raise ValueError(f"run() needs a command, got {command!r}")
+    return args
+
+def _with_paths(args: list[str], paths: list[Path]) -> list[str]:
+    """The command with the paths in it, each path as ONE argument:
+      `{}` alone as an argument   ->  all the paths, one argument each        ls {} /tmp   ->  ls <p1> <p2> /tmp
+      `{}` inside a word          ->  needs ONE path, else ValueError          cp {} {}.bak ->  cp <p1> <p1>.bak
+      no `{}` at all              ->  all the paths, added at the end         ls -l        ->  ls -l <p1> <p2>"""
+    path_strings    = [str(path) for path in paths]
+    has_placeholder = any(PATH_PLACEHOLDER in arg for arg in args)
+    if not has_placeholder:
+        return [*args, *path_strings]
+
+    path_args: list[str] = []
+    for arg in args:
+        if arg == PATH_PLACEHOLDER:
+            path_args.extend(path_strings)
+        elif PATH_PLACEHOLDER in arg:
+            if len(path_strings) != 1:
+                raise ValueError(f"{arg!r}: {PATH_PLACEHOLDER} inside a word needs ONE path, got {len(path_strings)}: "
+                                 f"use each=True (one call per path)")
+            path_args.append(arg.replace(PATH_PLACEHOLDER, path_strings[0]))
+        else:
+            path_args.append(arg)
+    return path_args
+
+def _run_args(path_args: list[str]) -> None:
+    """Runs ONE command (its paths already in it, see _with_paths).
+    Prints the command line first, then the output of the command, line by line, as it comes. A non-zero exit code is ignored.
+
+    The output is read here and printed by Python (not written directly by the command): so it is shown wherever
+    print() is shown, e.g. the VS Code debug console or Jupyter, which do not show what a command writes directly.
+    Its errors (stderr) are printed with its normal output, in the order they come."""
+    print(f"$ {shlex.join(path_args)}", flush=True)
+    with subprocess.Popen(path_args,
+                          stdout  = subprocess.PIPE,
+                          stderr  = subprocess.STDOUT,   # errors with the normal output
+                          text    = True,
+                          errors  = "replace",           # bytes that are not text: shown as '?' instead of an error
+                          bufsize = 1,                   # line by line
+                          ) as process:
+        assert process.stdout is not None  # for mypy: stdout=PIPE gives a stream
+        for line in process.stdout:
+            print(line, end="", flush=True)
+    # the exit code is ignored: with each=True, the next paths are still done
 
 
 # --- flatten() tree() structure() count -----------------------------------------------------------

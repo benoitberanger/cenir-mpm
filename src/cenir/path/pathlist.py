@@ -24,8 +24,10 @@ from ._pathlist_helpers import (
     _apply_path,
     _as_strings,
     _check_max_items,
+    _command_args,
     _copy_path_docstrings,
     _flatten,
+    _run_args,
     _search_levels,
     _stem,
     _structure,
@@ -34,6 +36,7 @@ from ._pathlist_helpers import (
     _to_item,
     _to_items,
     _tree,
+    _with_paths,
     _with_suffix,
 )
 from .search_warning import OnUnexpected
@@ -330,6 +333,7 @@ class PathList(MutableSequence[Item]):
       actions         mkdir()  touch()  write_text()  write_bytes()  unlink()  rmdir()  chmod()
                       symlink_to()  hardlink_to()  rename()  replace()  (rename/replace give the new paths)
                       symlink_tree()                                   (not in Path: copy of a dir tree, one link per file)
+                      run()                                            (not in Path: a Linux command on all the paths)
       show, count     print()  structure()  tree()  count  flatten()  len()
       list            append()  insert()  extend()  pop()  remove()  clear()  reverse()  sort()  copy()  index()
                       +  +=  ==  in  pl[i]  pl[i:j]  del pl[i]
@@ -540,6 +544,46 @@ class PathList(MutableSequence[Item]):
             raise ValueError(f"several dirs would be copied in the same place (same name, same destination): {repeated}")
         _apply(self, _symlink_tree, new_root)  # new_root has the same groups: one new dir for each dir
         return new_root
+
+    # Not in Path: run a Linux command on the paths -> None
+    def run(self, command: str | list[str], each: bool = False) -> None:
+        """Runs a Linux command with all the paths, in ONE call (groups removed, like flatten()), like `find -exec {} +`.
+        With each=True: one call per path, one after the other, like `find -exec {} ;`.
+
+          pl.run("ls -l")                                    ls -l <p1> <p2> <p3>                (no {}: the paths at the end)
+          pl.run("fslmerge -t out.nii {}")                   fslmerge -t out.nii <p1> <p2>       ({} alone: all the paths)
+          pl.run("mv {} /backup")                            mv <p1> <p2> /backup
+          pl.run(["fslmerge", "-t", "out.nii", "{}"])        a list: each item is ONE argument
+
+          pl.run("gzip -k", each=True)                       gzip -k <p1> ; gzip -k <p2> ; ...
+          pl.run("cp {} {}.bak", each=True)                  cp <p1> <p1>.bak ; ...              ({} inside a word: each=True)
+          pl.run("fslmaths {} -bin {}_mask", each=True)
+
+        - `{}` alone as an argument: replaced by all the paths (with each=True: by the path), each path is ONE argument
+        - `{}` inside a word ({}.bak): needs ONE path -> each=True (or a PathList of one path), else ValueError
+        - an empty PathList: nothing is run (`ls` without path would list the current dir)
+        - each command line is printed first ($ ls -l /data/sub1 /data/sub2), then the output of the command, as it comes
+          (printed by Python: it is shown in the terminal, the VS Code debug console, Jupyter, ...)
+        - its errors (stderr) are shown with its normal output
+        - the command does not see a terminal: e.g. `ls` gives one name per line, without colors ;
+          a command that asks a question (waits for input) is not supported
+        - gives None
+        - a command that fails (exit code not 0) is ignored: with each=True, the next paths are still done
+        - a command that does not exist -> FileNotFoundError
+        - no shell: a path with spaces is ONE argument (nothing to quote), but no pipe `|`, no `>`, no `*`.
+          For them, call bash, with each=True the path is $1:
+            pl.run(["bash", "-c", 'gzip -c "$1" > "$1.gz"', "_"], each=True)"""
+        if not isinstance(each, bool):
+            raise TypeError(f"each must be a bool, not {type(each).__name__}")
+        args  = _command_args(command)
+        paths = _flatten(self)
+        if not paths:
+            return
+        if each:
+            for path in paths:
+                _run_args(_with_paths(args, [path]))
+        else:
+            _run_args(_with_paths(args, paths))
 
     # Methods giving several paths -> PathList, one group per path (sorted)
     def glob   (self, pattern: OneOrEach[str]) -> Self: return _apply_path(self, lambda path, pattern: sorted(path.glob (pattern)), pattern)

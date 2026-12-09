@@ -510,6 +510,107 @@ class TestSymlinkTree:
             PathList(session / "S99_BOLD_run1_AP").symlink_tree(tmp_path / "work")
 
 
+class TestRun:
+    """run(command): a Linux command with all the paths in ONE call (groups removed) ; each=True: one call per path.
+    `{}` alone is the paths, `{}` in a word needs ONE path ; without `{}`, the paths are added at the end.
+    The command line is printed first ("$ ..."), then the output of the command (capfd / capsys see both)."""
+
+    @staticmethod
+    def output(out: str) -> list[str]:
+        """The lines printed by the command: without the "$ ..." command lines."""
+        return [line for line in out.splitlines() if not line.startswith("$")]
+
+    # --- default: ONE call with all the paths ---
+
+    def test_paths_at_the_end(self, capfd):
+        PathList(["/data/a", "/data/b"]).run("echo hello")
+        assert capfd.readouterr().out == "$ echo hello /data/a /data/b\nhello /data/a /data/b\n"
+
+    def test_placeholder_alone_is_all_paths(self, capfd):
+        PathList(["/a", "/b"]).run("echo start {} end")
+        assert self.output(capfd.readouterr().out) == ["start /a /b end"]
+
+    def test_groups_are_flattened_in_one_call(self, capfd):
+        PathList([["/a", "/b"], ["/c"]]).run("echo")
+        assert capfd.readouterr().out == "$ echo /a /b /c\n/a /b /c\n"
+
+    def test_placeholder_in_a_word_with_several_paths_raises(self):
+        with pytest.raises(ValueError, match="use each=True"):
+            PathList(["/a", "/b"]).run("cp {} {}.bak")
+
+    def test_placeholder_in_a_word_with_one_path(self, capfd):
+        PathList("/a").run("echo {}.bak")
+        assert self.output(capfd.readouterr().out) == ["/a.bak"]
+
+    # --- each=True: one call per path ---
+
+    def test_each_one_call_per_path(self, capfd):
+        PathList(["/data/a", "/data/b"]).run("echo hello", each=True)
+        assert capfd.readouterr().out == ("$ echo hello /data/a\n" "hello /data/a\n"
+                                          "$ echo hello /data/b\n" "hello /data/b\n")
+
+    def test_each_placeholder_twice_and_inside_a_word(self, tmp_path):
+        files = PathList([tmp_path / "a.txt", tmp_path / "b.txt"])
+        files.write_text("x")
+        files.run("cp {} {}.bak", each=True)
+        assert PathList([tmp_path / "a.txt.bak", tmp_path / "b.txt.bak"]).exists() == [True, True]
+
+    def test_each_groups_in_order(self, capfd):
+        PathList([["/a", "/b"], ["/c"]]).run("echo", each=True)
+        assert self.output(capfd.readouterr().out) == ["/a", "/b", "/c"]
+
+    def test_each_failure_is_ignored(self, capfd):
+        """`false` exits with 1: no error, and the next paths are still done."""
+        PathList(["/a", "/b"]).run(["sh", "-c", "echo $1; false", "_"], each=True)
+        assert self.output(capfd.readouterr().out) == ["/a", "/b"]
+
+    def test_each_must_be_bool(self):
+        with pytest.raises(TypeError, match="each must be a bool"):
+            PathList("/a").run("echo", each="yes")
+
+    # --- both ---
+
+    def test_list_command(self, capfd):
+        PathList("/data/a").run(["echo", "two words", "{}"])
+        assert self.output(capfd.readouterr().out) == ["two words /data/a"]
+
+    def test_quotes_in_str_command(self, capfd):
+        PathList("/data/a").run("printf '%s|%s\\n' 'two words'")
+        assert self.output(capfd.readouterr().out) == ["two words|/data/a"]
+
+    def test_path_with_space_is_one_argument(self, capfd):
+        PathList(["/data/my dir", "/b"]).run("printf '[%s]\\n'")
+        out = capfd.readouterr().out.splitlines()
+        assert out == ["$ printf '[%s]\\n' '/data/my dir' /b", "[/data/my dir]", "[/b]"]
+
+    def test_gives_none(self, capfd):
+        assert PathList("/data/a").run("true")            is None
+        assert PathList("/data/a").run("true", each=True) is None
+
+    def test_unknown_command_raises(self, capfd):
+        with pytest.raises(FileNotFoundError):
+            PathList("/data/a").run("no_such_command_xyz")
+
+    @pytest.mark.parametrize("command", ["", "   ", []])
+    def test_empty_command_raises(self, command):
+        with pytest.raises(ValueError, match="needs a command"):
+            PathList("/data/a").run(command)
+
+    def test_output_goes_through_sys_stdout(self, capsys):
+        """capsys only sees sys.stdout, like the VS Code debug console: the output of the command must be there."""
+        PathList("/data/a").run("echo")
+        assert capsys.readouterr().out == "$ echo /data/a\n/data/a\n"
+
+    def test_stderr_is_shown(self, capsys):
+        PathList("/data/a").run(["sh", "-c", "echo oops >&2", "_"])
+        assert self.output(capsys.readouterr().out) == ["oops"]
+
+    @pytest.mark.parametrize("each", [False, True])
+    def test_empty_pathlist_runs_nothing(self, capfd, each):
+        PathList().run("echo", each=each)
+        assert capfd.readouterr().out == ""
+
+
 class TestArguments:
     """Argument of a Path method on a PathList:
     ONE value     -> the same for all paths

@@ -61,6 +61,9 @@ assert_type(len(mpm_file)          , int)
 assert_type(mpm_dir.mkdir(parents=True, exist_ok=True), None)
 assert_type(mpm_dir.touch()                           , None)
 assert_type(mpm_dir.sort()                            , None)
+assert_type(mpm_file.run("gzip -k")                   , None)
+assert_type(mpm_file.run(["cp", "{}", "{}.bak"])      , None)
+assert_type(mpm_file.run("gzip -k", each=True)        , None)
 
 # --- An item is a Path, or a group (PathList) -------------------------------------------------------
 assert_type(mpm_dir[0], Item)
