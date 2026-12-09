@@ -14,8 +14,7 @@ import pytest
 from fake_session import Dir, File
 
 # the thing to test
-import cenir.path
-from cenir.path import PathList
+from cenir.path import PathList, _pathlist_helpers
 
 
 # --- the most used: name, parent, extension ------------------------------------------------------
@@ -457,4 +456,4 @@ class TestSameAsPath:
     def test_help_unknown_annotation_raises(self):
         """A new method with a return annotation that _gives() does not know: TypeError, so it is not forgotten."""
         with pytest.raises(TypeError, match="add it to _gives"):
-            cenir.path._gives("new_method", "dict[str, int]")
+            _pathlist_helpers._gives("new_method", "dict[str, int]")
