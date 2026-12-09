@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import os
 import re
+from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, MutableSequence
 from pathlib import Path
 from typing import Any, Self, TypeAlias, TypeVar, Union, overload
@@ -27,6 +28,7 @@ from ._pathlist_helpers import (
     _search_levels,
     _stem,
     _suffix,
+    _symlink_tree,
     _to_item,
     _to_items,
     _tree,
@@ -298,6 +300,7 @@ class PathList(MutableSequence[Item]):
       give groups     parents  glob()  rglob()  iterdir()            (one group per path)
       actions         mkdir()  touch()  write_text()  write_bytes()  unlink()  rmdir()  chmod()
                       symlink_to()  hardlink_to()  rename()  replace()  (rename/replace give the new paths)
+                      symlink_tree()                                   (not in Path: copy of a dir tree, one link per file)
       show, count     print()  tree()  count  flat()  len()
       list            append()  insert()  extend()  pop()  remove()  clear()  reverse()  sort()  copy()  index()
                       +  +=  ==  in  pl[i]  pl[i:j]  del pl[i]
@@ -471,6 +474,43 @@ class PathList(MutableSequence[Item]):
         PathList(['/data/T1w_old.nii.gz', '/data/anat_old'])
         """
         return _apply_path(self, lambda path, text: path.with_name(_stem(path) + text + _suffix(path)), text)
+
+    # Not in Path: copy a dir tree, with one symlink per file -> PathList of the new dirs
+    def symlink_tree(self, destination: str | os.PathLike[str] | PathList) -> Self:
+        """Copies every dir in `destination` (ONE dir for all), with all its subdirs, but with a symlink instead of each file.
+        A working copy of the data: write your new dirs and files in it, the original data is never copied nor touched.
+        Gives the new dirs: `destination / name of the dir`, with the same groups.
+
+          PathList("/data/sub1").symlink_tree("/work")       ->  PathList(['/work/sub1'])
+
+          /data/sub1                                         /work/sub1
+          ├── S02_T1w                                        ├── S02_T1w                    a real dir
+          │   ├── S02_T1w.nii.gz                             │   ├── S02_T1w.nii.gz         -> /data/sub1/S02_T1w/S02_T1w.nii.gz
+          │   └── mni                                        │   └── mni                    a real dir
+          │       └── wS02_T1w.nii                           │       └── wS02_T1w.nii       -> /data/sub1/S02_T1w/mni/wS02_T1w.nii
+          └── ...                                            └── ...
+
+          subjects.symlink_tree("/work")                     every dir in /work: they must have different names
+          subjects.symlink_tree(main_dir / "work")           a PathList of ONE path works too, like a str or a Path
+
+        - the links are absolute: they point to the real (resolved) path of each file
+        - a link to a dir, inside the source, is copied as a link (its content is not walked)
+        - run it again (e.g. new data has arrived): the dirs are reused, the new files are linked,
+          and a link or file already in the copy is kept as is (never overwritten)
+        - several destinations -> ValueError ; a destination inside the dir it copies -> ValueError
+        - a file instead of a dir -> NotADirectoryError
+        - NB: writing INTO a linked file writes into the original. Write new files, next to the links."""
+        destination_path = PathList(destination).flat()  # str / Path / PathList -> a PathList, of ONE path expected
+        if len(destination_path) != 1:
+            raise ValueError(f"symlink_tree() needs ONE destination (a str, a Path, or a PathList of one path), got {len(destination_path)}: {destination_path}")
+        parent    = destination_path[0]
+        new_root  = _apply_path(self, lambda path: parent / path.name)
+        times     = Counter(new_root.flat())  # how many times each new dir is given
+        repeated  = [str(path) for path, n in times.items() if n > 1]
+        if repeated:
+            raise ValueError(f"several dirs would be copied in the same place (same name, same destination): {repeated}")
+        _apply(self, _symlink_tree, new_root)  # new_root has the same groups: one new dir for each dir
+        return new_root
 
     # Methods giving several paths -> PathList, one group per path (sorted)
     def glob   (self, pattern: OneOrEach[str]) -> Self: return _apply_path(self, lambda path, pattern: sorted(path.glob (pattern)), pattern)

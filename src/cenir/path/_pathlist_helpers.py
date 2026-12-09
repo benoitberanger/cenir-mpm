@@ -5,11 +5,12 @@ The helpers that work on a PathList take it as first argument: `_apply(pathlist,
 
 The file follows the order of pathlist.py:
   conversion (str -> Path) | search: gdir() gfile() | Path methods on every path | .nii.gz |
-  glob() rglob() iterdir() parents | flat() tree() count | repr | help() of the Path methods
+  symlink_tree() | flat() tree() count | repr | help() of the Path methods
 """
 
 from __future__ import annotations
 
+import errno
 import inspect
 import os
 import re
@@ -236,6 +237,37 @@ def _with_suffix(path: Path, suffix: str) -> Path:
     if suffix and (not suffix.startswith(".") or suffix == "."):
         raise ValueError(f"invalid suffix {suffix!r}: must start with '.', like '.json'")
     return path.with_name(_stem(path) + suffix)
+
+
+# --- symlink_tree(): copy a dir tree, with one symlink per file -------------------------------------
+
+def _symlink_tree(source: Path, new_root: Path) -> None:
+    """Re-creates the dirs of `source` in `new_root`, and puts in them one symlink per file, pointing to the original.
+    Already there (a 2nd run): the dirs are reused, a link or file already at the place of a link is kept as is."""
+    if not source.is_dir():
+        raise NotADirectoryError(errno.ENOTDIR, os.strerror(errno.ENOTDIR), str(source))  # same message as gdir() on a file
+    source_abs   = source  .resolve()
+    new_root_abs = new_root.resolve()
+    if new_root_abs.is_relative_to(source_abs):  # os.walk would walk the new dirs too, again and again
+        raise ValueError(f"the destination {new_root} is inside the source {source}: give a destination outside it")
+
+    new_root.mkdir(parents=True, exist_ok=True)
+    for root, dir_names, file_names in os.walk(source_abs):  # followlinks=False: a symlinked dir is not walked
+        source_dir = Path(root)
+        new_dir    = new_root / source_dir.relative_to(source_abs)
+        for dir_name in dir_names:
+            if (source_dir / dir_name).is_symlink():  # a link to a dir: linked, like a file
+                _link(target=source_dir / dir_name, link=new_dir / dir_name)
+            else:
+                (new_dir / dir_name).mkdir(exist_ok=True)
+        for file_name in file_names:
+            _link(target=source_dir / file_name, link=new_dir / file_name)
+
+def _link(target: Path, link: Path) -> None:
+    """link -> target (absolute), unless something is already at the place of `link` (it is kept as is)."""
+    if link.is_symlink() or link.exists():  # is_symlink(): a broken link does not "exist", but is there
+        return
+    link.symlink_to(target)
 
 
 # --- flat() tree() count --------------------------------------------------------------------------

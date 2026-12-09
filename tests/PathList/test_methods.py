@@ -378,6 +378,138 @@ class TestActions:
         assert links.resolve()    == bold_file.resolve()
 
 
+class TestSymlinkTree:
+    """symlink_tree(destination): a working copy of dir trees, with real dirs and one symlink per file.
+
+    PathList(session).symlink_tree(tmp_path / "work")  ->  <tmp>/work/session/, same tree as the session
+    """
+
+    def test_returns_the_new_dir(self, session, tmp_path):
+        """The copy is `destination / name of the dir`."""
+        work = PathList(session).symlink_tree(tmp_path / "work")
+        assert isinstance(work, PathList)
+        assert work == [tmp_path / "work" / "session"]
+
+    def test_same_tree(self, session, tmp_path):
+        """Every dir and file of the session is in the copy, at the same place."""
+        work = PathList(session).symlink_tree(tmp_path / "work")[0]
+        in_session = sorted(path.relative_to(session) for path in session.rglob("*"))
+        in_work    = sorted(path.relative_to(work   ) for path in work   .rglob("*"))
+        assert in_work == in_session
+
+    def test_dirs_are_real_dirs(self, session, tmp_path):
+        """Dirs are created, not linked: you can write new files in them."""
+        work = PathList(session).symlink_tree(tmp_path / "work")[0]
+        t1w_dir = PathList([work / "S02_T1w", work / "S02_T1w" / "mni", work / "S02_T1w" / "native"])
+        assert t1w_dir.is_dir()     == [True,  True,  True ]
+        assert t1w_dir.is_symlink() == [False, False, False]
+
+    def test_files_are_links_to_the_original(self, session, tmp_path):
+        work = PathList(session).symlink_tree(tmp_path / "work")[0]
+        link = PathList([work / "S02_T1w" / "S02_T1w.nii.gz", work / "S02_T1w" / "mni" / "wS02_T1w.nii", work / "S99_BOLD_run1_AP"])
+        assert link.is_symlink() == [True, True, True]
+        assert link.readlink()   == [session / "S02_T1w" / "S02_T1w.nii.gz", session / "S02_T1w" / "mni" / "wS02_T1w.nii", session / "S99_BOLD_run1_AP"]
+
+    def test_links_are_absolute(self, session, tmp_path, monkeypatch):
+        """Given as a relative path, the source is still linked with absolute paths."""
+        monkeypatch.chdir(session.parent)
+        work = PathList("session").symlink_tree(tmp_path / "work")[0]
+        link = work / "S04_BOLD_run1_AP" / "S04_BOLD_run1_AP.nii"
+        assert link.readlink().is_absolute()
+        assert link.readlink() == session.resolve() / "S04_BOLD_run1_AP" / "S04_BOLD_run1_AP.nii"
+
+    def test_search_in_the_copy(self, session, tmp_path):
+        """The copy is searched like the session: gdir() / gfile() find the same names."""
+        work = PathList(session).symlink_tree(tmp_path / "work")
+        assert work.gfile(Dir.PDW, File.NII, n=6).name == PathList(session).gfile(Dir.PDW, File.NII, n=6).name
+
+    def test_writing_in_the_copy_leaves_the_source_untouched(self, session, tmp_path):
+        work = PathList(session).symlink_tree(tmp_path / "work")[0]
+        (work / "derivatives").mkdir()
+        (work / "S02_T1w" / "S02_T1w_brain.nii.gz").touch()
+        assert (session / "derivatives"                    ).exists() is False
+        assert (session / "S02_T1w" / "S02_T1w_brain.nii.gz").exists() is False
+
+    def test_run_again_links_the_new_files(self, session, tmp_path):
+        """2nd run, after new data has arrived: no error, the new file is linked."""
+        PathList(session).symlink_tree(tmp_path / "work")
+        (session / "S02_T1w" / "new.nii").touch()
+        work = PathList(session).symlink_tree(tmp_path / "work")[0]
+        assert (work / "S02_T1w" / "new.nii").is_symlink()
+
+    def test_run_again_keeps_what_is_there(self, session, tmp_path):
+        """A file already at the place of a link is kept as is, never overwritten."""
+        work_t1w = tmp_path / "work" / "session" / "S02_T1w"
+        work_t1w.mkdir(parents=True)
+        (work_t1w / "S02_T1w.json").write_text("my own version")
+        PathList(session).symlink_tree(tmp_path / "work")
+        assert (work_t1w / "S02_T1w.json").is_symlink() is False
+        assert (work_t1w / "S02_T1w.json").read_text()  == "my own version"
+
+    def test_linked_dir_stays_a_link(self, session, tmp_path):
+        """A link to a dir, inside the source, is copied as a link: its content is not walked."""
+        (session / "T1w_link").symlink_to(session / "S02_T1w", target_is_directory=True)
+        work = PathList(session).symlink_tree(tmp_path / "work")[0]
+        assert (work / "T1w_link").is_symlink()
+        assert (work / "T1w_link").readlink() == session / "T1w_link"
+        assert (work / "T1w_link" / "S02_T1w.json").exists()  # through the links: the original file
+
+    def test_several_dirs_in_one_destination(self, session, tmp_path):
+        bold_dir = PathList(session).gdir(Dir.BOLD)
+        work     = bold_dir.symlink_tree(tmp_path / "work")
+        assert work == [tmp_path / "work" / "S04_BOLD_run1_AP", tmp_path / "work" / "S07_BOLD_run2_AP"]
+        assert (work / "S04_BOLD_run1_AP.nii")[0].is_symlink()
+
+    def test_destination_as_str(self, session, tmp_path):
+        work = PathList(session).gdir(Dir.BOLD).symlink_tree(str(tmp_path / "work"))
+        assert work == [tmp_path / "work" / "S04_BOLD_run1_AP", tmp_path / "work" / "S07_BOLD_run2_AP"]
+        assert work.is_dir() == [True, True]
+
+    def test_destination_as_path(self, session, tmp_path):
+        work = PathList(session).gdir(Dir.BOLD).symlink_tree(tmp_path / "work")
+        assert work == [tmp_path / "work" / "S04_BOLD_run1_AP", tmp_path / "work" / "S07_BOLD_run2_AP"]
+        assert work.is_dir() == [True, True]
+
+    def test_destination_as_pathlist_of_one_path(self, session, tmp_path):
+        """`main_dir / "work"`, with main_dir a PathList of ONE dir: ONE destination for all the dirs."""
+        main_dir = PathList(tmp_path)
+        work     = PathList(session).gdir(Dir.BOLD).symlink_tree(main_dir / "work")
+        assert work == [tmp_path / "work" / "S04_BOLD_run1_AP", tmp_path / "work" / "S07_BOLD_run2_AP"]
+        assert work.is_dir() == [True, True]
+
+    def test_destination_as_pathlist_of_several_paths_raises(self, session, tmp_path):
+        """ONE destination only: a PathList of 2 paths is refused, nothing is created."""
+        bold_dir = PathList(session).gdir(Dir.BOLD)
+        with pytest.raises(ValueError, match="needs ONE destination"):
+            bold_dir.symlink_tree(PathList([tmp_path / "run1", tmp_path / "run2"]))
+        assert (tmp_path / "run1").exists() is False
+        assert (tmp_path / "run2").exists() is False
+
+    def test_groups_are_kept(self, session, tmp_path):
+        bold_dir = PathList([[session / "S04_BOLD_run1_AP", session / "S05_BOLD_run1_PA"], [session / "S07_BOLD_run2_AP"]])
+        work     = bold_dir.symlink_tree(tmp_path / "work")
+        assert work == [
+            [tmp_path / "work" / "S04_BOLD_run1_AP", tmp_path / "work" / "S05_BOLD_run1_PA"],
+            [tmp_path / "work" / "S07_BOLD_run2_AP"],
+        ]
+        assert work.is_dir() == [[True, True], [True]]
+
+    def test_same_name_twice_raises(self, session, tmp_path):
+        """Two dirs with the same name, in the same destination, would be mixed in one dir: refused, nothing is created."""
+        with pytest.raises(ValueError, match="several dirs would be copied in the same place"):
+            PathList([session, session]).symlink_tree(tmp_path / "work")
+        assert (tmp_path / "work").exists() is False
+
+    def test_destination_inside_the_source_raises(self, session):
+        with pytest.raises(ValueError, match="is inside the source"):
+            PathList(session).symlink_tree(session / "work")
+        assert (session / "work").exists() is False
+
+    def test_file_raises(self, session, tmp_path):
+        with pytest.raises(NotADirectoryError):
+            PathList(session / "S99_BOLD_run1_AP").symlink_tree(tmp_path / "work")
+
+
 class TestArguments:
     """Argument of a Path method on a PathList:
     ONE value     -> the same for all paths
