@@ -183,16 +183,19 @@ class PathList(MutableSequence[Item]):
         [0]  sub1/e1.nii
         [1]  sub1/e2.nii
         [2]  sub2/e1.nii
-        >>> print(echo.tree())                      # WHERE they are: the folder view, like the `tree` command (no groups)
+        >>> echo.tree()                             # WHERE they are: the folder view, like the `tree` command (no groups)
         /data
         ├── sub1
         │   ├── e1.nii
         │   └── e2.nii
         └── sub2
             └── e1.nii
+        <BLANKLINE>
+        2 directories, 3 files
 
-      print(echo) shows the PathList as a list ; echo.print() its groups ; print(echo.tree()) its folders.
-      A long PathList: echo.print(max_items=3), print(echo.tree(max_items=3)) show at most 3 items per group / per dir.
+      print(echo) shows the PathList as a list ; echo.print() its groups ; echo.tree() its folders.
+      A long PathList: echo.print(max_items=3), echo.tree(max_items=3) show at most 3 items per group / per dir.
+      (a doctest writes <BLANKLINE> for an empty line: the terminal shows an empty line)
 
     6. Search folders with gdir(), and files with gfile(), by regex (see gdir() for a regex reminder)
       With this sub1 folder (each .nii has its .json sidecar, but S13_MPM_PDw_e6_ph.json is missing):
@@ -228,7 +231,7 @@ class PathList(MutableSequence[Item]):
         [1][0]   S13_MPM_PDw/S13_MPM_PDw_e1_ph.nii
         [1][1]   S13_MPM_PDw/S13_MPM_PDw_e2_ph.nii
         [1][2:]  ... 4 more
-        >>> print(pdw_file.tree())
+        >>> pdw_file.tree()
         data/sub1
         ├── S12_MPM_PDw
         │   ├── S12_MPM_PDw_e1.nii
@@ -244,6 +247,8 @@ class PathList(MutableSequence[Item]):
             ├── S13_MPM_PDw_e4_ph.nii
             ├── S13_MPM_PDw_e5_ph.nii
             └── S13_MPM_PDw_e6_ph.nii
+        <BLANKLINE>
+        2 directories, 12 files
 
         >>> pdw_file.with_suffix(".json").exists()      # has each file its .json sidecar? in the same 2 groups
         [[True, True, True, True, True, True], [True, True, True, True, True, False]]
@@ -594,20 +599,20 @@ class PathList(MutableSequence[Item]):
         """All paths, nested groups removed."""
         return type(self)(_flatten(self))
 
-    def tree(self, max_items: int | None = None) -> str:
-        """WHERE the paths are: the folder view, like the `tree` command, from their common parent directory.
-        The groups are not shown (see structure()): pl.tree() == pl.flatten().tree().
+    def tree(self, max_items: int | None = None) -> None:
+        """Prints WHERE the paths are: the folder view, like the `tree` command, from their common parent directory,
+        ending with the same summary line: 'N directories, M files' (the root not counted).
+        The groups are not shown (see print()): pl.tree() shows the same as pl.flatten().tree().
 
-          print(pl.tree())                  all the paths
-          print(pl.tree(max_items=3))       at most 3 entries per dir, then '... N more'
+          pl.tree()                         all the paths
+          pl.tree(max_items=3)              at most 3 entries per dir, then '... N more' (the summary counts them all)
 
+        In the summary, a path of the PathList is a directory if it is one on disk (e.g. the results of gdir()),
+        otherwise a file (a path that does not exist counts as a file).
         A path given several times is drawn once, with '(x2)'.
-        Relative and absolute paths side by side: one tree for each kind."""
+        Relative and absolute paths side by side: one tree for each kind, and one summary for both."""
         _check_max_items(max_items)
-        flat_paths = _flatten(self)
-        if not flat_paths:
-            return f"{type(self).__name__}([])"
-        return _tree(flat_paths, max_items)
+        print(_tree(_flatten(self), max_items))
 
     def structure(self, max_items: int | None = None) -> str:
         """HOW the PathList is built: its groups, and the index of each path (pl[i][j]), paths relative to their common root.
@@ -624,7 +629,7 @@ class PathList(MutableSequence[Item]):
 
     def print(self, max_items: int | None = None) -> None:
         """Shows structure() in the terminal: the groups and the index of each path.
-        For the folder view: print(pl.tree())."""
+        For the folder view: pl.tree()."""
         print(self.structure(max_items))
 
     @property

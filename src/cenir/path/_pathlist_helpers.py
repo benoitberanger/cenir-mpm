@@ -305,25 +305,33 @@ def _times(path: Path, times: Counter[Path]) -> str:
     """'  (x2)' when `path` is in the PathList several times ; '' when it is there once."""
     return f"  (x{times[path]})" if times[path] > 1 else ""
 
-def _plural(n: int, word: str) -> str:
-    """_plural(1, "path") -> '1 path' ; _plural(3, "path") -> '3 paths'."""
-    return f"{n} {word}" if n == 1 else f"{n} {word}s"
+def _plural(n: int, word: str, plural: str | None = None) -> str:
+    """_plural(1, "path") -> '1 path' ; _plural(3, "path") -> '3 paths' ;
+    an irregular plural: _plural(3, "directory", "directories") -> '3 directories'."""
+    if n == 1:
+        return f"{n} {word}"
+    return f"{n} {plural or word + 's'}"
 
 
-# tree(): the folder view, groups removed
+# tree(): the folder view, groups removed, like the `tree` command
 
 Tree: TypeAlias = dict[str, "Tree"]  # {name: {child name: {...}}}
 
 def _tree(flat_paths: list[Path], max_items: int | None) -> str:
-    """`tree`-like view of `flat_paths` (all the paths, groups removed: at least one), from their common parent directory.
-    Relative and absolute paths have no common dir: one tree for each kind, absolute first."""
+    """`tree`-like view of `flat_paths` (all the paths, groups removed), from their common parent directory,
+    ending with the summary line of the `tree` command: 'N directories, M files'.
+    Relative and absolute paths have no common dir: one tree for each kind, absolute first, and ONE summary for both."""
     absolute = [path for path in flat_paths if     path.is_absolute()]
     relative = [path for path in flat_paths if not path.is_absolute()]
     trees    = [_one_tree(paths, max_items) for paths in (absolute, relative) if paths]
-    return "\n\n".join(trees)
+    n_dirs   = sum(tree_n_dirs  for _, tree_n_dirs, _  in trees)
+    n_files  = sum(tree_n_files for _, _, tree_n_files in trees)
+    summary  = f"{_plural(n_dirs, 'directory', 'directories')}, {_plural(n_files, 'file')}"
+    return "\n\n".join([text for text, _, _ in trees] + [summary])
 
-def _one_tree(flat_paths: list[Path], max_items: int | None) -> str:
+def _one_tree(flat_paths: list[Path], max_items: int | None) -> tuple[str, int, int]:
     """One tree: all the paths are absolute, or all are relative (so they have a common root).
+    Gives (the drawing, number of directories, number of files), the root not counted, like the `tree` command.
     A path given several times is drawn once, with '(x2)'. More than `max_items` entries in a dir: '... N more'."""
     root  = _root(flat_paths)
     assert root is not None  # all absolute or all relative: there is a common root
@@ -349,7 +357,25 @@ def _one_tree(flat_paths: list[Path], max_items: int | None) -> str:
             lines.append(prefix + f"└── ... {hidden} more")
 
     walk(nodes, root, "")
-    return "\n".join(lines)
+    n_dirs, n_files = _count_entries(nodes, root)
+    return "\n".join(lines), n_dirs, n_files
+
+def _count_entries(node: Tree, directory: Path) -> tuple[int, int]:
+    """(number of directories, number of files) below `directory`, the hidden entries (max_items) counted too.
+    An entry with children is a directory ; a leaf (a path of the PathList) is a directory if it is one on disk
+    (e.g. the results of gdir()), otherwise a file (a path that does not exist counts as a file)."""
+    n_dirs  = 0
+    n_files = 0
+    for name, child in node.items():
+        path = directory / name
+        if child or path.is_dir():
+            n_dirs  += 1
+        else:
+            n_files += 1
+        child_n_dirs, child_n_files = _count_entries(child, path)
+        n_dirs  += child_n_dirs
+        n_files += child_n_files
+    return n_dirs, n_files
 
 
 # structure(): the PathList as it is built, with the groups and the index of each path

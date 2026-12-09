@@ -117,10 +117,16 @@ class TestDisplay:
     def test_repr(self):
         assert repr(PathList(["/data/T1w", ["/data/FLAIR"]])) == "PathList(['/data/T1w', ['/data/FLAIR']])"
 
-    def test_tree(self, session):
-        """tree() draws all paths like the `tree` command, from their common parent dir."""
+    @staticmethod
+    def tree_lines(pl, capsys, **kwargs):
+        """What pl.tree(**kwargs) prints, as a list of lines."""
+        pl.tree(**kwargs)
+        return capsys.readouterr().out.splitlines()
+
+    def test_tree(self, session, capsys):
+        """tree() prints all paths like the `tree` command, from their common parent dir, with its summary line."""
         mtw_file = PathList(session).gdir(Dir.MTW).gfile(File.NII)
-        assert mtw_file.tree().splitlines() == [
+        assert self.tree_lines(mtw_file, capsys) == [
             str(session),
             "├── S15_MPM_MTw",
             "│   ├── S15_MPM_MTw_e1.nii",
@@ -130,51 +136,70 @@ class TestDisplay:
             "    ├── S16_MPM_MTw_e1_ph.nii",
             "    ├── S16_MPM_MTw_e2_ph.nii",
             "    └── S16_MPM_MTw_e3_ph.nii",
+            "",
+            "2 directories, 6 files",
         ]
 
-    def test_tree_empty(self):
-        assert PathList().tree() == "PathList([])"
+    def test_tree_gives_none(self, capsys):
+        """tree() prints, like print(): it gives nothing."""
+        assert PathList("/data/T1w.nii").tree() is None
 
-    def test_tree_one_path(self):
-        """With ONE path, the root is its parent dir (not the path itself)."""
-        assert PathList("/data/T1w.nii").tree().splitlines() == [
+    def test_tree_empty(self, capsys):
+        assert self.tree_lines(PathList(), capsys) == ["0 directories, 0 files"]
+
+    def test_tree_one_path(self, capsys):
+        """With ONE path, the root is its parent dir (not the path itself) ; singular words."""
+        assert self.tree_lines(PathList("/data/T1w.nii"), capsys) == [
             "/data",
             "└── T1w.nii",
+            "",
+            "0 directories, 1 file",
         ]
 
-    def test_tree_ignores_groups(self, session):
+    def test_tree_counts_dirs(self, session, capsys):
+        """A path that is a dir on disk (e.g. from gdir()) is counted as a directory, even without anything below it."""
+        bold_dir = PathList(session).gdir(Dir.BOLD)
+        assert self.tree_lines(bold_dir, capsys)[-1] == "2 directories, 0 files"
+
+    def test_tree_ignores_groups(self, session, capsys):
         """tree() is the folder view: the groups are not drawn."""
         mtw_file = PathList(session).gdir(Dir.MTW).gfile(File.NII)
-        assert mtw_file.tree() == mtw_file.flatten().tree()
+        assert self.tree_lines(mtw_file, capsys) == self.tree_lines(mtw_file.flatten(), capsys)
 
-    def test_tree_duplicates(self):
-        """A path given several times is drawn once, with (x2)."""
-        assert PathList(["/data/T1w.nii", "/data/T1w.nii", "/data/T2w.nii"]).tree().splitlines() == [
+    def test_tree_duplicates(self, capsys):
+        """A path given several times is drawn once, with (x2), and counted once."""
+        assert self.tree_lines(PathList(["/data/T1w.nii", "/data/T1w.nii", "/data/T2w.nii"]), capsys) == [
             "/data",
             "├── T1w.nii  (x2)",
             "└── T2w.nii",
+            "",
+            "0 directories, 2 files",
         ]
 
-    def test_tree_mixed_roots(self):
-        """Relative and absolute paths have no common dir: one tree for each kind, absolute first."""
-        assert PathList(["data/T1w.nii", "/data/T2w.nii"]).tree().splitlines() == [
+    def test_tree_mixed_roots(self, capsys):
+        """Relative and absolute paths have no common dir: one tree for each kind, absolute first, ONE summary."""
+        assert self.tree_lines(PathList(["data/T1w.nii", "/data/T2w.nii"]), capsys) == [
             "/data",
             "└── T2w.nii",
             "",
             "data",
             "└── T1w.nii",
+            "",
+            "0 directories, 2 files",
         ]
 
-    def test_tree_max_items(self):
-        """max_items: at most N entries per dir, then '... N more'."""
+    def test_tree_max_items(self, capsys):
+        """max_items: at most N entries per dir, then '... N more' ; the summary counts the hidden ones too."""
         pl = PathList([f"/data/sub{i}/T1w.nii" for i in range(1, 6)])
-        assert pl.tree(max_items=2).splitlines() == [
+        assert self.tree_lines(pl, capsys, max_items=2) == [
             "/data",
             "├── sub1",
             "│   └── T1w.nii",
             "├── sub2",
             "│   └── T1w.nii",
             "└── ... 3 more",
+            "",
+            "5 directories, 5 files",
         ]
 
     def test_structure_groups(self, session):
