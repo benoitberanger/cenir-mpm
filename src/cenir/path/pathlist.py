@@ -19,6 +19,8 @@ from pathlib import Path
 from typing import Any, Self, TypeAlias, TypeVar, Union, overload
 
 from ._pathlist_helpers import (
+    _add_prefix,
+    _add_to_stem,
     _apply,
     _apply_path,
     _as_strings,
@@ -127,13 +129,17 @@ class PathList(MutableSequence[Item]):
         pl.parent.mkdir(parents=True, exist_ok=True)
       rename() and replace() return the new paths (a PathList)
 
-    3. `.nii.gz` counts as ONE extension (pathlib only sees `.gz`), for .suffix .stem .with_suffix() .with_stem()
+    3. `.nii.gz` counts as ONE extension (pathlib only sees `.gz`), for .suffix .stem .with_suffix() .with_stem() .add_to_stem()
         >>> PathList("/data/T1w.nii.gz").stem       # pathlib gives 'T1w.nii'
         ['T1w']
         >>> PathList("/data/T1w.nii.gz").with_suffix(".json")
         PathList(['/data/T1w.json'])
         >>> PathList("/data/T1w.nii.gz").with_suffix("")   # "" removes the extension
         PathList(['/data/T1w'])
+        >>> PathList("/data/T1w.nii.gz").add_to_stem("_brain")     # text added BEFORE the extension
+        PathList(['/data/T1w_brain.nii.gz'])
+        >>> PathList("/data/T1w.nii.gz").add_prefix("sub-01_")     # text added before the name
+        PathList(['/data/sub-01_T1w.nii.gz'])
 
     4. Arguments: ONE value for all paths, or a list with one value per path (same order)
         >>> pl.with_stem("mask")                    # the same for all
@@ -294,6 +300,7 @@ class PathList(MutableSequence[Item]):
                       is_mount()  is_socket()  is_fifo()  is_block_device()  is_char_device()  is_reserved()
                       read_text()  read_bytes()  stat()  lstat()  owner()  group()  as_posix()  as_uri()
       give paths      /  parent  with_name()  with_stem()  with_suffix()  joinpath()  relative_to()
+                      add_prefix()  add_to_stem()                (not in Path: add text to the name)
                       resolve()  absolute()  expanduser()  readlink()
       give groups     parents  glob()  rglob()  iterdir()            (one group per path)
       actions         mkdir()  touch()  write_text()  write_bytes()  unlink()  rmdir()  chmod()
@@ -403,7 +410,7 @@ class PathList(MutableSequence[Item]):
     #     several paths              ->  a PathList with one group per path  _apply_path() with _glob, _parents, ...
     #     nothing (an action)        ->  None, the action is done on every path
     #
-    #   `.nii.gz` is ONE extension for .suffix .stem .with_suffix() .with_stem().
+    #   `.nii.gz` is ONE extension for .suffix .stem .with_suffix() .with_stem() .add_to_stem().
     #   Arguments : ONE value -> the same for all paths ; an Iterable -> one value per item (see _split).
     #   Not here, on purpose: cwd() home() (no path needed), open() (one file at a time),
     #                         link_to() lchmod() (deprecated).
@@ -451,6 +458,24 @@ class PathList(MutableSequence[Item]):
     def absolute   (self                                 ) -> Self: return _apply_path(self, Path.absolute           )
     def expanduser (self                                 ) -> Self: return _apply_path(self, Path.expanduser         )
     def readlink   (self                                 ) -> Self: return _apply_path(self, Path.readlink           )
+
+    # Not in Path: add text to the name -> PathList
+    def add_prefix(self, prefix: OneOrEach[str]) -> Self:
+        """Adds `prefix` before the name of every path (file or dir).
+
+        >>> PathList(["/data/T1w.nii.gz", "/data/anat"]).add_prefix("old_")
+        PathList(['/data/old_T1w.nii.gz', '/data/old_anat'])
+        """
+        return _apply_path(self, _add_prefix, prefix)
+
+    def add_to_stem(self, text: OneOrEach[str]) -> Self:
+        """Adds `text` at the end of the stem of every path: BEFORE the extension (`.nii.gz` is ONE extension).
+        A name without extension (most dirs) gets it at the end. NB: a dir with a dot, like `run.1`, has an extension `.1`.
+
+        >>> PathList(["/data/T1w.nii.gz", "/data/anat"]).add_to_stem("_old")
+        PathList(['/data/T1w_old.nii.gz', '/data/anat_old'])
+        """
+        return _apply_path(self, _add_to_stem, text)
 
     # Methods giving several paths -> PathList, one group per path (sorted)
     def glob   (self, pattern: OneOrEach[str]) -> Self: return _apply_path(self, _glob   , pattern)

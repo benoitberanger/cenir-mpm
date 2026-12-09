@@ -216,7 +216,7 @@ def _is_one_value(value: Any) -> bool:
     return isinstance(value, (str, bytes, bytearray, os.PathLike)) or not isinstance(value, Iterable)
 
 
-# --- .nii.gz is ONE extension: .suffix .stem .with_suffix() .with_stem() --------------------------
+# --- .nii.gz is ONE extension: .suffix .stem .with_suffix() .with_stem() .add_to_stem() ------------
 
 NIFTI_GZ = ".nii.gz"
 
@@ -239,6 +239,17 @@ def _with_suffix(path: Path, suffix: str) -> Path:
 def _with_stem(path: Path, stem: str) -> Path:
     """Like Path.with_stem, but `.nii.gz` is ONE extension: `T1w.nii.gz` -> `T2w.nii.gz` (Path gives `T2w.gz`)."""
     return path.with_name(stem + _suffix(path))
+
+
+# --- Not in Path: add text to the name ------------------------------------------------------------
+
+def _add_prefix(path: Path, prefix: str) -> Path:
+    """Adds `prefix` before the name: `sub-01_` + `T1w.nii.gz` -> `sub-01_T1w.nii.gz`."""
+    return path.with_name(prefix + path.name)
+
+def _add_to_stem(path: Path, text: str) -> Path:
+    """Adds `text` at the end of the stem, before the extension (`.nii.gz` is ONE): `T1w.nii.gz` + `_brain` -> `T1w_brain.nii.gz`."""
+    return path.with_name(_stem(path) + text + _suffix(path))
 
 
 # --- Path methods giving several paths -> a sorted list, which becomes one group per path ---------

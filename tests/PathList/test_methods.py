@@ -136,6 +136,58 @@ class TestExtension:
         assert bold_json.is_file() == [[True                   ], [True                   ]]
 
 
+class TestAddToName:
+    """.add_prefix() .add_to_stem(): not in pathlib, add text to the name of every path (file or dir).
+    add_to_stem() adds it BEFORE the extension, and `.nii.gz` is ONE extension."""
+
+    # Each row: name, text  ->  name with the text added.
+    @pytest.mark.parametrize(("name", "prefix", "new_name"), [
+        pytest.param("T1w.nii",    "sub-01_", "sub-01_T1w.nii",    id=".nii"        ),
+        pytest.param("T1w.nii.gz", "sub-01_", "sub-01_T1w.nii.gz", id=".nii.gz"     ),
+        pytest.param("anat",       "old_",    "old_anat",          id="no extension"),  # a dir
+        pytest.param("T1w.nii",    "",        "T1w.nii",           id="empty text"  ),
+    ])
+    def test_add_prefix(self, name, prefix, new_name):
+        assert PathList(f"/data/{name}").add_prefix(prefix) == [f"/data/{new_name}"]
+
+    @pytest.mark.parametrize(("name", "text", "new_name"), [
+        pytest.param("T1w.nii",        "_brain", "T1w_brain.nii",        id=".nii"                 ),
+        pytest.param("T1w.nii.gz",     "_brain", "T1w_brain.nii.gz",     id=".nii.gz is ONE ext"   ),  # not T1w.nii_brain.gz
+        pytest.param("T1w.json",       "_brain", "T1w_brain.json",       id=".json"                ),
+        pytest.param("archive.tar.gz", "_old",   "archive.tar_old.gz",   id=".tar.gz: .gz only"    ),  # like .stem
+        pytest.param("S12_MPM_PDw",    "_old",   "S12_MPM_PDw_old",      id="no extension"         ),  # a dir
+        pytest.param("run.1",          "_old",   "run_old.1",            id="dot in a dir name"    ),  # `.1` is an extension
+    ])
+    def test_add_to_stem(self, name, text, new_name):
+        assert PathList(f"/data/{name}").add_to_stem(text) == [f"/data/{new_name}"]
+
+    def test_one_value_per_item(self):
+        pl = PathList(["/data/T1w.nii", "/data/FLAIR.nii"])
+        assert pl.add_to_stem(["_a", "_b"]) == ["/data/T1w_a.nii", "/data/FLAIR_b.nii"]
+        assert pl.add_prefix (["a_", "b_"]) == ["/data/a_T1w.nii", "/data/b_FLAIR.nii"]
+
+    def test_groups(self):
+        """Groups are kept: one value for all, per group, or per path."""
+        pl = PathList([["/data/a1.nii", "/data/a2.nii"], ["/data/b1.nii"]])
+        assert pl.add_to_stem("_x"               ) == [["/data/a1_x.nii", "/data/a2_x.nii"], ["/data/b1_x.nii"]]
+        assert pl.add_to_stem(["_x", "_y"]       ) == [["/data/a1_x.nii", "/data/a2_x.nii"], ["/data/b1_y.nii"]]
+        assert pl.add_prefix ([["1_", "2_"], "3_"]) == [["/data/1_a1.nii", "/data/2_a2.nii"], ["/data/3_b1.nii"]]
+
+    def test_returns_pathlist(self):
+        assert isinstance(PathList("/data/T1w.nii").add_prefix ("x_"), PathList)
+        assert isinstance(PathList("/data/T1w.nii").add_to_stem("_x"), PathList)
+
+    def test_empty_pathlist(self):
+        assert PathList().add_prefix ("x_") == []
+        assert PathList().add_to_stem("_x") == []
+
+    @pytest.mark.parametrize("method", ["add_prefix", "add_to_stem"])
+    def test_separator_raises(self, method):
+        """The text is added to the NAME: a `/` in it would make a new dir -> ValueError, like Path.with_name."""
+        with pytest.raises(ValueError, match="Invalid name"):
+            getattr(PathList("/data/T1w.nii"), method)("sub/")
+
+
 # --- by kind of result ------------------------------------------------------------------------------
 
 class TestReturnsPaths:
