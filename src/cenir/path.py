@@ -59,6 +59,8 @@ class PathList(MutableSequence[Item]):
         >>> path.parent
         PosixPath('/data/sub1')
 
+        For more information, check https://docs.python.org/3.11/library/pathlib.html
+
       A PathList does the same, on MANY paths at once.
 
       The parts of a path, in a PathList (`.nii.gz` is ONE extension; pathlib alone gives stem 'T1w.nii', suffix '.gz'):
@@ -106,7 +108,7 @@ class PathList(MutableSequence[Item]):
 
       Actions (mkdir, touch, write_text, unlink, ...) are done on every path and give None:
         pl.parent.mkdir(parents=True, exist_ok=True)
-      rename() and replace() give the new paths (a PathList), like Path.
+      rename() and replace() return the new paths (a PathList)
 
     3. `.nii.gz` counts as ONE extension (pathlib only sees `.gz`), for .suffix .stem .with_suffix() .with_stem()
         >>> PathList("/data/T1w.nii.gz").stem       # pathlib gives 'T1w.nii'
