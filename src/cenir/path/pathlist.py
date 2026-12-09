@@ -19,20 +19,21 @@ from pathlib import Path
 from typing import Any, Self, TypeAlias, TypeVar, Union, overload
 
 from ._pathlist_helpers import (
-    Tree,
     _apply,
     _apply_path,
+    _as_strings,
     _copy_path_docstrings,
+    _flatten,
     _glob,
     _iterdir,
     _parents,
-    _plain,
     _rglob,
     _search_levels,
     _stem,
     _suffix,
     _to_item,
     _to_items,
+    _tree,
     _with_stem,
     _with_suffix,
 )
@@ -42,7 +43,7 @@ __all__ = ["PathList", "Item"]  # public API ; the rest is internal
 
 
 ###############################################################################
-# End-user part: types shown in the signatures
+# Types shown in the signatures
 ###############################################################################
 
 T = TypeVar("T")  # placeholder for "any type", used by OneOrEach below
@@ -60,7 +61,7 @@ OneOrEach: TypeAlias = Union[T, Iterable[Union[T, Iterable[T]]]]
 
 
 ###############################################################################
-# End-user part: PathList
+# PathList
 ###############################################################################
 
 class PathList(MutableSequence[Item]):
@@ -310,7 +311,7 @@ class PathList(MutableSequence[Item]):
       - .glob() .rglob() .iterdir() give the paths sorted, one group per path (Path gives them in any order)
       - .parent gives one parent per path: files of the same folder give the same folder several times
       - .parents gives one group per path
-      - `.nii.gz` is ONE extension (see 6.)
+      - `.nii.gz` is ONE extension (see 3.)
       - gdir() and gfile() search INSIDE dirs: after gfile() (files), another gdir() / gfile() -> NotADirectoryError
       - your IDE shows a flat type, e.g. list[bool], but with groups the value is nested: [[True, True], [True]]
 
@@ -332,7 +333,7 @@ class PathList(MutableSequence[Item]):
     __slots__ = ("_data",)
 
     def __init__(self, paths: PathInput = ()) -> None:
-        self._data: list[Item] = _to_items(type(self), paths)
+        self._data: list[Item] = _to_items(self, paths)
 
     # --- Search -----------------------------------------------------------------------------------
 
@@ -507,39 +508,14 @@ class PathList(MutableSequence[Item]):
 
     def flat(self) -> Self:
         """All paths, nested groups removed."""
-        out: list[Item] = []
-        for item in self._data:
-            if isinstance(item, PathList):
-                out.extend(item.flat())
-            else:
-                out.append(item)
-        return type(self)(out)
+        return type(self)(_flatten(self))
 
     def tree(self) -> str:
         """`tree`-like view of all paths, from their common parent directory."""
-        leaves = [leaf for leaf in self.flat() if isinstance(leaf, Path)]  # flat() gives only Path: isinstance is for the type checker
-        if not leaves:
+        flat_paths = _flatten(self)
+        if not flat_paths:
             return f"{type(self).__name__}([])"
-        root = Path(os.path.commonpath(leaves))
-        if root in leaves:
-            root = root.parent
-
-        nodes: Tree = {}
-        for leaf in leaves:
-            node = nodes
-            for part in leaf.relative_to(root).parts:
-                node = node.setdefault(part, {})
-
-        lines = [str(root)]
-
-        def walk(node: Tree, prefix: str) -> None:
-            for i, (name, child) in enumerate(node.items()):
-                last = i == len(node) - 1
-                lines.append(prefix + ("└── " if last else "├── ") + name)
-                walk(child, prefix + ("    " if last else "│   "))
-
-        walk(nodes, "")
-        return "\n".join(lines)
+        return _tree(flat_paths)
 
     def print(self) -> None:
         """Shows tree() in the terminal: all paths, drawn like the `tree` command."""
@@ -549,10 +525,10 @@ class PathList(MutableSequence[Item]):
     def count(self) -> int:  # type: ignore[override]
         """Total number of paths, nested groups included (len() counts only the top level).
         NB: replaces list.count(value)."""
-        return len(self.flat())
+        return len(_flatten(self))
 
     def __repr__(self) -> str:
-        return f"{type(self).__name__}({_plain(self)!r})"
+        return f"{type(self).__name__}({_as_strings(self)!r})"
 
     # --- List behaviour: MutableSequence methods, and str -> Path conversion for lookups ----------
 
@@ -567,9 +543,9 @@ class PathList(MutableSequence[Item]):
 
     def __setitem__(self, index: int | slice, value: Any) -> None:
         if isinstance(index, slice):
-            self._data[index] = _to_items(type(self), value)
+            self._data[index] = _to_items(self, value)
         else:
-            self._data[index] = _to_item (type(self), value)
+            self._data[index] = _to_item (self, value)
 
     def __delitem__(self, index: int | slice) -> None:
         del self._data[index]
@@ -578,23 +554,23 @@ class PathList(MutableSequence[Item]):
         return len(self._data)
 
     def insert(self, index: int, value: Any) -> None:
-        self._data.insert(index, _to_item(type(self), value))
+        self._data.insert(index, _to_item(self, value))
 
     def __iter__(self) -> Iterator[Item]:
         return iter(self._data)
 
     def __contains__(self, value: object) -> bool:
         try:
-            return _to_item(type(self), value) in self._data
+            return _to_item(self, value) in self._data
         except TypeError:
             return False
 
     def index(self, value: Any, start: int = 0, stop: int | None = None) -> int:
         stop = len(self._data) if stop is None else stop
-        return self._data.index(_to_item(type(self), value), start, stop)
+        return self._data.index(_to_item(self, value), start, stop)
 
     def extend(self, values: PathInput) -> None:
-        self._data.extend(_to_items(type(self), values))
+        self._data.extend(_to_items(self, values))
 
     def copy(self) -> Self:
         """A new PathList with the same paths. Its groups are copied too: changing the copy never changes the original."""
@@ -624,17 +600,17 @@ class PathList(MutableSequence[Item]):
         for group in groups:
             group.sort(key=key, reverse=reverse)
         if paths:
-            self._data = [*sorted(paths, key=key, reverse=reverse)]
+            self._data = [*sorted(paths, key=key, reverse=reverse)]  # [*...]: a list[Item] for mypy (sorted() gives a list[Path])
 
-    def __add__ (self, other: PathInput) -> Self: return type(self)(self._data                   + _to_items(type(self), other))
-    def __radd__(self, other: PathInput) -> Self: return type(self)(_to_items(type(self), other) + self._data                   )
+    def __add__ (self, other: PathInput) -> Self: return type(self)(self._data             + _to_items(self, other))
+    def __radd__(self, other: PathInput) -> Self: return type(self)(_to_items(self, other) + self._data             )
 
     def __eq__(self, other: object) -> bool:
         if isinstance(other, PathList):
             return self._data == other._data
         if isinstance(other, (list, tuple)):
             try:
-                return self._data == _to_items(type(self), other)
+                return self._data == _to_items(self, other)
             except TypeError:
                 return False
         return NotImplemented
