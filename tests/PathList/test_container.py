@@ -105,10 +105,10 @@ class TestNesting:
         assert len(pl)  == 2
         assert pl.count == 3
 
-    def test_flat(self):
-        """flat() removes the groups."""
+    def test_flatten(self):
+        """flatten() removes the groups."""
         pl = PathList([["/data/T1w", "/data/FLAIR"], ["/data/3DT2"]])
-        assert pl.flat() == ["/data/T1w", "/data/FLAIR", "/data/3DT2"]
+        assert pl.flatten() == ["/data/T1w", "/data/FLAIR", "/data/3DT2"]
 
 
 class TestDisplay:

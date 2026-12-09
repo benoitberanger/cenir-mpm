@@ -31,7 +31,7 @@ assert_type(mpm_dir.glob("*.nii")         , PathList)
 assert_type(mpm_dir / "anat"              , PathList)
 assert_type("/data" / PathList("sub1")    , PathList)
 assert_type(Path("/data") / PathList("sub1"), PathList)
-assert_type(mpm_file.flat()               , PathList)
+assert_type(mpm_file.flatten()            , PathList)
 assert_type(mpm_file[0:2]                 , PathList)
 
 # --- Search: several levels, OR list, expected number -----------------------------------------------

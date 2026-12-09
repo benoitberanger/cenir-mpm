@@ -371,7 +371,7 @@ class TestActions:
 
     def test_symlink_to(self, session, tmp_path):
         """One link per nifti file, pointing to that file: the typical `link the raw data` step."""
-        bold_file = PathList(session).gdir(Dir.BOLD).gfile(File.NIFTI).flat()
+        bold_file = PathList(session).gdir(Dir.BOLD).gfile(File.NIFTI).flatten()
         links     = tmp_path / PathList(bold_file.name)
         links.symlink_to(bold_file)  # one target per link
         assert links.is_symlink() == [True, True]

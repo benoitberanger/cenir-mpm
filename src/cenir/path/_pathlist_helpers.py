@@ -5,7 +5,7 @@ The helpers that work on a PathList take it as first argument: `_apply(pathlist,
 
 The file follows the order of pathlist.py:
   conversion (str -> Path) | search: gdir() gfile() | Path methods on every path | .nii.gz |
-  symlink_tree() | flat() tree() count | repr | help() of the Path methods
+  symlink_tree() | flatten() tree() count | repr | help() of the Path methods
 """
 
 from __future__ import annotations
@@ -270,10 +270,10 @@ def _link(target: Path, link: Path) -> None:
     link.symlink_to(target)
 
 
-# --- flat() tree() count --------------------------------------------------------------------------
+# --- flatten() tree() count -----------------------------------------------------------------------
 
 def _flatten(pathlist: PathList) -> list[Path]:
-    """All the paths of `pathlist`, nested groups removed (like numpy's flatten): flat() gives them as a PathList, count is their number."""
+    """All the paths of `pathlist`, nested groups removed (like numpy's flatten): flatten() gives them as a PathList, count is their number."""
     flat_paths: list[Path] = []
     for item in pathlist:
         if isinstance(item, Path):

@@ -154,7 +154,7 @@ class PathList(MutableSequence[Item]):
         3
         >>> echo.name                               # results keep the groups: a list of lists
         [['e1.nii', 'e2.nii'], ['e1.nii']]
-        >>> echo.flat()                             # flat() removes the groups
+        >>> echo.flatten()                          # flatten() removes the groups
         PathList(['/data/sub1/e1.nii', '/data/sub1/e2.nii', '/data/sub2/e1.nii'])
         >>> echo[0]                                 # an item is a group: a PathList
         PathList(['/data/sub1/e1.nii', '/data/sub1/e2.nii'])
@@ -164,7 +164,7 @@ class PathList(MutableSequence[Item]):
         PathList([['/data/sub1/a.nii', '/data/sub1/b.nii'], ['/data/sub2/c.nii']])
         >>> echo.parent                             # one parent per FILE: repeated inside a group (see 8. for one per group)
         PathList([['/data/sub1', '/data/sub1'], ['/data/sub2']])
-        >>> for path in echo.flat():                # with groups, a loop gives each GROUP: flat() gives each Path
+        >>> for path in echo.flatten():             # with groups, a loop gives each GROUP: flatten() gives each Path
         ...     print(path.name)
         e1.nii
         e2.nii
@@ -269,7 +269,7 @@ class PathList(MutableSequence[Item]):
         e2.nii e2_ph.nii
 
       Give ONE path to a tool that does not know PathList (nibabel, subprocess, ...):
-        for path in pdw_file.flat():
+        for path in pdw_file.flatten():
             image = nibabel.load(path)
 
       Several subjects: put each one in its own group, so that their results stay apart
@@ -301,7 +301,7 @@ class PathList(MutableSequence[Item]):
       actions         mkdir()  touch()  write_text()  write_bytes()  unlink()  rmdir()  chmod()
                       symlink_to()  hardlink_to()  rename()  replace()  (rename/replace give the new paths)
                       symlink_tree()                                   (not in Path: copy of a dir tree, one link per file)
-      show, count     print()  tree()  count  flat()  len()
+      show, count     print()  tree()  count  flatten()  len()
       list            append()  insert()  extend()  pop()  remove()  clear()  reverse()  sort()  copy()  index()
                       +  +=  ==  in  pl[i]  pl[i:j]  del pl[i]
 
@@ -500,12 +500,12 @@ class PathList(MutableSequence[Item]):
         - several destinations -> ValueError ; a destination inside the dir it copies -> ValueError
         - a file instead of a dir -> NotADirectoryError
         - NB: writing INTO a linked file writes into the original. Write new files, next to the links."""
-        destination_path = PathList(destination).flat()  # str / Path / PathList -> a PathList, of ONE path expected
+        destination_path = PathList(destination).flatten()  # str / Path / PathList -> a PathList, of ONE path expected
         if len(destination_path) != 1:
             raise ValueError(f"symlink_tree() needs ONE destination (a str, a Path, or a PathList of one path), got {len(destination_path)}: {destination_path}")
         parent    = destination_path[0]
         new_root  = _apply_path(self, lambda path: parent / path.name)
-        times     = Counter(new_root.flat())  # how many times each new dir is given
+        times     = Counter(new_root.flatten())  # how many times each new dir is given
         repeated  = [str(path) for path, n in times.items() if n > 1]
         if repeated:
             raise ValueError(f"several dirs would be copied in the same place (same name, same destination): {repeated}")
@@ -566,7 +566,7 @@ class PathList(MutableSequence[Item]):
 
     # --- Display and counting ---------------------------------------------------------------------
 
-    def flat(self) -> Self:
+    def flatten(self) -> Self:
         """All paths, nested groups removed."""
         return type(self)(_flatten(self))
 
