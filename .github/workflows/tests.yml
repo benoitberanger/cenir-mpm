@@ -1,5 +1,9 @@
-# On every push to main and every pull request: lint, then the tests.
-# `pytest --cov` also runs mypy (tests/test_typing.py), the doctests, and fails below 100% coverage.
+# On every push to main and every pull request, two independent jobs (run in parallel, two separate checks):
+#   - lint  : ruff
+#   - tests : two steps, so a red X tells which one broke:
+#               1. `coverage run -m pytest` : the tests, mypy (tests/test_typing.py), the doctests
+#               2. `coverage report`        : fails below 100% coverage
+#             Locally, `pytest --cov` does both at once.
 name: tests
 
 on:
@@ -8,6 +12,29 @@ on:
   pull_request:
 
 jobs:
+  lint:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false  # see the result of every Python version, even if one fails
+      matrix:
+        python-version: ["3.11"]  # PathList follows the 3.11 pathlib.Path API (tests/PathList/test_covers_path.py fails on newer Pythons)
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      # ruff reads the source files, it does not import them: no need for the package or its C++ dependencies.
+      - name: Install the dev tools (ruff)
+        run: |
+          python -m pip install --upgrade pip  # pip >= 25.1 for --group
+          pip install --group dev              # same ruff version constraint as the dev group (pyproject.toml)
+
+      - name: Lint
+        run: ruff check src tests
+
   tests:
     runs-on: ubuntu-latest
     strategy:
@@ -48,8 +75,13 @@ jobs:
           python -m pip install --upgrade pip  # pip >= 25.1 for --group
           pip install -e . --group dev
 
-      - name: Lint
-        run: ruff check src tests
+      # Runs the tests (also mypy via tests/test_typing.py, and the doctests) and records which lines ran, in .coverage.
+      # Fails only if a test fails.
+      - name: Tests, typing, doctests
+        run: coverage run -m pytest
 
-      - name: Tests, typing, doctests, coverage
-        run: pytest --cov
+      # Reads .coverage and fails below 100% (fail_under in pyproject.toml).
+      # Runs even if a test failed, to see both results.
+      - name: Coverage
+        if: ${{ !cancelled() }}
+        run: coverage report
