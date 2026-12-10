@@ -12,6 +12,8 @@ import pytest
 from cenir.path import PathList
 
 
+# Above the tests, not with the helpers at the bottom: @pytest.mark.parametrize uses them when the file is imported.
+
 # Public members of Path (for the Python running the tests) that PathList does NOT have, on purpose.
 PATH_NOT_ON_A_LIST = {
     "cwd", "home",        # class methods: no path needed
@@ -23,12 +25,6 @@ PATH_MEMBERS = sorted(name for name in dir(Path) if not name.startswith("_") and
 
 def _is_property(cls: type, name: str) -> bool:
     return isinstance(inspect.getattr_static(cls, name), property)
-
-
-def _parameters(cls: type, name: str) -> list[tuple]:
-    """(name, kind, default) of each parameter of the method `cls.name`."""
-    params = inspect.signature(getattr(cls, name)).parameters.values()
-    return [(p.name, p.kind.name, p.default) for p in params]
 
 
 class TestCoversPath:
@@ -53,3 +49,11 @@ class TestCoversPath:
     def test_same_parameters(self, name):
         """Each method takes the same parameters as in Path: same names, same kinds, same defaults."""
         assert _parameters(PathList, name) == _parameters(Path, name)
+
+
+# --- helpers --------------------------------------------------------------------------------------
+
+def _parameters(cls: type, name: str) -> list[tuple]:
+    """(name, kind, default) of each parameter of the method `cls.name`."""
+    params = inspect.signature(getattr(cls, name)).parameters.values()
+    return [(p.name, p.kind.name, p.default) for p in params]

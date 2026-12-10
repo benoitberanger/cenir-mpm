@@ -1,0 +1,408 @@
+"""MagPhaseContainer and MultiContrastContainer: magnitude / phase of one sequence, and one MagPhaseContainer per contrast of a protocol."""
+import json
+from enum import StrEnum
+
+import pytest
+
+from fake_session import Dir, File
+
+# the thing to test
+from cenir.mpm import ClassicMPMContrast, JSPqMTContrast, MagPhaseContainer, MultiContrastContainer
+from cenir.path import PathList
+
+
+# --- the predefined enums -------------------------------------------------------------------------
+
+class TestContrastEnums:
+
+    def test_jspqmt(self):
+        assert list(JSPqMTContrast) == ["mt0", "mtw", "pdw", "t1w"]
+
+    def test_classic_mpm(self):
+        assert list(ClassicMPMContrast) == ["t1w", "pdw", "mtw"]
+
+    @pytest.mark.parametrize("enum", [JSPqMTContrast, ClassicMPMContrast], ids=lambda enum: enum.__name__)
+    def test_docstring_lists_the_contrasts(self, enum):
+        """The docstring is written in the source (so the IDE shows it): it must list the members, in order.
+        Fails when a member is added, removed or moved without updating the docstring."""
+        contrasts = ", ".join(con.value for con in enum)
+        assert enum.__doc__.endswith(f" with {len(enum)} contrasts: {contrasts}")
+
+
+# --- MagPhaseContainer ----------------------------------------------------------------------------
+
+class TestMagPhaseContainer:
+
+    def test_init(self):
+        contrast = MagPhaseContainer(m=PathList(["/data/e1.nii", "/data/e2.nii"]), p=PathList(["/data/e1_ph.nii", "/data/e2_ph.nii"]))
+        assert contrast.m == ["/data/e1.nii",    "/data/e2.nii"   ]
+        assert contrast.p == ["/data/e1_ph.nii", "/data/e2_ph.nii"]
+
+    def test_aliases(self):
+        """.mag and .magnitude are .m ; .pha and .phase are .p (the same objects)."""
+        contrast = MagPhaseContainer(m=PathList("/data/e1.nii"), p=PathList("/data/e1_ph.nii"))
+        assert contrast.mag       is contrast.m
+        assert contrast.magnitude is contrast.m
+        assert contrast.pha       is contrast.p
+        assert contrast.phase     is contrast.p
+
+    def test_len_is_number_of_echoes(self):
+        contrast = MagPhaseContainer(m=PathList(["/data/e1.nii", "/data/e2.nii"]), p=PathList(["/data/e1_ph.nii", "/data/e2_ph.nii"]))
+        assert len(contrast) == 2
+
+    def test_holds_any_sized_value(self):
+        """Not only files: e.g. loaded images in a list."""
+        contrast = MagPhaseContainer(m=["image_e1", "image_e2", "image_e3"], p=["phase_e1", "phase_e2", "phase_e3"])
+        assert len(contrast) == 3
+
+    def test_repr(self):
+        contrast = MagPhaseContainer(m=PathList(["/data/e1.nii", "/data/e2.nii"]), p=PathList(["/data/e1_ph.nii", "/data/e2_ph.nii"]))
+        assert repr(contrast) == "MagPhaseContainer(m: PathList of 2, p: PathList of 2)"
+
+
+class TestMagPhaseContainerDisplay:
+    """structure() and print(): magnitude and phase side by side, one line per echo."""
+
+    def test_structure_dcm2niix(self, session):
+        """2 dirs: the dir of each column once, below its label (relative to the session, the common root) ; then the file names."""
+        pdw = MagPhaseContainer.from_pathlist(PathList(session).gdir(Dir.PDW).gfile(File.NII))
+        assert pdw.structure().splitlines() == [
+            "MagPhaseContainer: 6 echoes",
+            f"root: {session}",
+            "     magnitude            phase",
+            "     S12_MPM_PDw/         S13_MPM_PDw/",
+            "[0]  S12_MPM_PDw_e1.nii   S13_MPM_PDw_e1_ph.nii",
+            "[1]  S12_MPM_PDw_e2.nii   S13_MPM_PDw_e2_ph.nii",
+            "[2]  S12_MPM_PDw_e3.nii   S13_MPM_PDw_e3_ph.nii",
+            "[3]  S12_MPM_PDw_e4.nii   S13_MPM_PDw_e4_ph.nii",
+            "[4]  S12_MPM_PDw_e5.nii   S13_MPM_PDw_e5_ph.nii",
+            "[5]  S12_MPM_PDw_e6.nii   S13_MPM_PDw_e6_ph.nii",
+        ]
+
+    def test_structure_bids(self, bids_session):
+        """1 dir: the root is the anat dir, where both columns are: no dir line, only the file names."""
+        pdw = MagPhaseContainer.from_pathlist(PathList(bids_session).gfile("sub-01", "anat", r"acq-PDw_.*\.nii$"))
+        assert pdw.structure().splitlines() == [
+            "MagPhaseContainer: 6 echoes",
+            f"root: {bids_session / 'sub-01' / 'anat'}",
+            "     magnitude                                  phase",
+            "[0]  sub-01_acq-PDw_echo-1_part-mag_MEGRE.nii   sub-01_acq-PDw_echo-1_part-phase_MEGRE.nii",
+            "[1]  sub-01_acq-PDw_echo-2_part-mag_MEGRE.nii   sub-01_acq-PDw_echo-2_part-phase_MEGRE.nii",
+            "[2]  sub-01_acq-PDw_echo-3_part-mag_MEGRE.nii   sub-01_acq-PDw_echo-3_part-phase_MEGRE.nii",
+            "[3]  sub-01_acq-PDw_echo-4_part-mag_MEGRE.nii   sub-01_acq-PDw_echo-4_part-phase_MEGRE.nii",
+            "[4]  sub-01_acq-PDw_echo-5_part-mag_MEGRE.nii   sub-01_acq-PDw_echo-5_part-phase_MEGRE.nii",
+            "[5]  sub-01_acq-PDw_echo-6_part-mag_MEGRE.nii   sub-01_acq-PDw_echo-6_part-phase_MEGRE.nii",
+        ]
+
+    def test_structure_empty(self):
+        assert MagPhaseContainer(m=PathList(), p=PathList()).structure() == "MagPhaseContainer: empty"
+
+    def test_structure_different_lengths(self):
+        """Built by hand, with a missing phase file: '-' on the missing side."""
+        contrast = MagPhaseContainer(m=PathList(["/data/S12/e1.nii", "/data/S12/e2.nii"]), p=PathList(["/data/S13/e1_ph.nii"]))
+        assert contrast.structure().splitlines() == [
+            "MagPhaseContainer: 2 echoes",
+            "root: /data",
+            "     magnitude   phase",
+            "     S12/        S13/",
+            "[0]  e1.nii      e1_ph.nii",
+            "[1]  e2.nii      -",
+        ]
+
+    def test_structure_files_in_several_dirs(self):
+        """The magnitude files are in 2 subdirs: the column dir is their common dir, the files keep their subdir."""
+        contrast = MagPhaseContainer(m=PathList(["/data/S12/run1/e1.nii", "/data/S12/run2/e2.nii"]),
+                                     p=PathList(["/data/S13/e1_ph.nii",   "/data/S13/e2_ph.nii"  ]))
+        assert contrast.structure().splitlines() == [
+            "MagPhaseContainer: 2 echoes",
+            "root: /data",
+            "     magnitude     phase",
+            "     S12/          S13/",
+            "[0]  run1/e1.nii   e1_ph.nii",
+            "[1]  run2/e2.nii   e2_ph.nii",
+        ]
+
+    def test_structure_one_column_in_the_root(self):
+        """The magnitude dir IS the root: './' in the dir line."""
+        contrast = MagPhaseContainer(m=PathList("/data/e1.nii"), p=PathList("/data/S13/e1_ph.nii"))
+        assert contrast.structure().splitlines() == [
+            "MagPhaseContainer: 1 echoes",
+            "root: /data",
+            "     magnitude   phase",
+            "     ./          S13/",
+            "[0]  e1.nii      e1_ph.nii",
+        ]
+
+    def test_structure_no_phase(self):
+        """Only magnitude files, in ONE dir: it is the root, so no dir line ; '-' in the phase column."""
+        contrast = MagPhaseContainer(m=PathList(["/data/S12/e1.nii", "/data/S12/e2.nii"]), p=PathList())
+        assert contrast.structure().splitlines() == [
+            "MagPhaseContainer: 2 echoes",
+            "root: /data/S12",
+            "     magnitude   phase",
+            "[0]  e1.nii      -",
+            "[1]  e2.nii      -",
+        ]
+
+    def test_structure_relative_and_absolute_mixed(self):
+        """No common dir between a relative and an absolute path: no root, no dir line, the paths as they are."""
+        contrast = MagPhaseContainer(m=PathList("/data/S12/e1.nii"), p=PathList("S13/e1_ph.nii"))
+        assert contrast.structure().splitlines() == [
+            "MagPhaseContainer: 1 echoes",
+            "     magnitude          phase",
+            "[0]  /data/S12/e1.nii   S13/e1_ph.nii",
+        ]
+
+    def test_structure_not_paths(self):
+        """Loaded data (here lists): only the type and the length."""
+        images = MagPhaseContainer(m=["image_e1", "image_e2", "image_e3"], p=["phase_e1", "phase_e2", "phase_e3"])
+        assert images.structure().splitlines() == [
+            "MagPhaseContainer: 3 echoes",
+            "m: list of 3",
+            "p: list of 3",
+        ]
+
+    def test_print(self, session, capsys):
+        """print() writes structure() to the terminal."""
+        pdw = MagPhaseContainer.from_pathlist(PathList(session).gdir(Dir.PDW).gfile(File.NII))
+        pdw.print()
+        assert capsys.readouterr().out == pdw.structure() + "\n"
+
+
+class TestFromPathList:
+    """MagPhaseContainer.from_pathlist(): from the 2 groups given by gdir().gfile(), using the JSON sidecars."""
+
+    def test_magnitude_and_phase(self, session):
+        pdw = MagPhaseContainer.from_pathlist(PathList(session).gdir(Dir.PDW).gfile(File.NII))
+        assert pdw.m.name == ["S12_MPM_PDw_e1.nii",    "S12_MPM_PDw_e2.nii",    "S12_MPM_PDw_e3.nii",
+                              "S12_MPM_PDw_e4.nii",    "S12_MPM_PDw_e5.nii",    "S12_MPM_PDw_e6.nii"   ]
+        assert pdw.p.name == ["S13_MPM_PDw_e1_ph.nii", "S13_MPM_PDw_e2_ph.nii", "S13_MPM_PDw_e3_ph.nii",
+                              "S13_MPM_PDw_e4_ph.nii", "S13_MPM_PDw_e5_ph.nii", "S13_MPM_PDw_e6_ph.nii"]
+        assert len(pdw) == 6
+
+    def test_groups_in_any_order(self, session):
+        """The phase group first: still found by its JSON ImageType, not by its position."""
+        pdw_file = PathList(session).gdir(Dir.PDW).gfile(File.NII)
+        swapped  = PathList([pdw_file[1], pdw_file[0]])
+        pdw      = MagPhaseContainer.from_pathlist(swapped)
+        assert pdw.m.parent.name == ["S12_MPM_PDw"] * 6
+        assert pdw.p.parent.name == ["S13_MPM_PDw"] * 6
+
+    def test_nii_gz(self, session):
+        """The JSON sidecar of a `.nii.gz` is found too (`.nii.gz` is ONE extension)."""
+        pdw_file = PathList(session).gdir(Dir.PDW).gfile(File.NII)
+        for path in pdw_file.flatten():
+            path.rename(path.with_name(path.name + ".gz"))
+        pdw = MagPhaseContainer.from_pathlist(PathList(session).gdir(Dir.PDW).gfile(File.NII_GZ))
+        assert pdw.m[0].name == "S12_MPM_PDw_e1.nii.gz"
+        assert pdw.p[0].name == "S13_MPM_PDw_e1_ph.nii.gz"
+
+    def test_sorted_by_echo_time(self, session):
+        """Echoes are sorted by the JSON EchoTime, not by name. Here the magnitude TE are written in reverse order."""
+        pdw_file = PathList(session).gdir(Dir.PDW).gfile(File.NII)
+        for echo in range(1, 7):
+            sidecar = session / "S12_MPM_PDw" / f"S12_MPM_PDw_e{echo}.json"
+            sidecar.write_text(json.dumps({"ImageType": ["ORIGINAL", "PRIMARY", "M", "ND"], "EchoTime": 0.0025 * (7 - echo)}))
+        pdw = MagPhaseContainer.from_pathlist(pdw_file)
+        assert pdw.m.name == ["S12_MPM_PDw_e6.nii", "S12_MPM_PDw_e5.nii", "S12_MPM_PDw_e4.nii",
+                              "S12_MPM_PDw_e3.nii", "S12_MPM_PDw_e2.nii", "S12_MPM_PDw_e1.nii"]
+        assert pdw.p.name == ["S13_MPM_PDw_e1_ph.nii", "S13_MPM_PDw_e2_ph.nii", "S13_MPM_PDw_e3_ph.nii",
+                              "S13_MPM_PDw_e4_ph.nii", "S13_MPM_PDw_e5_ph.nii", "S13_MPM_PDw_e6_ph.nii"]
+
+    def test_input_not_changed(self, session):
+        """.m and .p are copies: sorting them does not change the PathList given."""
+        pdw_file = PathList(session).gdir(Dir.PDW).gfile(File.NII)
+        original = pdw_file.copy()
+        pdw      = MagPhaseContainer.from_pathlist(pdw_file)
+        pdw.m.reverse()
+        assert pdw_file == original
+
+    def test_flat_pathlist(self, session):
+        """Without groups (e.g. after flatten()): the same result, each file is read on its own."""
+        pdw_file = PathList(session).gdir(Dir.PDW).gfile(File.NII)
+        grouped  = MagPhaseContainer.from_pathlist(pdw_file)
+        flat     = MagPhaseContainer.from_pathlist(pdw_file.flatten())
+        assert flat.m == grouped.m
+        assert flat.p == grouped.p
+
+    def test_bids_one_dir(self, bids_session):
+        """BIDS: magnitude and phase in the SAME dir, so ONE group that mixes them."""
+        pdw_file = PathList(bids_session).gfile("sub-01", "anat", r"acq-PDw_.*\.nii$")
+        assert len(pdw_file) == 1  # one group: the anat dir
+        pdw = MagPhaseContainer.from_pathlist(pdw_file)
+        assert pdw.m.name == ["sub-01_acq-PDw_echo-1_part-mag_MEGRE.nii",   "sub-01_acq-PDw_echo-2_part-mag_MEGRE.nii",
+                              "sub-01_acq-PDw_echo-3_part-mag_MEGRE.nii",   "sub-01_acq-PDw_echo-4_part-mag_MEGRE.nii",
+                              "sub-01_acq-PDw_echo-5_part-mag_MEGRE.nii",   "sub-01_acq-PDw_echo-6_part-mag_MEGRE.nii"  ]
+        assert pdw.p.name == ["sub-01_acq-PDw_echo-1_part-phase_MEGRE.nii", "sub-01_acq-PDw_echo-2_part-phase_MEGRE.nii",
+                              "sub-01_acq-PDw_echo-3_part-phase_MEGRE.nii", "sub-01_acq-PDw_echo-4_part-phase_MEGRE.nii",
+                              "sub-01_acq-PDw_echo-5_part-phase_MEGRE.nii", "sub-01_acq-PDw_echo-6_part-phase_MEGRE.nii"]
+
+    def test_no_file_raises(self):
+        with pytest.raises(ValueError, match="no file given"):
+            MagPhaseContainer.from_pathlist(PathList())
+
+    def test_unknown_image_type_raises(self, session):
+        """ImageType[2] is neither 'M' nor 'P'."""
+        pdw_file = PathList(session).gdir(Dir.PDW).gfile(File.NII)
+        sidecar  = session / "S12_MPM_PDw" / "S12_MPM_PDw_e1.json"
+        sidecar.write_text(json.dumps({"ImageType": ["ORIGINAL", "PRIMARY", "X", "ND"], "EchoTime": 0.0025}))
+        with pytest.raises(ValueError, match=r"ImageType is 'X', expected 'M' \(magnitude\) or 'P' \(phase\)"):
+            MagPhaseContainer.from_pathlist(pdw_file)
+
+    def test_no_phase_raises(self, session):
+        """Only the magnitude group (the phase group is empty)."""
+        pdw_file = PathList(session).gdir(Dir.PDW).gfile(File.NII)
+        with pytest.raises(ValueError, match="no phase file"):
+            MagPhaseContainer.from_pathlist(PathList([pdw_file[0], []]))
+
+    def test_no_magnitude_raises(self, session):
+        pdw_file = PathList(session).gdir(Dir.PDW).gfile(File.NII)
+        with pytest.raises(ValueError, match="no magnitude file"):
+            MagPhaseContainer.from_pathlist(pdw_file[1:])
+
+    def test_2_magnitudes_raises(self, session):
+        """2 magnitude dirs (PDw distortion corrected and not), no phase."""
+        pdw_magnitude = PathList(session).gdir([r"^S10_", r"^S12_"]).gfile(File.NII)
+        with pytest.raises(ValueError, match="no phase file"):
+            MagPhaseContainer.from_pathlist(pdw_magnitude)
+
+    def test_several_sequences_raises(self, session):
+        """PDw and MTw in the same search: echoes 1 2 3 are found twice."""
+        mpm_file = PathList(session).gdir(Dir.MPM).gfile(File.NII)
+        with pytest.raises(ValueError, match="the same EchoTime twice in the magnitude files"):
+            MagPhaseContainer.from_pathlist(mpm_file)
+
+    def test_several_sequences_bids_raises(self, bids_session):
+        """BIDS: a regex that finds PDw AND MTw in the anat dir."""
+        mpm_file = PathList(bids_session).gfile("sub-01", "anat", r"_MEGRE\.nii$")
+        with pytest.raises(ValueError, match="several sequences mixed"):
+            MagPhaseContainer.from_pathlist(mpm_file)
+
+    def test_echo_times_differ_raises(self, session):
+        """PDw magnitude (6 echoes) with MTw phase (3 echoes)."""
+        mixed = PathList(session).gdir([r"^S12_", r"^S16_"]).gfile(File.NII)
+        with pytest.raises(ValueError, match="the magnitude and the phase do not have the same echo times"):
+            MagPhaseContainer.from_pathlist(mixed)
+
+
+# --- MultiContrastContainer -----------------------------------------------------------------------
+
+class TestMultiContrastContainer:
+
+    def test_keys_follow_the_enum(self):
+        """One MagPhaseContainer per contrast, in the enum order: 4 for JSPqMT, 3 for classic MPM."""
+        assert list(MultiContrastContainer(JSPqMTContrast    )) == ["mt0", "mtw", "pdw", "t1w"]
+        assert list(MultiContrastContainer(ClassicMPMContrast)) == ["t1w", "pdw", "mtw"]
+
+    def test_keys_are_enum_members(self):
+        assert list(MultiContrastContainer(FakeContrast)) == [FakeContrast.pdw, FakeContrast.mtw]
+
+    def test_empty_pathlist_by_default(self):
+        files = MultiContrastContainer(FakeContrast)
+        assert isinstance(files[FakeContrast.pdw].m, PathList)
+        assert isinstance(files[FakeContrast.pdw].p, PathList)
+        assert len(files[FakeContrast.pdw]) == 0
+
+    def test_empty_factory(self):
+        """empty=list: an empty list for each .m and .p, and NOT the same list everywhere."""
+        images = MultiContrastContainer(FakeContrast, empty=list)
+        assert images[FakeContrast.pdw].m == []
+        images[FakeContrast.pdw].m.append("image_e1")
+        assert images[FakeContrast.pdw].p == []
+        assert images[FakeContrast.mtw].m == []
+
+    def test_str_key(self):
+        """A str works like the enum member: the same MagPhaseContainer."""
+        files = MultiContrastContainer(FakeContrast)
+        assert files["pdw"] is files[FakeContrast.pdw]
+
+    def test_set_with_str_key(self):
+        files    = MultiContrastContainer(FakeContrast)
+        contrast = MagPhaseContainer(m=PathList("/data/e1.nii"), p=PathList("/data/e1_ph.nii"))
+        files["pdw"] = contrast
+        assert files[FakeContrast.pdw] is contrast
+        assert list(files) == [FakeContrast.pdw, FakeContrast.mtw]  # still the enum members, still in order
+
+    def test_unknown_key_raises(self):
+        """A key that is not a contrast of the enum (e.g. a typo): KeyError, listing the valid ones."""
+        files = MultiContrastContainer(FakeContrast)
+        with pytest.raises(KeyError, match=r"'mt1' is not a contrast of FakeContrast: \['pdw', 'mtw'\]"):
+            files["mt1"]
+        with pytest.raises(KeyError, match="'mt1' is not a contrast of FakeContrast"):
+            files["mt1"] = MagPhaseContainer(m=PathList(), p=PathList())
+
+    def test_member_of_another_enum_raises(self):
+        """t1w is in ClassicMPMContrast, but not in FakeContrast."""
+        files = MultiContrastContainer(FakeContrast)
+        with pytest.raises(KeyError):
+            files[ClassicMPMContrast.t1w]
+
+    def test_value_must_be_contrastmp(self):
+        files = MultiContrastContainer(FakeContrast)
+        with pytest.raises(TypeError, match="must be a MagPhaseContainer"):
+            files["pdw"] = PathList("/data/e1.nii")
+
+    def test_del_raises(self):
+        """The contrasts are fixed by the enum."""
+        files = MultiContrastContainer(FakeContrast)
+        with pytest.raises(TypeError, match="cannot be removed"):
+            del files["pdw"]
+
+    def test_contrasts_must_be_a_strenum(self):
+        with pytest.raises(TypeError, match="must be a StrEnum class"):
+            MultiContrastContainer(["pdw", "mtw"])
+
+    def test_contrasts_attribute(self):
+        assert MultiContrastContainer(FakeContrast).contrasts is FakeContrast
+
+    def test_len_and_count(self, session):
+        """len() is the number of contrasts, .count the total number of echoes (6 PDw + 3 MTw)."""
+        files = MultiContrastContainer(FakeContrast)
+        files["pdw"] = MagPhaseContainer.from_pathlist(PathList(session).gdir(Dir.PDW).gfile(File.NII))
+        files["mtw"] = MagPhaseContainer.from_pathlist(PathList(session).gdir(Dir.MTW).gfile(File.NII))
+        assert len(files)   == 2
+        assert files.count  == 9
+
+    def test_repr(self, session):
+        files = MultiContrastContainer(FakeContrast)
+        files["pdw"] = MagPhaseContainer.from_pathlist(PathList(session).gdir(Dir.PDW).gfile(File.NII))
+        assert repr(files).splitlines() == [
+            "MultiContrastContainer(FakeContrast): 2 contrasts, 6 echoes",
+            "  pdw : MagPhaseContainer(m: PathList of 6, p: PathList of 6)",
+            "  mtw : MagPhaseContainer(m: PathList of 0, p: PathList of 0)",
+        ]
+
+    def test_structure(self, session):
+        """Every contrast in the enum order, '[pdw]' then its MagPhaseContainer.structure()."""
+        files = MultiContrastContainer(FakeContrast)
+        files["pdw"] = MagPhaseContainer.from_pathlist(PathList(session).gdir(Dir.PDW).gfile(File.NII))
+        assert files.structure().splitlines() == [
+            "MultiContrastContainer(FakeContrast): 2 contrasts, 6 echoes",
+            "",
+            "[pdw] MagPhaseContainer: 6 echoes",
+            f"root: {session}",
+            "     magnitude            phase",
+            "     S12_MPM_PDw/         S13_MPM_PDw/",
+            "[0]  S12_MPM_PDw_e1.nii   S13_MPM_PDw_e1_ph.nii",
+            "[1]  S12_MPM_PDw_e2.nii   S13_MPM_PDw_e2_ph.nii",
+            "[2]  S12_MPM_PDw_e3.nii   S13_MPM_PDw_e3_ph.nii",
+            "[3]  S12_MPM_PDw_e4.nii   S13_MPM_PDw_e4_ph.nii",
+            "[4]  S12_MPM_PDw_e5.nii   S13_MPM_PDw_e5_ph.nii",
+            "[5]  S12_MPM_PDw_e6.nii   S13_MPM_PDw_e6_ph.nii",
+            "",
+            "[mtw] MagPhaseContainer: empty",
+        ]
+
+    def test_print(self, session, capsys):
+        files = MultiContrastContainer(FakeContrast)
+        files["pdw"] = MagPhaseContainer.from_pathlist(PathList(session).gdir(Dir.PDW).gfile(File.NII))
+        files.print()
+        assert capsys.readouterr().out == files.structure() + "\n"
+
+
+# --- helpers --------------------------------------------------------------------------------------
+
+class FakeContrast(StrEnum):
+    """The 2 MPM contrasts of the fake session (fake_session.py): not 3 or 4, to show any enum works."""
+    pdw = "pdw"  # S12 (magnitude) S13 (phase), 6 echoes
+    mtw = "mtw"  # S15 (magnitude) S16 (phase), 3 echoes

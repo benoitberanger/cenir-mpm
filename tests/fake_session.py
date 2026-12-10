@@ -1,7 +1,9 @@
 """Fake MRI session used by the tests: its description, the regex to search it, and the code to write it.
 
 The `session` fixture (in conftest.py) writes it in a temp dir, fresh for each test.
+The `bids_session` fixture writes a small BIDS subject: magnitude and phase in the SAME dir.
 """
+import json
 from enum import StrEnum
 from pathlib import Path
 
@@ -112,10 +114,37 @@ class File(StrEnum):
     NIFTI      = r"\.nii(\.gz)?$"        # .nii and .nii.gz
     JSON       = r"\.json$"              # .json sidecars
 
+
+# --- fake BIDS subject, written in a temp dir ----------------------------------------------------
+#
+#   In BIDS, all the files of a subject's anatomy are in ONE dir: magnitude and phase are side by side,
+#   told apart by `part-mag` / `part-phase` in the name (and by ImageType in the JSON sidecar).
+#
+#   <tmp>/bids/
+#   └── sub-01/
+#       └── anat/
+#           ├── sub-01_acq-PDw_echo-{1..6}_part-mag_MEGRE.{json,nii}      magnitude, 6 echoes
+#           ├── sub-01_acq-PDw_echo-{1..6}_part-phase_MEGRE.{json,nii}    phase,     6 echoes
+#           ├── sub-01_acq-MTw_echo-{1..3}_part-mag_MEGRE.{json,nii}      magnitude, 3 echoes
+#           └── sub-01_acq-MTw_echo-{1..3}_part-phase_MEGRE.{json,nii}    phase,     3 echoes
+
+# (acq label, number of echoes)
+BIDS_SEQUENCES: list[tuple] = [
+    ("PDw", 6),
+    ("MTw", 3),
+]
+
+# BIDS `part-` label of each image type
+BIDS_PART = {
+    Image.MAGNITUDE: "mag",
+    Image.PHASE    : "phase",
+}
+
 # --- write it ------------------------------------------------------------------------------------
 
 def make_session(root: Path) -> Path:
-    """Write the fake session tree (empty files) in `root`, and return `root`."""
+    """Write the fake session tree in `root`, and return `root`.
+    The nifti files are empty ; the JSON sidecars have a few fields (see sidecar())."""
     for num, seq, n_echo, image, nifti in SERIES:
         d = root / f"S{num:02d}_{seq}"
         d.mkdir(parents=True)
@@ -123,9 +152,40 @@ def make_session(root: Path) -> Path:
             echo_suffix = f"_e{echo}" if n_echo > 1 else ""  # single echo: no `_e1`
             stem        = f"{d.name}{echo_suffix}{image.value}"
             (d / f"{stem}{nifti.value}").touch()
-            (d / f"{stem}.json"       ).touch()
+            (d / f"{stem}.json"       ).write_text(sidecar(echo, image))
     for subdir, prefix in T1W_SUBDIRS.items():
         (root / "S02_T1w" / subdir).mkdir()
         (root / "S02_T1w" / subdir / f"{prefix}S02_T1w.nii").touch()
     (root / "S99_BOLD_run1_AP").touch()
     return root
+
+
+def make_bids_session(root: Path) -> Path:
+    """Write the fake BIDS tree in `root`, and return `root`. Same file contents as make_session()."""
+    anat = root / "sub-01" / "anat"
+    anat.mkdir(parents=True)
+    for acq, n_echo in BIDS_SEQUENCES:
+        for image in Image:
+            for echo in range(1, n_echo + 1):
+                stem = f"sub-01_acq-{acq}_echo-{echo}_part-{BIDS_PART[image]}_MEGRE"
+                (anat / f"{stem}.nii" ).touch()
+                (anat / f"{stem}.json").write_text(sidecar(echo, image))
+    return root
+
+
+# --- helpers of make_session() and make_bids_session() -------------------------------------------
+
+def echo_time(echo: int) -> float:
+    """EchoTime (seconds) of an echo, written in the fake JSON sidecars: 2.5 ms, 5.0 ms, 7.5 ms, ..."""
+    return 0.0025 * echo
+
+
+def sidecar(echo: int, image: Image) -> str:
+    """Content of a fake JSON sidecar, with the fields used by cenir.mpm, like dcm2niix writes them for Siemens.
+    ImageType[2] is 'M' (magnitude) or 'P' (phase)."""
+    image_type = "M" if image == Image.MAGNITUDE else "P"
+    return json.dumps({
+        "ImageType" : ["ORIGINAL", "PRIMARY", image_type, "ND"],
+        "EchoNumber": echo,
+        "EchoTime"  : echo_time(echo),
+    })

@@ -9,8 +9,9 @@ This file is NEVER run: it is only checked by mypy, from tests/test_typing.py.
 import os
 import re
 from pathlib import Path
-from typing import assert_type
+from typing import Any, assert_type
 
+from cenir.mpm  import JSPqMTContrast, MagPhaseContainer, MultiContrastContainer
 from cenir.path import Item, PathList
 
 session  = PathList("/data/session")
@@ -88,3 +89,26 @@ session.gdir(3)                       # type: ignore[arg-type]      # a pattern 
 session.gdir("T1w", missing_ok="yes") # type: ignore[arg-type]      # missing_ok is a bool
 session.gdir("T1w", on_unexpected="raise")  # type: ignore[arg-type]  # only "warn", "error", "ignore"
 session.gdir("T1w", on_unexpected="Error")  # type: ignore[arg-type]  # runs (any case), but the type is lowercase only
+
+
+# --- cenir.mpm: MultiContrastContainer and MagPhaseContainer ----------------------------------------
+files  = MultiContrastContainer(JSPqMTContrast)
+images: MultiContrastContainer[list[Any]] = MultiContrastContainer(JSPqMTContrast, empty=list)  # `list` alone does not say list of what
+assert_type(files                                   , MultiContrastContainer[PathList])
+assert_type(files[JSPqMTContrast.mt0]               , MagPhaseContainer[PathList])
+assert_type(files["mt0"].m                          , PathList)
+assert_type(files["mt0"].mag                        , PathList)
+assert_type(files["mt0"].phase                      , PathList)
+assert_type(files.count                             , int)
+assert_type(images["mt0"].m                         , list[Any])
+assert_type(MagPhaseContainer.from_pathlist(mpm_file), MagPhaseContainer[PathList])
+assert_type(MagPhaseContainer(m=[1, 2], p=[3, 4])   , MagPhaseContainer[list[int]])
+assert_type(files.structure()                       , str)
+assert_type(files.print()                           , None)
+assert_type(files["mt0"].structure()                , str)
+assert_type(files["mt0"].print()                    , None)
+
+files["mt0"] = MagPhaseContainer(m=[1], p=[2])      # type: ignore[arg-type]       # holds PathList, not list[int]
+MagPhaseContainer(m=1, p=2)                         # type: ignore[type-var]       # an int has no len()
+MultiContrastContainer(["mt0", "mtw"])              # type: ignore[call-overload]  # a StrEnum class, not a list
+files["mt0"].print(max_items=2)                     # type: ignore[call-arg]       # no max_items: a few echoes only

@@ -20,12 +20,6 @@ from fake_session import Dir, File
 from cenir.path import PathList, SearchWarning
 
 
-def search_warnings(recwarn):
-    """Only the SearchWarning caught by `recwarn`, not the other warnings (e.g. a DeprecationWarning from Python).
-    So "no SearchWarning" tests do not fail because of an unrelated warning."""
-    return [warning for warning in recwarn if issubclass(warning.category, SearchWarning)]
-
-
 class TestGdir:
     """gdir(pattern) on the fake session."""
 
@@ -543,3 +537,11 @@ class TestWarningMessage:
         with pytest.warns(SearchWarning) as warned:
             PathList(session).gdir("nope")
         assert warned[0].filename == __file__
+
+
+# --- helpers --------------------------------------------------------------------------------------
+
+def search_warnings(recwarn):
+    """Only the SearchWarning caught by `recwarn`, not the other warnings (e.g. a DeprecationWarning from Python).
+    So "no SearchWarning" tests do not fail because of an unrelated warning."""
+    return [warning for warning in recwarn if issubclass(warning.category, SearchWarning)]

@@ -515,11 +515,6 @@ class TestRun:
     `{}` alone is the paths, `{}` in a word needs ONE path ; without `{}`, the paths are added at the end.
     The command line is printed first ("$ ..."), then the output of the command (capfd / capsys see both)."""
 
-    @staticmethod
-    def output(out: str) -> list[str]:
-        """The lines printed by the command: without the "$ ..." command lines."""
-        return [line for line in out.splitlines() if not line.startswith("$")]
-
     # --- default: ONE call with all the paths ---
 
     def test_paths_at_the_end(self, capfd):
@@ -609,6 +604,13 @@ class TestRun:
     def test_empty_pathlist_runs_nothing(self, capfd, each):
         PathList().run("echo", each=each)
         assert capfd.readouterr().out == ""
+
+    # --- helper ---
+
+    @staticmethod
+    def output(out: str) -> list[str]:
+        """The lines printed by the command: without the "$ ..." command lines."""
+        return [line for line in out.splitlines() if not line.startswith("$")]
 
 
 class TestArguments:

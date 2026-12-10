@@ -117,12 +117,6 @@ class TestDisplay:
     def test_repr(self):
         assert repr(PathList(["/data/T1w", ["/data/FLAIR"]])) == "PathList(['/data/T1w', ['/data/FLAIR']])"
 
-    @staticmethod
-    def tree_lines(pl, capsys, **kwargs):
-        """What pl.tree(**kwargs) prints, as a list of lines."""
-        pl.tree(**kwargs)
-        return capsys.readouterr().out.splitlines()
-
     def test_tree(self, session, capsys):
         """tree() prints all paths like the `tree` command, from their common parent dir, with its summary line."""
         mtw_file = PathList(session).gdir(Dir.MTW).gfile(File.NII)
@@ -299,6 +293,14 @@ class TestDisplay:
         bold_dir = PathList(session).gdir(Dir.BOLD)
         bold_dir.print(max_items=1)
         assert capsys.readouterr().out == bold_dir.structure(max_items=1) + "\n"
+
+    # --- helper ---
+
+    @staticmethod
+    def tree_lines(pl, capsys, **kwargs):
+        """What pl.tree(**kwargs) prints, as a list of lines."""
+        pl.tree(**kwargs)
+        return capsys.readouterr().out.splitlines()
 
 
 # --- list behaviour: comparison, changes, str -> Path conversion ----------------------------------

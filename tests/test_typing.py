@@ -12,12 +12,6 @@ mypy_api = pytest.importorskip("mypy.api")
 ROOT = Path(__file__).parent.parent
 
 
-def run_mypy(*files: Path) -> str:
-    """Run mypy on `files` with the project settings; return its report (empty when there is no error)."""
-    stdout, stderr, status = mypy_api.run(["--config-file", str(ROOT / "pyproject.toml"), *map(str, files)])
-    return "" if status == 0 else stdout + stderr
-
-
 def test_package_is_typed():
     """The `py.typed` marker tells IDEs and type checkers that the package has type hints.
     Without it, everything from `cenir` is seen as `Any` (no checks)."""
@@ -31,3 +25,11 @@ def test_package_passes_strict_mypy():
 def test_typical_usage():
     """tests/typing_usage.py : the types the IDE shows, and the errors it must show."""
     assert run_mypy(ROOT / "tests" / "typing_usage.py") == ""
+
+
+# --- helpers --------------------------------------------------------------------------------------
+
+def run_mypy(*files: Path) -> str:
+    """Run mypy on `files` with the project settings; return its report (empty when there is no error)."""
+    stdout, stderr, status = mypy_api.run(["--config-file", str(ROOT / "pyproject.toml"), *map(str, files)])
+    return "" if status == 0 else stdout + stderr
