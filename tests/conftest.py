@@ -20,3 +20,4 @@ def session(tmp_path: Path) -> Path:
 def bids_session(tmp_path: Path) -> Path:
     """The fake BIDS subject described in fake_session.py, written in a temp dir. Fresh for each test."""
     return make_bids_session(tmp_path / "bids")
+

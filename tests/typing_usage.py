@@ -11,7 +11,7 @@ import re
 from pathlib import Path
 from typing import Any, assert_type
 
-from cenir.mpm  import JSPqMTContrast, MagPhaseContainer, MultiContrastContainer
+from cenir.mpm  import B1mapContainer, JSPqMTContrast, MagPhaseContainer, MultiContrastContainer
 from cenir.path import Item, PathList
 
 session  = PathList("/data/session")
@@ -91,7 +91,7 @@ session.gdir("T1w", on_unexpected="raise")  # type: ignore[arg-type]  # only "wa
 session.gdir("T1w", on_unexpected="Error")  # type: ignore[arg-type]  # runs (any case), but the type is lowercase only
 
 
-# --- cenir.mpm: MultiContrastContainer and MagPhaseContainer ----------------------------------------
+# --- cenir.mpm: MultiContrastContainer, MagPhaseContainer and B1mapContainer ------------------------
 files  = MultiContrastContainer(JSPqMTContrast)
 images: MultiContrastContainer[list[Any]] = MultiContrastContainer(JSPqMTContrast, empty=list)  # `list` alone does not say list of what
 assert_type(files                                   , MultiContrastContainer[PathList])
@@ -107,8 +107,13 @@ assert_type(files.structure()                       , str)
 assert_type(files.print()                           , None)
 assert_type(files["mt0"].structure()                , str)
 assert_type(files["mt0"].print()                    , None)
+b1map = B1mapContainer.from_pathlist(mag=mpm_file, field=mpm_file)
+assert_type(b1map                                   , B1mapContainer)
+assert_type(b1map.mag                               , PathList)
+assert_type(b1map.field                             , PathList)
 
 files["mt0"] = MagPhaseContainer(m=[1], p=[2])      # type: ignore[arg-type]       # holds PathList, not list[int]
 MagPhaseContainer(m=1, p=2)                         # type: ignore[type-var]       # an int has no len()
 MultiContrastContainer(["mt0", "mtw"])              # type: ignore[call-overload]  # a StrEnum class, not a list
 files["mt0"].print(max_items=2)                     # type: ignore[call-arg]       # no max_items: a few echoes only
+B1mapContainer.from_pathlist(mpm_file)              # type: ignore[call-arg]       # field is missing

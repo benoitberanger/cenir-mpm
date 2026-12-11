@@ -49,6 +49,16 @@ from pathlib import Path
 #   │   └── S15_MPM_MTw_e{1..3}.{json,nii}
 #   ├── S16_MPM_MTw/                               phase,     3 echoes, distortion corrected
 #   │   └── S16_MPM_MTw_e{1..3}_ph.{json,nii}
+#   ├── S17_b1map_3DREAM/                          B1 map: magnitude
+#   │   └── S17_b1map_3DREAM.{json,nii}
+#   ├── S18_b1map_3DREAM_RefVolt/                  B1 map: reference voltage (found by a too broad regex)
+#   │   └── S18_b1map_3DREAM_RefVolt.{json,nii}
+#   ├── S19_b1map_3DREAM_relB1/                    B1 map: B1+ field
+#   │   └── S19_b1map_3DREAM_relB1.{json,nii}
+#   ├── S20_b1map_satTFL/                          B1 map satTFL: magnitude
+#   │   └── S20_b1map_satTFL.{json,nii}
+#   ├── S21_b1map_satTFL/                          B1 map satTFL: B1+ field, SAME series name: only the number differs
+#   │   └── S21_b1map_satTFL.{json,nii}
 #   └── S99_BOLD_run1_AP                           decoy: a FILE (not a dir) whose name matches the BOLD dir regex
 
 
@@ -70,17 +80,22 @@ class Nifti(StrEnum):
 # Series numbers have gaps, like in a real session: S01 is the localizer, and S03 S06 S09 S14 were
 # aborted / discarded. Magnitude and phase of the same sequence come in 2 consecutive series.
 SERIES: list[tuple] = [
-    ( 2, "T1w",          1, Image.MAGNITUDE, Nifti.GZIP ),
-    ( 4, "BOLD_run1_AP", 1, Image.MAGNITUDE, Nifti.PLAIN),
-    ( 5, "BOLD_run1_PA", 1, Image.MAGNITUDE, Nifti.PLAIN),
-    ( 7, "BOLD_run2_AP", 1, Image.MAGNITUDE, Nifti.GZIP ),
-    ( 8, "BOLD_run2_PA", 1, Image.MAGNITUDE, Nifti.GZIP ),
-    (10, "MPM_PDw_ND",   6, Image.MAGNITUDE, Nifti.PLAIN),
-    (11, "MPM_PDw_ND",   6, Image.PHASE    , Nifti.PLAIN),
-    (12, "MPM_PDw",      6, Image.MAGNITUDE, Nifti.PLAIN),
-    (13, "MPM_PDw",      6, Image.PHASE    , Nifti.PLAIN),
-    (15, "MPM_MTw",      3, Image.MAGNITUDE, Nifti.PLAIN),
-    (16, "MPM_MTw",      3, Image.PHASE    , Nifti.PLAIN),
+    ( 2, "T1w",                  1, Image.MAGNITUDE, Nifti.GZIP ),
+    ( 4, "BOLD_run1_AP",         1, Image.MAGNITUDE, Nifti.PLAIN),
+    ( 5, "BOLD_run1_PA",         1, Image.MAGNITUDE, Nifti.PLAIN),
+    ( 7, "BOLD_run2_AP",         1, Image.MAGNITUDE, Nifti.GZIP ),
+    ( 8, "BOLD_run2_PA",         1, Image.MAGNITUDE, Nifti.GZIP ),
+    (10, "MPM_PDw_ND",           6, Image.MAGNITUDE, Nifti.PLAIN),
+    (11, "MPM_PDw_ND",           6, Image.PHASE    , Nifti.PLAIN),
+    (12, "MPM_PDw",              6, Image.MAGNITUDE, Nifti.PLAIN),
+    (13, "MPM_PDw",              6, Image.PHASE    , Nifti.PLAIN),
+    (15, "MPM_MTw",              3, Image.MAGNITUDE, Nifti.PLAIN),
+    (16, "MPM_MTw",              3, Image.PHASE    , Nifti.PLAIN),
+    (17, "b1map_3DREAM",         1, Image.MAGNITUDE, Nifti.PLAIN),  # B1 map: magnitude
+    (18, "b1map_3DREAM_RefVolt", 1, Image.MAGNITUDE, Nifti.PLAIN),  # B1 map: reference voltage
+    (19, "b1map_3DREAM_relB1",   1, Image.MAGNITUDE, Nifti.PLAIN),  # B1 map: B1+ field
+    (20, "b1map_satTFL",         1, Image.MAGNITUDE, Nifti.PLAIN),  # B1 map satTFL: magnitude
+    (21, "b1map_satTFL",         1, Image.MAGNITUDE, Nifti.PLAIN),  # B1 map satTFL: B1+ field (same name)
 ]
 
 # Subdirs of S02_T1w, for searches on several levels of dirs.
@@ -95,24 +110,28 @@ T1W_SUBDIRS = {
 
 class Dir(StrEnum):
     """Regex of the dirs of the fake session. Members ARE str: gdir(Dir.BOLD) works as is."""
-    ALL        = r"^S\d+_"               # S02 .. S16, and the S99 file (skipped by gdir)
-    T1W        = r"_T1w$"                # S02
-    NATIVE     = r"^native$"             # inside S02
-    MNI        = r"^mni$"                # inside S02
-    BOLD       = r"_BOLD_run\d_AP$"      # S04, S07
-    BOLD_REVPE = r"_BOLD_run\d_PA$"      # S05, S08
-    PDW        = r"_MPM_PDw$"            # S12 S13 (not S10 S11 `_ND`, excluded by `$`)
-    MTW        = r"_MPM_MTw$"            # S15 S16
-    MPM        = r"_MPM_(PDw|MTw)$"      # S12 S13, S15 S16 : distortion corrected
-    MPM_ND     = r"_MPM_(PDw|MTw)_ND$"   # S10 S11          : not corrected
+    ALL         = r"^S\d+_"                 # S02 .. S21, and the S99 file (skipped by gdir)
+    T1W         = r"_T1w$"                  # S02
+    NATIVE      = r"^native$"               # inside S02
+    MNI         = r"^mni$"                  # inside S02
+    BOLD        = r"_BOLD_run\d_AP$"        # S04, S07
+    BOLD_REVPE  = r"_BOLD_run\d_PA$"        # S05, S08
+    PDW         = r"_MPM_PDw$"              # S12 S13 (not S10 S11 `_ND`, excluded by `$`)
+    MTW         = r"_MPM_MTw$"              # S15 S16
+    MPM         = r"_MPM_(PDw|MTw)$"        # S12 S13, S15 S16 : distortion corrected
+    MPM_ND      = r"_MPM_(PDw|MTw)_ND$"     # S10 S11          : not corrected
+    DREAM_MAG   = r"_b1map_3DREAM$"         # S17              : B1 map 3DREAM magnitude
+    DREAM_FIELD = r"_b1map_3DREAM_relB1$"   # S19              : B1 map 3DREAM field
+    DREAM       = r"_b1map_3DREAM"          # S17 S18 S19      : too broad (no `$`)
+    TFL         = r"_b1map_satTFL$"         # S20 S21          : B1 map satTFL, magnitude and field (same name)
 
 
 class File(StrEnum):
     """Regex of the files of the fake session. Members ARE str: gfile(File.NII) works as is."""
-    NII        = r"\.nii$"               # .nii    only (not .nii.gz, not .json)
-    NII_GZ     = r"\.nii\.gz$"           # .nii.gz only
-    NIFTI      = r"\.nii(\.gz)?$"        # .nii and .nii.gz
-    JSON       = r"\.json$"              # .json sidecars
+    NII         = r"\.nii$"                 # .nii    only (not .nii.gz, not .json)
+    NII_GZ      = r"\.nii\.gz$"             # .nii.gz only
+    NIFTI       = r"\.nii(\.gz)?$"          # .nii and .nii.gz
+    JSON        = r"\.json$"                # .json sidecars
 
 
 # --- fake BIDS subject, written in a temp dir ----------------------------------------------------
@@ -189,3 +208,4 @@ def sidecar(echo: int, image: Image) -> str:
         "EchoNumber": echo,
         "EchoTime"  : echo_time(echo),
     })
+

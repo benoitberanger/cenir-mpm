@@ -1,5 +1,6 @@
 r"""MagPhaseContainer: magnitude and phase of ONE MRI sequence.
 MultiContrastContainer: one MagPhaseContainer per contrast of a protocol.
+B1mapContainer: magnitude and B1+ field of ONE B1 map sequence.
 
 Typical use:
     from cenir.path import PathList
@@ -24,7 +25,7 @@ from typing import Any, Generic, TypeVar, cast, overload
 
 from cenir.path import PathList
 
-__all__ = ["MagPhaseContainer", "MultiContrastContainer"]  # public API
+__all__ = ["MagPhaseContainer", "MultiContrastContainer", "B1mapContainer"]  # public API
 
 
 T = TypeVar("T", bound=Sized)  # what .m and .p hold: PathList (files), list (images), ndarray (data) ...
@@ -228,6 +229,80 @@ class MultiContrastContainer(dict[StrEnum, MagPhaseContainer[T]]):
 
 
 ###############################################################################
+# B1mapContainer
+###############################################################################
+
+class B1mapContainer:
+    r"""Magnitude (.mag) and B1+ field (.field) of ONE B1 map sequence: one file each.
+
+    Siemens (and dcm2niix) write them as 2 series, e.g. S36_b1map_3DREAM (magnitude) and S38_b1map_3DREAM_relB1 (field).
+        b1map = B1mapContainer.from_pathlist(mag  =session.gdir(r"b1map_3DREAM$"      ).gfile(r"\.nii$"),
+                                             field=session.gdir(r"b1map_3DREAM_relB1$").gfile(r"\.nii$"))
+        b1map.mag       # PathList of 1 file: the magnitude, anatomical, to register to the MPM dataset
+        b1map.field     # PathList of 1 file: the B1+ field, moved with the transform of the magnitude
+
+    The processing (register .mag, apply it to .field, reslice, scale, smooth) is not done here.
+    """
+
+    def __init__(self, mag: PathList, field: PathList) -> None:
+        self.mag  : PathList = mag    # magnitude
+        self.field: PathList = field  # B1+ field
+
+    def __repr__(self) -> str:
+        return f"B1mapContainer(mag: {type(self.mag).__name__} of {len(self.mag)}, field: {type(self.field).__name__} of {len(self.field)})"
+
+    def structure(self) -> str:
+        """The root once, then the magnitude and the field, relative to it. print() shows it in the terminal.
+
+        A part without file is shown as '-'.
+        When .mag and .field are not PathList: only their type and length."""
+        if not (isinstance(self.mag, PathList) and isinstance(self.field, PathList)):
+            return "\n".join([
+                "B1mapContainer",
+                f"mag  : {type(self.mag  ).__name__} of {len(self.mag  )}",
+                f"field: {type(self.field).__name__} of {len(self.field)}",
+            ])
+        return _b1map_lines(self.mag, self.field)
+
+    def print(self) -> None:
+        """Shows structure() in the terminal: the magnitude and the field."""
+        print(self.structure())
+
+    @classmethod
+    def from_pathlist(cls, mag: PathList, field: PathList) -> B1mapContainer:
+        r"""B1mapContainer from 2 searches: the magnitude, and the field. Exactly ONE file each.
+
+            B1mapContainer.from_pathlist(mag  =session.gdir(r"b1map_3DREAM$"      ).gfile(r"\.nii$"),
+                                         field=session.gdir(r"b1map_3DREAM_relB1$").gfile(r"\.nii$"))
+
+        The container does not read the files: each part is given by its own search.
+        The groups do not matter: each search is flattened.
+        `mag` and `field` are not changed: .mag and .field are new PathLists.
+
+        ValueError if:
+          - no file, or several files, in `mag` or in `field` (several: the regex is too broad,
+            e.g. r"b1map_3DREAM" without `$` also finds S37_b1map_3DREAM_RefVolt and S38_b1map_3DREAM_relB1)
+          - `mag` and `field` are the same file"""
+
+        # exactly ONE file in each search
+        mag_paths   = mag  .flatten()
+        field_paths = field.flatten()
+        for name, paths, given in (("mag", mag_paths, mag), ("field", field_paths, field)):
+            if len(paths) != 1:
+                raise ValueError(f"{name}: expected 1 file, got {len(paths)} (regex too broad, or not found?):\n{given.structure()}")
+        mag_path   = mag_paths  [0]
+        field_path = field_paths[0]
+        assert isinstance(mag_path  , Path)
+        assert isinstance(field_path, Path)
+
+        # 2 different files
+        if mag_path == field_path:
+            raise ValueError(f"mag and field are the same file: {mag_path}")
+
+        return B1mapContainer(mag=PathList(mag_path), field=PathList(field_path))
+
+
+###############################################################################
 # JSON sidecar (dcm2niix): internals
 ###############################################################################
 
@@ -299,6 +374,35 @@ def _side_by_side(m: PathList, p: PathList) -> str:
     for index, magnitude, phase in table:
         lines.append(f"{index:<{index_width}}  {magnitude:<{magnitude_width}}   {phase}".rstrip())
     return "\n".join(lines)
+
+
+def _b1map_lines(mag: PathList, field: PathList) -> str:
+    """B1mapContainer.structure() when .mag and .field are PathList.
+
+        B1mapContainer
+        root : /data/sub1                                   <- common dir of both files
+        mag  : S36_b1map_3DREAM/S36_b1map_3DREAM.nii        <- relative to the root ; '-' when there is no file
+        field: S38_b1map_3DREAM_relB1/S38_b1map_3DREAM_relB1.nii
+    """
+    paths = cast(list[Path], list(mag.flatten()) + list(field.flatten()))
+    root: Path | None
+    try:
+        root = _common_dir(paths)
+    except ValueError:  # relative and absolute paths mixed: no common dir -> full paths, no root
+        root = None
+    lines = ["B1mapContainer"]
+    if root is not None:
+        lines.append(f"root : {root}")
+    for name, part in (("mag  ", mag), ("field", field)):
+        part_paths = cast(list[Path], list(part.flatten()))
+        lines.append(f"{name}: {', '.join(_relative(path, root) for path in part_paths) or '-'}")
+    return "\n".join(lines)
+
+
+def _relative(path: Path, root: Path | None) -> str:
+    """The path relative to the root ; the full path when there is no root."""
+    if root is None: return str(path)
+    return str(path.relative_to(root))
 
 
 def _common_dir(paths: list[Path]) -> Path | None:

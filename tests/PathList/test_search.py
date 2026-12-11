@@ -60,6 +60,11 @@ class TestGdir:
             "S13_MPM_PDw",
             "S15_MPM_MTw",
             "S16_MPM_MTw",
+            "S17_b1map_3DREAM",
+            "S18_b1map_3DREAM_RefVolt",
+            "S19_b1map_3DREAM_relB1",
+            "S20_b1map_satTFL",
+            "S21_b1map_satTFL",
         ]  # no S99_BOLD_run1_AP
 
     def test_nested_keeps_groups(self, session):
@@ -145,8 +150,13 @@ class TestGfile:
             6,  # S13_MPM_PDw       phase
             3,  # S15_MPM_MTw       magnitude
             3,  # S16_MPM_MTw       phase
+            1,  # S17_b1map_3DREAM
+            1,  # S18_b1map_3DREAM_RefVolt
+            1,  # S19_b1map_3DREAM_relB1
+            1,  # S20_b1map_satTFL
+            1,  # S21_b1map_satTFL
         ]
-        assert all_file.count == 35
+        assert all_file.count == 40
 
     def test_no_match_warns(self, session):
         """A dir without any matching file gives a SearchWarning, and an empty group: still one group per dir."""
@@ -356,7 +366,7 @@ class TestMissingOk:
 
     def test_applies_to_every_pattern(self, session, recwarn):
         """missing_ok is for all the patterns, the dir patterns and the last one:
-          Dir.MNI   : `mni/` is missing in 10 of the 11 series dirs
+          Dir.MNI   : `mni/` is missing in 15 of the 16 series dirs
           File.JSON : `mni/` has no .json file  ->  its group is empty"""
         mni_json = PathList(session).gfile(Dir.ALL, Dir.MNI, File.JSON, missing_ok=True)
         assert mni_json == [[]]
@@ -474,13 +484,13 @@ class TestWarningMessage:
     """ONE SearchWarning per pattern, listing all the searched dirs without the expected number of matches."""
 
     def test_one_warning_listing_the_dirs(self, session):
-        """Only S02_T1w has a `mni/` subdir: the 10 other series dirs are listed in ONE warning."""
+        """Only S02_T1w has a `mni/` subdir: the 15 other series dirs are listed in ONE warning."""
         with pytest.warns(SearchWarning) as warned:
             mni_dir = PathList(session).gdir(Dir.ALL, Dir.MNI)
         assert mni_dir == [session / "S02_T1w" / "mni"]  # found anyway
         assert len(warned) == 1
         assert str(warned[0].message) == "\n".join([
-            "'^mni$' : not the expected number of directories (at least 1) in 10 of 11 searched dirs:",
+            "'^mni$' : not the expected number of directories (at least 1) in 15 of 16 searched dirs:",
             f"    0 found in {session / 'S04_BOLD_run1_AP'}",
             f"    0 found in {session / 'S05_BOLD_run1_PA'}",
             f"    0 found in {session / 'S07_BOLD_run2_AP'}",
@@ -491,6 +501,11 @@ class TestWarningMessage:
             f"    0 found in {session / 'S13_MPM_PDw'}",
             f"    0 found in {session / 'S15_MPM_MTw'}",
             f"    0 found in {session / 'S16_MPM_MTw'}",
+            f"    0 found in {session / 'S17_b1map_3DREAM'}",
+            f"    0 found in {session / 'S18_b1map_3DREAM_RefVolt'}",
+            f"    0 found in {session / 'S19_b1map_3DREAM_relB1'}",
+            f"    0 found in {session / 'S20_b1map_satTFL'}",
+            f"    0 found in {session / 'S21_b1map_satTFL'}",
         ])  # no S02_T1w: it has a `mni/` subdir
 
     def test_one_dir(self, session):

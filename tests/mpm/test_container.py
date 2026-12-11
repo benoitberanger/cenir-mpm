@@ -7,7 +7,7 @@ import pytest
 from fake_session import Dir, File
 
 # the thing to test
-from cenir.mpm import ClassicMPMContrast, JSPqMTContrast, MagPhaseContainer, MultiContrastContainer
+from cenir.mpm import B1mapContainer, ClassicMPMContrast, JSPqMTContrast, MagPhaseContainer, MultiContrastContainer
 from cenir.path import PathList
 
 
@@ -99,46 +99,46 @@ class TestMagPhaseContainerDisplay:
 
     def test_structure_different_lengths(self):
         """Built by hand, with a missing phase file: '-' on the missing side."""
-        contrast = MagPhaseContainer(m=PathList(["/data/S12/e1.nii", "/data/S12/e2.nii"]), p=PathList(["/data/S13/e1_ph.nii"]))
+        contrast = MagPhaseContainer(m=PathList(["/data/dir1/e1.nii", "/data/dir1/e2.nii"]), p=PathList(["/data/dir2/e1_ph.nii"]))
         assert contrast.structure().splitlines() == [
             "MagPhaseContainer: 2 echoes",
             "root: /data",
             "     magnitude   phase",
-            "     S12/        S13/",
+            "     dir1/       dir2/",
             "[0]  e1.nii      e1_ph.nii",
             "[1]  e2.nii      -",
         ]
 
     def test_structure_files_in_several_dirs(self):
         """The magnitude files are in 2 subdirs: the column dir is their common dir, the files keep their subdir."""
-        contrast = MagPhaseContainer(m=PathList(["/data/S12/run1/e1.nii", "/data/S12/run2/e2.nii"]),
-                                     p=PathList(["/data/S13/e1_ph.nii",   "/data/S13/e2_ph.nii"  ]))
+        contrast = MagPhaseContainer(m=PathList(["/data/dir1/run1/e1.nii", "/data/dir1/run2/e2.nii"]),
+                                     p=PathList(["/data/dir2/e1_ph.nii",   "/data/dir2/e2_ph.nii"  ]))
         assert contrast.structure().splitlines() == [
             "MagPhaseContainer: 2 echoes",
             "root: /data",
             "     magnitude     phase",
-            "     S12/          S13/",
+            "     dir1/         dir2/",
             "[0]  run1/e1.nii   e1_ph.nii",
             "[1]  run2/e2.nii   e2_ph.nii",
         ]
 
     def test_structure_one_column_in_the_root(self):
         """The magnitude dir IS the root: './' in the dir line."""
-        contrast = MagPhaseContainer(m=PathList("/data/e1.nii"), p=PathList("/data/S13/e1_ph.nii"))
+        contrast = MagPhaseContainer(m=PathList("/data/e1.nii"), p=PathList("/data/dir2/e1_ph.nii"))
         assert contrast.structure().splitlines() == [
             "MagPhaseContainer: 1 echoes",
             "root: /data",
             "     magnitude   phase",
-            "     ./          S13/",
+            "     ./          dir2/",
             "[0]  e1.nii      e1_ph.nii",
         ]
 
     def test_structure_no_phase(self):
         """Only magnitude files, in ONE dir: it is the root, so no dir line ; '-' in the phase column."""
-        contrast = MagPhaseContainer(m=PathList(["/data/S12/e1.nii", "/data/S12/e2.nii"]), p=PathList())
+        contrast = MagPhaseContainer(m=PathList(["/data/dir1/e1.nii", "/data/dir1/e2.nii"]), p=PathList())
         assert contrast.structure().splitlines() == [
             "MagPhaseContainer: 2 echoes",
-            "root: /data/S12",
+            "root: /data/dir1",
             "     magnitude   phase",
             "[0]  e1.nii      -",
             "[1]  e2.nii      -",
@@ -146,11 +146,11 @@ class TestMagPhaseContainerDisplay:
 
     def test_structure_relative_and_absolute_mixed(self):
         """No common dir between a relative and an absolute path: no root, no dir line, the paths as they are."""
-        contrast = MagPhaseContainer(m=PathList("/data/S12/e1.nii"), p=PathList("S13/e1_ph.nii"))
+        contrast = MagPhaseContainer(m=PathList("/data/dir1/e1.nii"), p=PathList("dir2/e1_ph.nii"))
         assert contrast.structure().splitlines() == [
             "MagPhaseContainer: 1 echoes",
-            "     magnitude          phase",
-            "[0]  /data/S12/e1.nii   S13/e1_ph.nii",
+            "     magnitude           phase",
+            "[0]  /data/dir1/e1.nii   dir2/e1_ph.nii",
         ]
 
     def test_structure_not_paths(self):
@@ -398,6 +398,133 @@ class TestMultiContrastContainer:
         files["pdw"] = MagPhaseContainer.from_pathlist(PathList(session).gdir(Dir.PDW).gfile(File.NII))
         files.print()
         assert capsys.readouterr().out == files.structure() + "\n"
+
+
+# --- B1mapContainer -------------------------------------------------------------------------------
+
+class TestB1mapContainer:
+
+    def test_init(self):
+        b1map = B1mapContainer(mag=PathList("/data/dir1/mag.nii"), field=PathList("/data/dir2/field.nii"))
+        assert b1map.mag   == ["/data/dir1/mag.nii"  ]
+        assert b1map.field == ["/data/dir2/field.nii"]
+
+    def test_repr(self):
+        b1map = B1mapContainer(mag=PathList("/data/dir1/mag.nii"), field=PathList("/data/dir2/field.nii"))
+        assert repr(b1map) == "B1mapContainer(mag: PathList of 1, field: PathList of 1)"
+
+
+class TestB1mapContainerDisplay:
+    """structure() and print(): the root once, then the magnitude and the field relative to it."""
+
+    def test_structure(self):
+        b1map = B1mapContainer(mag=PathList("/data/dir1/mag.nii"), field=PathList("/data/dir2/field.nii"))
+        assert b1map.structure().splitlines() == [
+            "B1mapContainer",
+            "root : /data",
+            "mag  : dir1/mag.nii",
+            "field: dir2/field.nii",
+        ]
+
+    def test_structure_relative_and_absolute_mixed(self):
+        """No common dir: full paths, no root line."""
+        b1map = B1mapContainer(mag=PathList("dir1/mag.nii"), field=PathList("/data/dir2/field.nii"))
+        assert b1map.structure().splitlines() == [
+            "B1mapContainer",
+            "mag  : dir1/mag.nii",
+            "field: /data/dir2/field.nii",
+        ]
+
+    def test_structure_no_field(self):
+        """A part without file: '-'."""
+        b1map = B1mapContainer(mag=PathList("/data/dir1/mag.nii"), field=PathList())
+        assert b1map.structure().splitlines() == [
+            "B1mapContainer",
+            "root : /data/dir1",
+            "mag  : mag.nii",
+            "field: -",
+        ]
+
+    def test_structure_empty(self):
+        b1map = B1mapContainer(mag=PathList(), field=PathList())
+        assert b1map.structure().splitlines() == [
+            "B1mapContainer",
+            "mag  : -",
+            "field: -",
+        ]
+
+    def test_structure_not_paths(self):
+        """Not PathList (e.g. loaded images): only the type and the length."""
+        b1map = B1mapContainer(mag=["image"], field=["field"])  # type: ignore[arg-type]
+        assert b1map.structure().splitlines() == [
+            "B1mapContainer",
+            "mag  : list of 1",
+            "field: list of 1",
+        ]
+
+    def test_print(self, capsys):
+        b1map = B1mapContainer(mag=PathList("/data/dir1/mag.nii"), field=PathList("/data/dir2/field.nii"))
+        b1map.print()
+        assert capsys.readouterr().out == b1map.structure() + "\n"
+
+
+class TestB1mapFromPathList:
+    """from_pathlist(mag, field): exactly ONE file in each search, 2 different files. The files are not read."""
+
+    def test_3dream(self, session):
+        b1map = B1mapContainer.from_pathlist(mag  =PathList(session).gdir(Dir.DREAM_MAG  ).gfile(File.NII),
+                                             field=PathList(session).gdir(Dir.DREAM_FIELD).gfile(File.NII))
+        assert b1map.mag   == [session / "S17_b1map_3DREAM"       / "S17_b1map_3DREAM.nii"      ]
+        assert b1map.field == [session / "S19_b1map_3DREAM_relB1" / "S19_b1map_3DREAM_relB1.nii"]
+
+    def test_tfl_same_name(self, session):
+        """satTFL: magnitude and field have the SAME series name. One search finds both, in series order: magnitude first."""
+        tfl   = PathList(session).gdir(Dir.TFL).gfile(File.NII)  # 2 groups: S20 (magnitude), S21 (field)
+        b1map = B1mapContainer.from_pathlist(mag=tfl[0], field=tfl[1])
+        assert b1map.mag   == [session / "S20_b1map_satTFL" / "S20_b1map_satTFL.nii"]
+        assert b1map.field == [session / "S21_b1map_satTFL" / "S21_b1map_satTFL.nii"]
+
+    def test_flat_pathlist(self, session):
+        """No group: a plain PathList of 1 file works too."""
+        mag   = PathList(session / "S17_b1map_3DREAM"       / "S17_b1map_3DREAM.nii"      )
+        field = PathList(session / "S19_b1map_3DREAM_relB1" / "S19_b1map_3DREAM_relB1.nii")
+        b1map = B1mapContainer.from_pathlist(mag=mag, field=field)
+        assert b1map.mag   == mag
+        assert b1map.field == field
+
+    def test_input_not_changed(self, session):
+        mag    = PathList(session).gdir(Dir.DREAM_MAG).gfile(File.NII)
+        before = mag.structure()
+        b1map  = B1mapContainer.from_pathlist(mag=mag, field=PathList(session).gdir(Dir.DREAM_FIELD).gfile(File.NII))
+        assert mag.structure() == before
+        assert b1map.mag is not mag
+
+    def test_no_mag_file_raises(self, session):
+        with pytest.raises(ValueError, match="mag: expected 1 file, got 0"):
+            B1mapContainer.from_pathlist(mag  =PathList(),
+                                         field=PathList(session).gdir(Dir.DREAM_FIELD).gfile(File.NII))
+
+    def test_no_field_file_raises(self, session):
+        with pytest.raises(ValueError, match="field: expected 1 file, got 0"):
+            B1mapContainer.from_pathlist(mag  =PathList(session).gdir(Dir.DREAM_MAG).gfile(File.NII),
+                                         field=PathList())
+
+    def test_regex_too_broad_raises(self, session):
+        """Dir.DREAM has no `$`: S17_b1map_3DREAM, S18_b1map_3DREAM_RefVolt and S19_b1map_3DREAM_relB1."""
+        with pytest.raises(ValueError, match="mag: expected 1 file, got 3"):
+            B1mapContainer.from_pathlist(mag  =PathList(session).gdir(Dir.DREAM      ).gfile(File.NII),
+                                         field=PathList(session).gdir(Dir.DREAM_FIELD).gfile(File.NII))
+
+    def test_tfl_whole_search_raises(self, session):
+        """satTFL: the whole search is the magnitude AND the field: 2 files."""
+        tfl = PathList(session).gdir(Dir.TFL).gfile(File.NII)
+        with pytest.raises(ValueError, match="mag: expected 1 file, got 2"):
+            B1mapContainer.from_pathlist(mag=tfl, field=tfl[1])
+
+    def test_same_file_raises(self, session):
+        with pytest.raises(ValueError, match="mag and field are the same file"):
+            B1mapContainer.from_pathlist(mag  =PathList(session).gdir(Dir.DREAM_MAG).gfile(File.NII),
+                                         field=PathList(session).gdir(Dir.DREAM_MAG).gfile(File.NII))
 
 
 # --- helpers --------------------------------------------------------------------------------------
