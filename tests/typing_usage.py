@@ -11,7 +11,7 @@ import re
 from pathlib import Path
 from typing import Any, assert_type
 
-from cenir.mpm  import B1mapContainer, JSPqMTContrast, MagPhaseContainer, MultiContrastContainer
+from cenir.mpm  import B1mapContainer, B1mapPreprocessing, JSPqMTContrast, MagPhaseContainer, MultiContrastContainer, Step, check_tools
 from cenir.path import Item, PathList
 
 session  = PathList("/data/session")
@@ -117,3 +117,18 @@ MagPhaseContainer(m=1, p=2)                         # type: ignore[type-var]    
 MultiContrastContainer(["mt0", "mtw"])              # type: ignore[call-overload]  # a StrEnum class, not a list
 files["mt0"].print(max_items=2)                     # type: ignore[call-arg]       # no max_items: a few echoes only
 B1mapContainer.from_pathlist(mpm_file)              # type: ignore[call-arg]       # field is missing
+
+
+# --- cenir.mpm: B1mapPreprocessing ------------------------------------------------------------------
+b1prep = B1mapPreprocessing(b1map=b1map, target=mpm_file[0:1], work_dir="/data/work", scale=1/1000)
+B1mapPreprocessing(b1map=b1map, target=mpm_file[0:1], work_dir=session / "work", scale=1/1000, sigma=6)  # work_dir: a PathList too
+assert_type(b1prep.result                           , PathList)
+assert_type(b1prep.transform                        , PathList)
+assert_type(b1prep.steps()                          , list[Step])
+assert_type(b1prep.steps()[0].command               , list[str])
+assert_type(b1prep.run()                            , None)
+assert_type(check_tools({"fslmaths": "FSL"})        , None)
+
+B1mapPreprocessing(b1map=b1map, target=mpm_file[0:1], work_dir="/data/work")          # type: ignore[call-arg]  # scale is missing
+B1mapPreprocessing(b1map=mpm_file, target=mpm_file, work_dir="/data/work", scale=1.0) # type: ignore[arg-type]  # a B1mapContainer, not a PathList
+check_tools(["fslmaths"])                                                              # type: ignore[arg-type]  # {tool: package}
