@@ -30,7 +30,7 @@ import os
 from abc import ABC, abstractmethod
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import ClassVar
 
 from cenir.path import PathList
 
@@ -64,7 +64,13 @@ class Workflow(ABC):
     def __init__(self, work_dir: str | os.PathLike[str] | PathList) -> None:
         if not self.NAME:
             raise TypeError(f"{type(self).__name__}.NAME is not set: it names the record files of the steps")
-        self.work_dir: PathList = PathList(_one_dir(work_dir))
+        if isinstance(work_dir, PathList):  # e.g. session / "work": must be ONE dir
+            paths = _paths(work_dir)
+            if len(paths) != 1:
+                raise ValueError(f"work_dir: expected 1 dir, got {len(paths)}:\n{work_dir.structure()}")
+            work_dir = paths[0]
+        self.work_dir   : PathList = PathList(Path(work_dir))
+        self._record_dir: Path     = Path(work_dir) / ".workflow"  # the records of the steps: a hidden dir in work_dir
 
     @abstractmethod
     def steps(self) -> list[Step]:
@@ -78,16 +84,8 @@ class Workflow(ABC):
         """Each step with what run() will do with it: 'done' (skipped), or why it runs (see the class docstring).
         ValueError if the steps are not valid (same name twice, same output twice, a step before its dependency,
         a command not in TOOLS)."""
-        steps        = self._checked_steps()
-        dependencies = _dependencies(steps)
-        statuses: dict[str, str] = {}
-        for step in steps:  # in order: the status of the dependencies is known
-            status = self._own_status(step)
-            rerun  = [dependency.name for dependency in dependencies[step.name] if statuses[dependency.name] != "done"]
-            if rerun and (status == "done" or status.startswith("to redo: input changed")):  # its input will be written again
-                status = f"to redo: {', '.join(rerun)} run{'s' if len(rerun) == 1 else ''} before"
-            statuses[step.name] = status
-        return [(step, statuses[step.name]) for step in steps]
+        statuses, dependencies = self._plan()
+        return statuses
 
     def run(self, n_jobs: int = 1) -> None:
         """Runs the steps not done, each one when the steps it depends on are finished, up to `n_jobs` at the same time.
@@ -105,14 +103,17 @@ class Workflow(ABC):
           - a step is recorded only when it succeeded: a failed step runs again next time"""
         if n_jobs < 1:
             raise ValueError(f"n_jobs must be >= 1, got {n_jobs}")
-        statuses = self.status()
-        steps    = [step for step, status in statuses]
+        statuses, dependencies = self._plan()
         self.check_tools()
-        _check_raw_inputs_exist(steps)
-        self._record_dir.mkdir(parents=True, exist_ok=True)
 
-        dependencies = _dependencies(steps)
-        status_of    = {step.name: status for step, status in statuses}
+        # every input not written by a step must exist (e.g. a raw file moved): before running anything
+        written = {output for step, status in statuses for output in _paths(step.outputs)}
+        missing = [f"{step.name}: {path}" for step, status in statuses for path in _paths(step.inputs) if path not in written and not path.exists()]
+        if missing:
+            raise FileNotFoundError("input not found, and written by no step:\n  " + "\n  ".join(missing))
+
+        self._record_dir.mkdir(parents=True, exist_ok=True)
+        status_of = {step.name: status for step, status in statuses}
         finished: set[str]   = set()  # the names of the steps done, or run with success
         pending : list[Step] = []     # the steps to run, in order
         for step, status in statuses:
@@ -130,7 +131,7 @@ class Workflow(ABC):
                 for step in list(pending):
                     if first_error is not None or len(running) >= n_jobs:
                         break
-                    if all(dependency.name in finished for dependency in dependencies[step.name]):
+                    if all(dependency in finished for dependency in dependencies[step.name]):
                         pending.remove(step)
                         print(f"{self.NAME} {step.name}: {status_of[step.name]}", flush=True)
                         prefix = f"[{step.name}] " if n_jobs > 1 else ""
@@ -176,26 +177,23 @@ class Workflow(ABC):
 
     # --- internals -------------------------------------------------------------------------------
 
-    @property
-    def _record_dir(self) -> Path:
-        """Where the records of the steps are: a hidden dir in work_dir."""
-        work_dir = self.work_dir[0]
-        assert isinstance(work_dir, Path)
-        return work_dir / ".workflow"
-
     def _record(self, step: Step) -> Path:
+        """The record of a step: its description and the signature of its inputs, at its last successful run."""
         return self._record_dir / f"{self.NAME}_{step.name}.json"
 
-    def _checked_steps(self) -> list[Step]:
-        """steps(), after checking them. ValueError: same name twice, same output twice, a step before its dependency,
-        a command not in TOOLS (it would not be checked by run())."""
-        steps    = self.steps()
+    def _plan(self) -> tuple[list[tuple[Step, str]], dict[str, list[str]]]:
+        """What status() and run() need: each step with its status, and for each step (by name) the names of the steps
+        it depends on. Reads the records, writes nothing."""
+        steps = self.steps()
+
+        # 1. check the steps. ValueError: same name twice, same output twice, a step before its dependency,
+        #    a command not in TOOLS (run() would not check it)
         names    = [step.name for step in steps]
         commands = [command for package_commands in self.TOOLS.values() for command in package_commands]
         for name in names:
             if names.count(name) > 1:
                 raise ValueError(f"{self.NAME}: 2 steps named {name!r}")
-        writer: dict[Path, Step] = {}
+        writer: dict[Path, Step] = {}  # {output: the step that writes it}
         for step in steps:
             for output in _paths(step.outputs):
                 if output in writer:
@@ -209,22 +207,30 @@ class Workflow(ABC):
             if isinstance(step, CommandStep) and step.command and step.command[0] not in commands:
                 raise ValueError(f"{self.NAME}: the step {step.name!r} calls {step.command[0]!r}, which is not in "
                                  f"{type(self).__name__}.TOOLS: add it (in the list of its package), so that run() checks it")
-        return steps
 
-    def _own_status(self, step: Step) -> str:
-        """The status of the step alone, without its dependencies (see status())."""
-        if not all(step.outputs.exists()):
-            return "to do"
-        record = self._record(step)
-        if not record.exists():
-            return "to redo: no record"
-        recorded: dict[str, Any] = json.loads(record.read_text())
-        if recorded["description"] != step.description():
-            return "to redo: command changed"
-        for path in _paths(step.inputs):
-            if recorded["inputs"].get(str(path)) != _signature(path):
-                return f"to redo: input changed: {path.name}"
-        return "done"
+        # 2. dependencies: the steps that write one of its inputs, in the order of steps()
+        dependencies: dict[str, list[str]] = {}
+        for step in steps:
+            writer_names = {writer[path].name for path in _paths(step.inputs) if path in writer}
+            dependencies[step.name] = [other.name for other in steps if other.name in writer_names]
+
+        # 3. status of each step, in order (the status of its dependencies is known before it)
+        statuses: dict[str, str] = {}
+        for step in steps:
+            record   = self._record(step)
+            recorded = json.loads(record.read_text()) if record.exists() else None
+            changed  = [path for path in _paths(step.inputs) if recorded and recorded["inputs"].get(str(path)) != _signature(path)]
+            if   not all(step.outputs.exists())               : status = "to do"
+            elif recorded is None                             : status = "to redo: no record"
+            elif recorded["description"] != step.description(): status = "to redo: command changed"
+            elif changed                                      : status = f"to redo: input changed: {changed[0].name}"
+            else                                              : status = "done"
+            rerun = [dependency for dependency in dependencies[step.name] if statuses[dependency] != "done"]
+            if rerun and (status == "done" or status.startswith("to redo: input changed")):  # its input will be written again
+                status = f"to redo: {', '.join(rerun)} run{'s' if len(rerun) == 1 else ''} before"
+            statuses[step.name] = status
+
+        return [(step, statuses[step.name]) for step in steps], dependencies
 
     def _run_step(self, step: Step, prefix: str) -> None:
         """Runs ONE step (in a thread of run()): its record is removed first, written again only when it succeeded."""
@@ -256,32 +262,3 @@ def _signature(path: Path) -> list[int] | None:
         return None
     stat = path.stat()
     return [stat.st_size, stat.st_mtime_ns]
-
-
-def _dependencies(steps: list[Step]) -> dict[str, list[Step]]:
-    """For each step (by name): the steps that write one of its inputs, in the order of `steps`."""
-    writer = {output: step for step in steps for output in _paths(step.outputs)}
-    dependencies: dict[str, list[Step]] = {}
-    for step in steps:
-        writer_names = {writer[path].name for path in _paths(step.inputs) if path in writer}
-        dependencies[step.name] = [other for other in steps if other.name in writer_names]
-    return dependencies
-
-
-def _check_raw_inputs_exist(steps: list[Step]) -> None:
-    """FileNotFoundError when an input is written by no step and does not exist (e.g. a raw file moved): before running."""
-    written = {output for step in steps for output in _paths(step.outputs)}
-    missing = [f"{step.name}: {path}" for step in steps for path in _paths(step.inputs) if path not in written and not path.exists()]
-    if missing:
-        raise FileNotFoundError("input not found, and written by no step:\n  " + "\n  ".join(missing))
-
-
-def _one_dir(work_dir: str | os.PathLike[str] | PathList) -> Path:
-    """work_dir as ONE Path. ValueError for a PathList of 0 or several paths."""
-    if not isinstance(work_dir, PathList):
-        return Path(work_dir)
-    paths = _paths(work_dir)
-    if len(paths) != 1:
-        raise ValueError(f"work_dir: expected 1 dir, got {len(paths)}:\n{work_dir.structure()}")
-    return paths[0]
-
