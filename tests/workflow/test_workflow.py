@@ -1,4 +1,4 @@
-"""Workflow: when each step runs (status), records, dependencies found from the files, parallel run, errors.
+"""Workflow: when each step runs (status), records, dependencies found from the files, errors.
 
 Most tests use a toy workflow of PythonSteps that write small text files, no external tool. A diamond:
 
@@ -10,7 +10,6 @@ Most tests use a toy workflow of PythonSteps that write small text files, no ext
 """
 import json
 import subprocess
-import threading
 from pathlib import Path
 
 import pytest
@@ -148,27 +147,13 @@ class TestRerun:
 class TestRunErrors:
 
     def test_step_fails(self, tmp_path):
-        """b fails: c and d never start (n_jobs=1), the error is raised, b is not recorded."""
+        """b fails: c and d never start, the error is raised, b is not recorded."""
         workflow = make_diamond(tmp_path, fail="b")
         with pytest.raises(ValueError, match="b failed"):
             workflow.run()
         assert CALLS == ["a", "b"]
         assert not (tmp_path / "work" / ".workflow" / "toy_b.json").exists()
         assert statuses(workflow)["a"] == "done"
-
-    def test_step_fails_in_parallel(self, tmp_path):
-        """b fails while c runs (n_jobs=2): c finishes and is recorded, d never starts."""
-        workflow = make_diamond(tmp_path, fail="b")
-        with pytest.raises(ValueError, match="b failed"):
-            workflow.run(n_jobs=2)
-        assert sorted(CALLS) == ["a", "b", "c"]
-        assert statuses(make_diamond(tmp_path)) == {"a": "done", "b": "to do", "c": "done", "d": "to do"}
-
-    def test_2_steps_fail_in_parallel(self, tmp_path):
-        """b and c fail at the same time: the first error is raised, d never starts."""
-        with pytest.raises(ValueError, match="[bc] failed"):
-            make_diamond(tmp_path, fail="b,c").run(n_jobs=2)
-        assert sorted(CALLS) == ["a", "b", "c"]
 
     def test_failed_step_runs_again(self, tmp_path):
         """A step that failed after a first success: its record is removed before it runs, so it runs again next time."""
@@ -183,39 +168,6 @@ class TestRunErrors:
                                                               outputs=PathList(tmp_path / "work" / "out.txt"))])
         with pytest.raises(RuntimeError, match=r"toy lazy: ended without writing .*out\.txt"):
             workflow.run()
-
-    def test_n_jobs_not_positive(self, tmp_path):
-        with pytest.raises(ValueError, match="n_jobs must be >= 1, got 0"):
-            make_diamond(tmp_path).run(n_jobs=0)
-
-
-# --- parallel ---------------------------------------------------------------------------------------
-
-class TestParallel:
-    """2 independent steps that wait for each other (a Barrier of 2): they succeed only if they run at the same time."""
-
-    def test_run_at_the_same_time(self, tmp_path):
-        make_barrier_workflow(tmp_path).run(n_jobs=2)
-        assert sorted(CALLS) == ["left", "right"]
-
-    def test_one_at_a_time(self, tmp_path):
-        """n_jobs=1: the first one waits alone, the Barrier gives up: proves the test above really overlaps them."""
-        with pytest.raises(threading.BrokenBarrierError):
-            make_barrier_workflow(tmp_path).run(n_jobs=1)
-
-    def test_dependencies_respected(self, tmp_path):
-        """With many jobs, d still waits for b and c, which wait for a."""
-        make_diamond(tmp_path).run(n_jobs=4)
-        assert CALLS[0] == "a"
-        assert CALLS[-1] == "d"
-        assert sorted(CALLS[1:3]) == ["b", "c"]
-
-    def test_lines_start_with_the_step(self, tmp_path, capsys):
-        """n_jobs > 1: the printed lines of each step start with [step name]."""
-        workflow = make_diamond(tmp_path)
-        workflow.run(n_jobs=2)
-        assert f"[d] >>> {workflow.steps()[3].description()}" in capsys.readouterr().out.splitlines()
-
 
 # --- the steps are checked ------------------------------------------------------------------------
 
@@ -351,13 +303,11 @@ class TestDisplay:
 # --- helpers --------------------------------------------------------------------------------------
 
 CALLS: list[str] = []  # the steps run, in order (outside of the kwargs: their text must not change)
-BARRIER = threading.Barrier(2)
 
 
 @pytest.fixture(autouse=True)
 def clear_calls():
     CALLS.clear()
-    BARRIER.reset()
 
 
 class ToyWorkflow(Workflow):
@@ -387,16 +337,16 @@ def statuses(workflow: Workflow) -> dict[str, str]:
 
 
 def make_diamond(tmp_path: Path, work_dir: Path | None = None, label_b: str = "b", fail: str = "") -> ToyWorkflow:
-    """The diamond of the module docstring. raw.txt is written once (if missing). `fail`: the steps that raise, e.g. "b,c"."""
+    """The diamond of the module docstring. raw.txt is written once (if missing). `fail`: the step that raises."""
     raw = tmp_path / "raw.txt"
     if not raw.exists():
         raw.write_text("raw")
     work = work_dir or tmp_path / "work"
     return ToyWorkflow(work, [
-        write_step(work, "a", [raw]                           , "a.txt", label="a"    , fail="a" in fail.split(",")),
-        write_step(work, "b", [work / "a.txt"]                , "b.txt", label=label_b, fail="b" in fail.split(",")),
-        write_step(work, "c", [work / "a.txt"]                , "c.txt", label="c"    , fail="c" in fail.split(",")),
-        write_step(work, "d", [work / "b.txt", work / "c.txt"], "d.txt", label="d"    , fail="d" in fail.split(",")),
+        write_step(work, "a", [raw]                           , "a.txt", label="a"    , fail=fail == "a"),
+        write_step(work, "b", [work / "a.txt"]                , "b.txt", label=label_b, fail=fail == "b"),
+        write_step(work, "c", [work / "a.txt"]                , "c.txt", label="c"    , fail=fail == "c"),
+        write_step(work, "d", [work / "b.txt", work / "c.txt"], "d.txt", label="d"    , fail=fail == "d"),
     ])
 
 
@@ -416,22 +366,6 @@ def wrap_inputs(name: str, label: str, inputs: PathList, output: PathList, fail:
         raise ValueError(f"{name} failed")
     texts = " ".join(Path(path).read_text() for path in inputs.flatten())
     Path(output[0]).write_text(f"{label}({texts})")
-
-
-def make_barrier_workflow(tmp_path: Path) -> ToyWorkflow:
-    work = tmp_path / "work"
-    return ToyWorkflow(work, [
-        PythonStep(name="left" , function=wait_for_the_other, kwargs=dict(name="left" , output=PathList(work / "left.txt" )),
-                   inputs=PathList(), outputs=PathList(work / "left.txt" )),
-        PythonStep(name="right", function=wait_for_the_other, kwargs=dict(name="right", output=PathList(work / "right.txt")),
-                   inputs=PathList(), outputs=PathList(work / "right.txt")),
-    ])
-
-
-def wait_for_the_other(name: str, output: PathList) -> None:
-    BARRIER.wait(timeout=0.5)  # BrokenBarrierError if the other step does not come within 0.5 s
-    CALLS.append(name)
-    Path(output[0]).write_text(name)
 
 
 def do_nothing() -> None:

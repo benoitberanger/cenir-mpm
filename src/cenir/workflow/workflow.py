@@ -1,4 +1,4 @@
-"""Workflow: a list of steps (CommandStep, PythonStep) run in a work dir, each one only when needed, possibly in parallel.
+"""Workflow: a list of steps (CommandStep, PythonStep) run in a work dir, one after the other, each one only when needed.
 
 A workflow is a subclass: it gives its NAME, the TOOLS its commands need, and its steps().
 
@@ -19,8 +19,10 @@ A workflow is a subclass: it gives its NAME, the TOOLS its commands need, and it
                                 outputs = self.result)]
 
     workflow = Smooth(image, work_dir, sigma=8.0)
-    workflow.print()        # each step: done, or why it will run
-    workflow.run(n_jobs=4)  # the steps not done, up to 4 at the same time
+    workflow.print()  # each step: done, or why it will run
+    workflow.run()    # the steps not done, one after the other
+
+No parallel run inside a workflow: to process many subjects at the same time, run one workflow per job (HPC, Slurm).
 """
 
 from __future__ import annotations
@@ -28,7 +30,6 @@ from __future__ import annotations
 import json
 import os
 from abc import ABC, abstractmethod
-from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from pathlib import Path
 from typing import ClassVar
 
@@ -54,8 +55,8 @@ class Workflow(ABC):
     After a successful run, each step is recorded in work_dir/.workflow/<NAME>_<step>.json:
     its description (command line or function call), and the size and modification time of its inputs.
 
-    Dependencies are found from the files: a step that reads a file written by another step runs after it.
-    In steps(), a step must come after the steps it depends on (the order of the list is a valid order of execution).
+    Dependencies are found from the files: a step that reads a file written by another step depends on it.
+    In steps(), a step must come after the steps it depends on: run() runs them in the order of the list.
     """
 
     NAME : ClassVar[str]                  = ""  # e.g. "b1map": the start of the record files, and of the printed lines
@@ -82,108 +83,9 @@ class Workflow(ABC):
 
     def status(self) -> list[tuple[Step, str]]:
         """Each step with what run() will do with it: 'done' (skipped), or why it runs (see the class docstring).
+        Reads the records, writes nothing.
         ValueError if the steps are not valid (same name twice, same output twice, a step before its dependency,
         a command not in TOOLS)."""
-        statuses, dependencies = self._plan()
-        return statuses
-
-    def run(self, n_jobs: int = 1) -> None:
-        """Runs the steps not done, each one when the steps it depends on are finished, up to `n_jobs` at the same time.
-
-        Before running anything:
-          - the steps are checked (see status())
-          - the tools are checked: MissingToolError
-          - every input not written by a step must exist: FileNotFoundError
-        Then:
-          - each step is printed: 'already done', or why it runs ; then its command line (or function call) and output.
-            With n_jobs > 1, the lines of each step start with [step name]
-          - a step that fails: no new step starts, the running ones finish, then the error is raised
-            (a command with exit code not 0: subprocess.CalledProcessError)
-          - a step that ends without writing all its outputs: RuntimeError
-          - a step is recorded only when it succeeded: a failed step runs again next time"""
-        if n_jobs < 1:
-            raise ValueError(f"n_jobs must be >= 1, got {n_jobs}")
-        statuses, dependencies = self._plan()
-        self.check_tools()
-
-        # every input not written by a step must exist (e.g. a raw file moved): before running anything
-        written = {output for step, status in statuses for output in _paths(step.outputs)}
-        missing = [f"{step.name}: {path}" for step, status in statuses for path in _paths(step.inputs) if path not in written and not path.exists()]
-        if missing:
-            raise FileNotFoundError("input not found, and written by no step:\n  " + "\n  ".join(missing))
-
-        self._record_dir.mkdir(parents=True, exist_ok=True)
-        status_of = {step.name: status for step, status in statuses}
-        finished: set[str]   = set()  # the names of the steps done, or run with success
-        pending : list[Step] = []     # the steps to run, in order
-        for step, status in statuses:
-            if status == "done":
-                print(f"{self.NAME} {step.name}: already done: {', '.join(step.outputs.flatten().name)}", flush=True)
-                finished.add(step.name)
-            else:
-                pending.append(step)
-
-        running    : dict[Future[None], Step] = {}
-        first_error: BaseException | None     = None
-        with ThreadPoolExecutor(max_workers=n_jobs) as pool:
-            while pending or running:
-                # start every step whose dependencies are finished, while there is room (and no error)
-                for step in list(pending):
-                    if first_error is not None or len(running) >= n_jobs:
-                        break
-                    if all(dependency in finished for dependency in dependencies[step.name]):
-                        pending.remove(step)
-                        print(f"{self.NAME} {step.name}: {status_of[step.name]}", flush=True)
-                        prefix = f"[{step.name}] " if n_jobs > 1 else ""
-                        running[pool.submit(self._run_step, step, prefix)] = step
-                if not running:  # an error stopped the new steps, and the running ones are finished
-                    break
-                # wait for one step to finish
-                done, _ = wait(running, return_when=FIRST_COMPLETED)
-                for future in done:
-                    step  = running.pop(future)
-                    error = future.exception()
-                    if error is None:
-                        finished.add(step.name)
-                    elif first_error is None:
-                        first_error = error
-        if first_error is not None:
-            raise first_error
-
-    def __repr__(self) -> str:
-        statuses = self.status()
-        n_done   = sum(status == "done" for step, status in statuses)
-        return f"{type(self).__name__}({n_done}/{len(statuses)} steps done, work_dir: {self.work_dir[0]})"
-
-    def header(self) -> list[str]:
-        """The first lines of structure(): the class name and work_dir. A workflow can show more (its inputs, settings)."""
-        return [type(self).__name__, f"work_dir: {self.work_dir[0]}"]
-
-    def structure(self) -> str:
-        """header(), then each step: what run() will do with it, its command line (or function call), its inputs, its outputs.
-        print() shows it in the terminal."""
-        lines = self.header()
-        for number, (step, status) in enumerate(self.status(), start=1):
-            lines.append("")
-            lines.append(f"[{number}] {step.name} : {status}")
-            lines.append(f"    {'$' if isinstance(step, CommandStep) else '>>>'} {step.description()}")
-            lines.append(f"    <- {', '.join(step.inputs .flatten().name) or '-'}")
-            lines.append(f"    -> {', '.join(step.outputs.flatten().name) or '-'}")
-        return "\n".join(lines)
-
-    def print(self) -> None:
-        """Shows structure() in the terminal."""
-        print(self.structure())
-
-    # --- internals -------------------------------------------------------------------------------
-
-    def _record(self, step: Step) -> Path:
-        """The record of a step: its description and the signature of its inputs, at its last successful run."""
-        return self._record_dir / f"{self.NAME}_{step.name}.json"
-
-    def _plan(self) -> tuple[list[tuple[Step, str]], dict[str, list[str]]]:
-        """What status() and run() need: each step with its status, and for each step (by name) the names of the steps
-        it depends on. Reads the records, writes nothing."""
         steps = self.steps()
 
         # 1. check the steps. ValueError: same name twice, same output twice, a step before its dependency,
@@ -230,19 +132,76 @@ class Workflow(ABC):
                 status = f"to redo: {', '.join(rerun)} run{'s' if len(rerun) == 1 else ''} before"
             statuses[step.name] = status
 
-        return [(step, statuses[step.name]) for step in steps], dependencies
+        return [(step, statuses[step.name]) for step in steps]
 
-    def _run_step(self, step: Step, prefix: str) -> None:
-        """Runs ONE step (in a thread of run()): its record is removed first, written again only when it succeeded."""
-        record = self._record(step)
-        record.unlink(missing_ok=True)
-        step.execute(prefix)
-        missing = [path for path in _paths(step.outputs) if not path.exists()]
+    def run(self) -> None:
+        """Runs the steps not done, one after the other, in the order of steps().
+
+        Before running anything:
+          - the steps are checked (see status())
+          - the tools are checked: MissingToolError
+          - every input not written by a step must exist: FileNotFoundError
+        Then, for each step:
+          - printed: 'already done', or why it runs ; then its command line (or function call) and its output
+          - a step that fails raises at once (a command with exit code not 0: subprocess.CalledProcessError):
+            the next steps do not run
+          - a step that ends without writing all its outputs: RuntimeError
+          - a step is recorded only when it succeeded: a failed step runs again next time"""
+        statuses = self.status()
+        self.check_tools()
+
+        # every input not written by a step must exist (e.g. a raw file moved): before running anything
+        written = {output for step, status in statuses for output in _paths(step.outputs)}
+        missing = [f"{step.name}: {path}" for step, status in statuses for path in _paths(step.inputs) if path not in written and not path.exists()]
         if missing:
-            raise RuntimeError(f"{self.NAME} {step.name}: ended without writing {', '.join(map(str, missing))}")
-        record.write_text(json.dumps({"description": step.description(),
-                                      "inputs"     : {str(path): _signature(path) for path in _paths(step.inputs)}},
-                                     indent=2) + "\n")
+            raise FileNotFoundError("input not found, and written by no step:\n  " + "\n  ".join(missing))
+
+        self._record_dir.mkdir(parents=True, exist_ok=True)
+        for step, status in statuses:
+            if status == "done":
+                print(f"{self.NAME} {step.name}: already done: {', '.join(step.outputs.flatten().name)}", flush=True)
+                continue
+            print(f"{self.NAME} {step.name}: {status}", flush=True)
+            record = self._record(step)
+            record.unlink(missing_ok=True)  # removed first, written again only when the step succeeded
+            step.execute()
+            missing = [str(path) for path in _paths(step.outputs) if not path.exists()]
+            if missing:
+                raise RuntimeError(f"{self.NAME} {step.name}: ended without writing {', '.join(missing)}")
+            record.write_text(json.dumps({"description": step.description(),
+                                          "inputs"     : {str(path): _signature(path) for path in _paths(step.inputs)}},
+                                         indent=2) + "\n")
+
+    def __repr__(self) -> str:
+        statuses = self.status()
+        n_done   = sum(status == "done" for step, status in statuses)
+        return f"{type(self).__name__}({n_done}/{len(statuses)} steps done, work_dir: {self.work_dir[0]})"
+
+    def header(self) -> list[str]:
+        """The first lines of structure(): the class name and work_dir. A workflow can show more (its inputs, settings)."""
+        return [type(self).__name__, f"work_dir: {self.work_dir[0]}"]
+
+    def structure(self) -> str:
+        """header(), then each step: what run() will do with it, its command line (or function call), its inputs, its outputs.
+        print() shows it in the terminal."""
+        lines = self.header()
+        for number, (step, status) in enumerate(self.status(), start=1):
+            lines.append("")
+            lines.append(f"[{number}] {step.name} : {status}")
+            lines.append(f"    {'$' if isinstance(step, CommandStep) else '>>>'} {step.description()}")
+            lines.append(f"    <- {', '.join(step.inputs .flatten().name) or '-'}")
+            lines.append(f"    -> {', '.join(step.outputs.flatten().name) or '-'}")
+        return "\n".join(lines)
+
+    def print(self) -> None:
+        """Shows structure() in the terminal."""
+        print(self.structure())
+
+    # --- internals -------------------------------------------------------------------------------
+
+    def _record(self, step: Step) -> Path:
+        """The record of a step: its description and the signature of its inputs, at its last successful run."""
+        return self._record_dir / f"{self.NAME}_{step.name}.json"
 
 
 ###############################################################################

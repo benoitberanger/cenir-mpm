@@ -46,8 +46,8 @@ class Step(ABC):
         """The text recorded after a successful run, and compared at the next one: a different text -> run again."""
 
     @abstractmethod
-    def execute(self, prefix: str = "") -> None:
-        """Does the work, writes the outputs. `prefix`: put before each printed line (steps running in parallel)."""
+    def execute(self) -> None:
+        """Does the work, writes the outputs."""
 
 
 ###############################################################################
@@ -63,11 +63,11 @@ class CommandStep(Step):
         """The command line as typed in a terminal (quoted where needed)."""
         return shlex.join(self.command)
 
-    def execute(self, prefix: str = "") -> None:
-        """Runs the command: prints the command line, then its output (stdout and stderr) as it comes, each line after `prefix`.
+    def execute(self) -> None:
+        """Runs the command: prints the command line, then its output (stdout and stderr) as it comes.
         The output is printed by Python, so it is shown in the VS Code debug console or Jupyter too (like PathList.run).
         Unlike PathList.run, a failure is NOT ignored: exit code not 0 -> subprocess.CalledProcessError."""
-        print(f"{prefix}$ {self.description()}", flush=True)
+        print(f"$ {self.description()}", flush=True)
         with subprocess.Popen(self.command,
                               stdout  = subprocess.PIPE,
                               stderr  = subprocess.STDOUT,   # errors with the normal output
@@ -77,7 +77,7 @@ class CommandStep(Step):
                               ) as process:
             assert process.stdout is not None  # for mypy: stdout=PIPE gives a stream
             for line in process.stdout:
-                print(f"{prefix}{line}", end="", flush=True)
+                print(line, end="", flush=True)
         if process.returncode != 0:
             raise subprocess.CalledProcessError(process.returncode, self.command)
 
@@ -108,7 +108,7 @@ class PythonStep(Step):
         arguments = ", ".join(f"{name}={value!r}" for name, value in self.kwargs.items())
         return f"{self.function.__module__}.{self.function.__qualname__}({arguments})"
 
-    def execute(self, prefix: str = "") -> None:
+    def execute(self) -> None:
         """Prints the call, then calls the function."""
-        print(f"{prefix}>>> {self.description()}", flush=True)
+        print(f">>> {self.description()}", flush=True)
         self.function(**self.kwargs)

@@ -134,8 +134,8 @@ B1mapPreprocessing(b1map=mpm_file, target=mpm_file, work_dir="/data/work", scale
 check_tools(["fslmaths"])                                                              # type: ignore[arg-type]  # {package: [command, ...]}
 check_tools({"FSL": "fslmaths"})                                                       # type: ignore[dict-item] # a list, even for 1 command
 assert_type(b1prep.status()                         , list[tuple[Step, str]])
-assert_type(b1prep.run(n_jobs=4)                    , None)
-b1prep.run(n_jobs="4")                                                                 # type: ignore[arg-type]  # an int
+assert_type(b1prep.run()                            , None)
+b1prep.run(n_jobs=4)                                                                   # type: ignore[call-arg]  # no parallel run: one workflow per Slurm job
 
 
 # --- cenir.workflow: a workflow of its own ----------------------------------------------------------

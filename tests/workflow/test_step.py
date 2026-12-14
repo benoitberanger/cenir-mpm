@@ -46,11 +46,6 @@ class TestCommandStep:
         make_echo_step("hello world").execute()
         assert capsys.readouterr().out == "$ echo 'hello world'\nhello world\n"
 
-    def test_execute_prefix(self, capsys):
-        """Steps in parallel: each line starts with the name of its step."""
-        make_echo_step("hello").execute(prefix="[smooth] ")
-        assert capsys.readouterr().out == "[smooth] $ echo hello\n[smooth] hello\n"
-
     def test_execute_failure_raises(self):
         """Unlike PathList.run: a failing step must stop the workflow."""
         step = CommandStep(name="step", command=["false"], inputs=PathList(), outputs=PathList())
@@ -80,9 +75,9 @@ class TestPythonStep:
     def test_execute(self, tmp_path, capsys):
         """Prints the call, then calls the function."""
         step = make_python_step(PathList(tmp_path / "out.txt"))
-        step.execute(prefix="[step] ")
+        step.execute()
         assert (tmp_path / "out.txt").read_text() == "hellohello"
-        assert capsys.readouterr().out == f"[step] >>> {step.description()}\n"
+        assert capsys.readouterr().out == f">>> {step.description()}\n"
 
 
 # --- helpers --------------------------------------------------------------------------------------

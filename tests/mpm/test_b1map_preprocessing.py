@@ -1,6 +1,6 @@
 """B1mapPreprocessing: the B1+ field registered onto a target, resliced, scaled, smoothed (ANTs).
 
-The engine (status, records, parallel run, errors) is tested in tests/workflow: here, what is specific to the B1 map.
+The engine (status, records, errors) is tested in tests/workflow: here, what is specific to the B1 map.
 """
 import shutil
 import subprocess
@@ -259,7 +259,7 @@ class TestRun:
 
     def test_failed_step_runs_again(self, tmp_path, fake_tools, fake_run, monkeypatch):
         """A command that fails: CalledProcessError, the next steps do not run, the failed step runs again next time."""
-        def fail(step, prefix=""):
+        def fail(step):
             raise subprocess.CalledProcessError(1, step.command)
 
         make_b1prep_on_disk(tmp_path, scale=1/1000).run()
@@ -270,7 +270,7 @@ class TestRun:
 
     def test_output_not_written_raises(self, tmp_path, fake_tools, monkeypatch):
         """A command that ends 'well' but without its output: stop, the next step would fail anyway."""
-        monkeypatch.setattr(CommandStep, "execute", lambda step, prefix="": None)
+        monkeypatch.setattr(CommandStep, "execute", lambda step: None)
         with pytest.raises(RuntimeError, match="b1map register: ended without writing .*b1map_mag_to_target_0GenericAffine.mat"):
             make_b1prep_on_disk(tmp_path).run()
 
@@ -420,7 +420,7 @@ def fake_run(monkeypatch):
     its step (files holding the command line). Gives the list of the commands run."""
     commands: list[list[str]] = []
 
-    def run(step: CommandStep, prefix: str = "") -> None:
+    def run(step: CommandStep) -> None:
         command = step.command
         commands.append(command)
         for argument in command:  # every output of the step is an argument (antsRegistration: inside `[prefix,warped]`)
