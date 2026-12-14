@@ -25,7 +25,7 @@ from ._pathlist_helpers import (
     _apply,
     _apply_path,
     _as_strings,
-    _check_count,
+    _check_int_or_none,
     _common_dir,
     _command_args,
     _copy_path_docstrings,
@@ -684,7 +684,7 @@ class PathList(MutableSequence[Item]):
         otherwise a file (a path that does not exist counts as a file).
         A path given several times is drawn once, with '(x2)'.
         Relative and absolute paths side by side: one tree for each kind, and one summary for both."""
-        _check_count("max_items", max_items)
+        _check_int_or_none("max_items", max_items)
         print(_tree(_flatten(self), max_items))
 
     def structure(self, max_items: int | None = None) -> str:
@@ -697,7 +697,7 @@ class PathList(MutableSequence[Item]):
         An empty group (e.g. from gfile(missing_ok=True)) gets one line: '(empty group)'.
         A path given several times is marked '(x2)' on each of its lines.
         Relative and absolute paths side by side: no common root, the paths are written as they are."""
-        _check_count("max_items", max_items)
+        _check_int_or_none("max_items", max_items)
         return _structure(self, max_items)
 
     def print(self, max_items: int | None = None) -> None:

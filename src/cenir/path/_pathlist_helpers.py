@@ -80,7 +80,7 @@ def _search_levels(pathlist     : P,
 
 def _check_search_args(n: int | None, missing_ok: bool, on_unexpected: OnUnexpected) -> str:
     """Checks the arguments of gdir() / gfile() ; gives on_unexpected in lower case: "Error" -> "error"."""
-    _check_count("n", n)
+    _check_int_or_none("n", n)
     if not isinstance(missing_ok, bool):
         raise TypeError(f"missing_ok must be a bool, not {type(missing_ok).__name__}")
     if not isinstance(on_unexpected, str):
@@ -90,9 +90,12 @@ def _check_search_args(n: int | None, missing_ok: bool, on_unexpected: OnUnexpec
         raise ValueError(f"on_unexpected must be one of {get_args(OnUnexpected)} (any case), got {on_unexpected!r}")
     return action
 
-def _check_count(name: str, value: int | None) -> None:
-    """A number of items (gdir() / gfile() `n`, tree() / structure() `max_items`): None, or an int >= 0.
-    TypeError for another type (a bool too, though it is an int in Python) ; ValueError for a negative int."""
+def _check_int_or_none(name: str, value: int | None) -> None:
+    """Checks an argument that is None, or an int >= 0 (a number of items): gdir() / gfile() `n`, tree() / structure() `max_items`.
+        _check_int_or_none("n", None)   ok          _check_int_or_none("n", "2")   TypeError: n must be an int or None, not str
+        _check_int_or_none("n", 2)      ok          _check_int_or_none("n", True)  TypeError (a bool is an int in Python: refused)
+                                                    _check_int_or_none("n", -1)    ValueError: n must be >= 0, got -1
+    `name`: the argument name, for the message."""
     if value is None:
         return
     if not isinstance(value, int) or isinstance(value, bool):
