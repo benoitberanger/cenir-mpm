@@ -9,7 +9,6 @@ from pathlib import Path
 import pytest
 
 # the thing to test
-import cenir.workflow.step
 from cenir.mpm      import B1mapContainer, B1mapPreprocessing
 from cenir.path     import PathList
 from cenir.workflow import CommandStep, MissingToolError, Workflow
@@ -261,18 +260,18 @@ class TestRun:
 
     def test_failed_step_runs_again(self, tmp_path, fake_tools, fake_run, monkeypatch):
         """A command that fails: CalledProcessError, the next steps do not run, the failed step runs again next time."""
-        def fail(command, prefix=""):
-            raise subprocess.CalledProcessError(1, command)
+        def fail(step, prefix=""):
+            raise subprocess.CalledProcessError(1, step.command)
 
         make_b1prep_on_disk(tmp_path, scale=1/1000).run()
-        monkeypatch.setattr(cenir.workflow.step, "_run", fail)
+        monkeypatch.setattr(CommandStep, "execute", fail)
         with pytest.raises(subprocess.CalledProcessError):
             make_b1prep_on_disk(tmp_path, scale=1/800).run()
         assert statuses(make_b1prep_on_disk(tmp_path, scale=1/800))["scale"] == "to redo: no record"
 
     def test_output_not_written_raises(self, tmp_path, fake_tools, monkeypatch):
         """A command that ends 'well' but without its output: stop, the next step would fail anyway."""
-        monkeypatch.setattr(cenir.workflow.step, "_run", lambda command, prefix="": None)
+        monkeypatch.setattr(CommandStep, "execute", lambda step, prefix="": None)
         with pytest.raises(RuntimeError, match="b1map register: ended without writing .*b1map_mag_to_target_0GenericAffine.mat"):
             make_b1prep_on_disk(tmp_path).run()
 
@@ -418,16 +417,17 @@ def fake_tools(tmp_path, monkeypatch):
 
 @pytest.fixture
 def fake_run(monkeypatch):
-    """Replaces _run (the real command runner): records each command, and writes the outputs of its step (empty files).
-    Gives the list of the commands run."""
+    """Replaces CommandStep.execute (which runs the real command): records each command, and writes the outputs of
+    its step (files holding the command line). Gives the list of the commands run."""
     commands: list[list[str]] = []
 
-    def run(command: list[str], prefix: str = "") -> None:
+    def run(step: CommandStep, prefix: str = "") -> None:
+        command = step.command
         commands.append(command)
         for argument in command:  # every output of the step is an argument (antsRegistration: inside `[prefix,warped]`)
             for path in argument.strip("[]").split(","):
                 if Path(path).parent.name == "work" and path.endswith((".nii", "_")):
                     Path(path if path.endswith(".nii") else path + "0GenericAffine.mat").write_text(" ".join(command))
 
-    monkeypatch.setattr(cenir.workflow.step, "_run", run)
+    monkeypatch.setattr(CommandStep, "execute", run)
     return commands

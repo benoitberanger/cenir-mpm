@@ -5,7 +5,6 @@ from pathlib import Path
 import pytest
 
 # the thing to test
-import cenir.workflow.step
 from cenir.path     import PathList
 from cenir.workflow import CommandStep, PythonStep, Step
 
@@ -42,7 +41,18 @@ class TestCommandStep:
         assert (tmp_path / "out.txt").exists()
         assert capsys.readouterr().out == f"$ touch {tmp_path / 'out.txt'}\n"
 
+    def test_execute_prints_the_output(self, capsys):
+        """The command line, then the output of the command."""
+        make_echo_step("hello world").execute()
+        assert capsys.readouterr().out == "$ echo 'hello world'\nhello world\n"
+
+    def test_execute_prefix(self, capsys):
+        """Steps in parallel: each line starts with the name of its step."""
+        make_echo_step("hello").execute(prefix="[smooth] ")
+        assert capsys.readouterr().out == "[smooth] $ echo hello\n[smooth] hello\n"
+
     def test_execute_failure_raises(self):
+        """Unlike PathList.run: a failing step must stop the workflow."""
         step = CommandStep(name="step", command=["false"], inputs=PathList(), outputs=PathList())
         with pytest.raises(subprocess.CalledProcessError):
             step.execute()
@@ -75,25 +85,6 @@ class TestPythonStep:
         assert capsys.readouterr().out == f"[step] >>> {step.description()}\n"
 
 
-# --- _run: the command runner ---------------------------------------------------------------------
-
-class TestRunCommand:
-
-    def test_output_printed(self, capsys):
-        cenir.workflow.step._run(["echo", "hello world"])
-        assert capsys.readouterr().out == "$ echo 'hello world'\nhello world\n"
-
-    def test_prefix(self, capsys):
-        """Steps in parallel: each line starts with the name of its step."""
-        cenir.workflow.step._run(["echo", "hello"], prefix="[smooth] ")
-        assert capsys.readouterr().out == "[smooth] $ echo hello\n[smooth] hello\n"
-
-    def test_failure_raises(self):
-        """Unlike PathList.run: a failing step must stop the workflow."""
-        with pytest.raises(subprocess.CalledProcessError):
-            cenir.workflow.step._run(["false"])
-
-
 # --- helpers --------------------------------------------------------------------------------------
 
 def make_command_step() -> CommandStep:
@@ -101,6 +92,10 @@ def make_command_step() -> CommandStep:
                        command = ["SmoothImage", "3", "/data/dir1/in.nii", "8.0", "/data/dir2/out.nii", "1"],
                        inputs  = PathList("/data/dir1/in.nii"),
                        outputs = PathList("/data/dir2/out.nii"))
+
+
+def make_echo_step(text: str) -> CommandStep:
+    return CommandStep(name="echo", command=["echo", text], inputs=PathList(), outputs=PathList())
 
 
 def make_python_step(output: PathList) -> PythonStep:
