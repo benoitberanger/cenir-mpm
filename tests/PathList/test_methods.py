@@ -480,7 +480,7 @@ class TestSymlinkTree:
     def test_destination_as_pathlist_of_several_paths_raises(self, session, tmp_path):
         """ONE destination only: a PathList of 2 paths is refused, nothing is created."""
         bold_dir = PathList(session).gdir(Dir.BOLD)
-        with pytest.raises(ValueError, match="needs ONE destination"):
+        with pytest.raises(ValueError, match=r"^symlink_tree\(\) destination: expected 1 path, got 2"):
             bold_dir.symlink_tree(PathList([tmp_path / "run1", tmp_path / "run2"]))
         assert (tmp_path / "run1").exists() is False
         assert (tmp_path / "run2").exists() is False

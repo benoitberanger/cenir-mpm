@@ -156,7 +156,7 @@ class Workflow(ABC):
         self._record_dir.mkdir(parents=True, exist_ok=True)
         for step, status in statuses:
             if status == "done":
-                print(f"{self.NAME} {step.name}: already done: {', '.join(step.outputs.flatten().name)}", flush=True)
+                print(f"{self.NAME} {step.name}: already done: {_names(step.outputs)}", flush=True)
                 continue
             print(f"{self.NAME} {step.name}: {status}", flush=True)
             record = self._record(step)
@@ -186,8 +186,8 @@ class Workflow(ABC):
             lines.append("")
             lines.append(f"[{number}] {step.name} : {status}")
             lines.append(f"    {'$' if isinstance(step, CommandStep) else '>>>'} {step.description()}")
-            lines.append(f"    <- {', '.join(step.inputs .flatten().name) or '-'}")
-            lines.append(f"    -> {', '.join(step.outputs.flatten().name) or '-'}")
+            lines.append(f"    <- {_names(step.inputs ) or '-'}")
+            lines.append(f"    -> {_names(step.outputs) or '-'}")
         return "\n".join(lines)
 
     def print(self) -> None:
@@ -204,6 +204,11 @@ class Workflow(ABC):
 ###############################################################################
 # internals
 ###############################################################################
+
+def _names(pathlist: PathList) -> str:
+    """The file names, groups removed, e.g. 'b1map_3_field_scaled.nii, b1map_4_field_smoothed.nii' ; '' for none."""
+    return ", ".join(path.name for path in pathlist.paths())
+
 
 def _signature(path: Path) -> list[int] | None:
     """What says that a file changed: [size, modification time in ns] ; None when it does not exist."""

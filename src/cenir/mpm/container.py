@@ -17,7 +17,6 @@ Typical use:
 from __future__ import annotations
 
 import json
-import os
 from collections.abc import Callable, Sized
 from enum import StrEnum
 from pathlib import Path
@@ -69,7 +68,7 @@ class MagPhaseContainer(Generic[T]):
         return len(self.m)
 
     def __repr__(self) -> str:
-        return f"MagPhaseContainer(m: {type(self.m).__name__} of {len(self.m)}, p: {type(self.p).__name__} of {len(self.p)})"
+        return f"MagPhaseContainer(m: {_type_and_length(self.m)}, p: {_type_and_length(self.p)})"
 
     def structure(self) -> str:
         """Magnitude and phase side by side, one line per echo ([i] is both .m[i] and .p[i]).
@@ -84,8 +83,8 @@ class MagPhaseContainer(Generic[T]):
             return _side_by_side(self.m, self.p)
         return "\n".join([
             f"MagPhaseContainer: {len(self)} echoes",
-            f"m: {type(self.m).__name__} of {len(self.m)}",
-            f"p: {type(self.p).__name__} of {len(self.p)}",
+            f"m: {_type_and_length(self.m)}",
+            f"p: {_type_and_length(self.p)}",
         ])
 
     def print(self) -> None:
@@ -248,7 +247,7 @@ class B1mapContainer:
         self.field: PathList = field  # B1+ field
 
     def __repr__(self) -> str:
-        return f"B1mapContainer(mag: {type(self.mag).__name__} of {len(self.mag)}, field: {type(self.field).__name__} of {len(self.field)})"
+        return f"B1mapContainer(mag: {_type_and_length(self.mag)}, field: {_type_and_length(self.field)})"
 
     def structure(self) -> str:
         """The root once, then the magnitude and the field, relative to it. print() shows it in the terminal.
@@ -258,8 +257,8 @@ class B1mapContainer:
         if not (isinstance(self.mag, PathList) and isinstance(self.field, PathList)):
             return "\n".join([
                 "B1mapContainer",
-                f"mag  : {type(self.mag  ).__name__} of {len(self.mag  )}",
-                f"field: {type(self.field).__name__} of {len(self.field)}",
+                f"mag  : {_type_and_length(self.mag  )}",
+                f"field: {_type_and_length(self.field)}",
             ])
         return _b1map_lines(self.mag, self.field)
 
@@ -339,15 +338,11 @@ def _side_by_side(m: PathList, p: PathList) -> str:
     n_echo  = max(len(m_paths), len(p_paths))
 
     # 2. where they are: the dir of each column, and the root of both
-    m_dir: Path | None
-    p_dir: Path | None
-    root : Path | None
-    try:
-        m_dir = _common_dir(m_paths)
-        p_dir = _common_dir(p_paths)
-        root  = Path(os.path.commonpath([column_dir for column_dir in (m_dir, p_dir) if column_dir is not None]))
-    except ValueError:  # relative and absolute paths mixed: no common dir -> full paths, no root, no dir line
-        m_dir = p_dir = root = None
+    m_dir = m.common_dir()
+    p_dir = p.common_dir()
+    root  = (m + p).common_dir()
+    if root is None:  # relative and absolute paths mixed: no common dir -> full paths, no root, no dir line
+        m_dir = p_dir = None
 
     # 3. the table: labels, dirs (only when they differ: dcm2niix ; BIDS: one dir, the root), then one row per echo
     table = [["", "magnitude", "phase"]]
@@ -375,12 +370,7 @@ def _b1map_lines(mag: PathList, field: PathList) -> str:
         mag  : S36_b1map_3DREAM/S36_b1map_3DREAM.nii        <- relative to the root ; '-' when there is no file
         field: S38_b1map_3DREAM_relB1/S38_b1map_3DREAM_relB1.nii
     """
-    paths = mag.paths() + field.paths()
-    root: Path | None
-    try:
-        root = _common_dir(paths)
-    except ValueError:  # relative and absolute paths mixed: no common dir -> full paths, no root
-        root = None
+    root  = (mag + field).common_dir()  # None: relative and absolute paths mixed -> full paths, no root
     lines = ["B1mapContainer"]
     if root is not None:
         lines.append(f"root : {root}")
@@ -390,17 +380,15 @@ def _b1map_lines(mag: PathList, field: PathList) -> str:
     return "\n".join(lines)
 
 
+def _type_and_length(value: Sized) -> str:
+    """e.g. 'PathList of 6': what a part of a container holds, without showing it."""
+    return f"{type(value).__name__} of {len(value)}"
+
+
 def _relative(path: Path, root: Path | None) -> str:
     """The path relative to the root ; the full path when there is no root."""
     if root is None: return str(path)
     return str(path.relative_to(root))
-
-
-def _common_dir(paths: list[Path]) -> Path | None:
-    """The common dir of the files: their dir when they are all in ONE dir ; None for no file.
-    ValueError when relative and absolute paths are mixed (os.path.commonpath)."""
-    if not paths: return None
-    return Path(os.path.commonpath([path.parent for path in paths]))
 
 
 def _file_cell(paths: list[Path], i: int, column_dir: Path | None) -> str:

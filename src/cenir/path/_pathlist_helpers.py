@@ -15,7 +15,6 @@ import inspect
 import os
 import re
 import shlex
-import subprocess
 import warnings
 from collections import Counter
 from collections.abc import Callable, Iterable
@@ -81,10 +80,7 @@ def _search_levels(pathlist     : P,
 
 def _check_search_args(n: int | None, missing_ok: bool, on_unexpected: OnUnexpected) -> str:
     """Checks the arguments of gdir() / gfile() ; gives on_unexpected in lower case: "Error" -> "error"."""
-    if n is not None and (not isinstance(n, int) or isinstance(n, bool)):  # a bool is refused, though it is an int in Python
-        raise TypeError(f"n must be an int or None, not {type(n).__name__}")
-    if n is not None and n < 0:
-        raise ValueError(f"n must be >= 0, got {n}")
+    _check_count("n", n)
     if not isinstance(missing_ok, bool):
         raise TypeError(f"missing_ok must be a bool, not {type(missing_ok).__name__}")
     if not isinstance(on_unexpected, str):
@@ -93,6 +89,16 @@ def _check_search_args(n: int | None, missing_ok: bool, on_unexpected: OnUnexpec
     if action not in get_args(OnUnexpected):
         raise ValueError(f"on_unexpected must be one of {get_args(OnUnexpected)} (any case), got {on_unexpected!r}")
     return action
+
+def _check_count(name: str, value: int | None) -> None:
+    """A number of items (gdir() / gfile() `n`, tree() / structure() `max_items`): None, or an int >= 0.
+    TypeError for another type (a bool too, though it is an int in Python) ; ValueError for a negative int."""
+    if value is None:
+        return
+    if not isinstance(value, int) or isinstance(value, bool):
+        raise TypeError(f"{name} must be an int or None, not {type(value).__name__}")
+    if value < 0:
+        raise ValueError(f"{name} must be >= 0, got {value}")
 
 def _compile(pattern: Pattern) -> list[re.Pattern[str]]:
     """One regex -> [regex] ; a list of regex -> all of them (a name matching ANY of them is found: OR)."""
@@ -310,26 +316,6 @@ def _with_paths(args: list[str], paths: list[Path]) -> list[str]:
             path_args.append(arg)
     return path_args
 
-def _run_args(path_args: list[str]) -> None:
-    """Runs ONE command (its paths already in it, see _with_paths).
-    Prints the command line first, then the output of the command, line by line, as it comes. A non-zero exit code is ignored.
-
-    The output is read here and printed by Python (not written directly by the command): so it is shown wherever
-    print() is shown, e.g. the VS Code debug console or Jupyter, which do not show what a command writes directly.
-    Its errors (stderr) are printed with its normal output, in the order they come."""
-    print(f"$ {shlex.join(path_args)}", flush=True)
-    with subprocess.Popen(path_args,
-                          stdout  = subprocess.PIPE,
-                          stderr  = subprocess.STDOUT,   # errors with the normal output
-                          text    = True,
-                          errors  = "replace",           # bytes that are not text: shown as '?' instead of an error
-                          bufsize = 1,                   # line by line
-                          ) as process:
-        assert process.stdout is not None  # for mypy: stdout=PIPE gives a stream
-        for line in process.stdout:
-            print(line, end="", flush=True)
-    # the exit code is ignored: with each=True, the next paths are still done
-
 
 # --- flatten() tree() structure() count -----------------------------------------------------------
 
@@ -343,16 +329,11 @@ def _flatten(pathlist: PathList) -> list[Path]:
             flat_paths.extend(_flatten(item))
     return flat_paths
 
-def _check_max_items(max_items: int | None) -> None:
-    """tree() / structure() / print(): max_items is None (show all), or an int >= 0."""
-    if max_items is not None and (not isinstance(max_items, int) or isinstance(max_items, bool)):
-        raise TypeError(f"max_items must be an int or None, not {type(max_items).__name__}")
-    if max_items is not None and max_items < 0:
-        raise ValueError(f"max_items must be >= 0, got {max_items}")
-
-def _root(flat_paths: list[Path]) -> Path | None:
-    """The common parent dir of `flat_paths` (at least one), or None when relative and absolute paths are mixed.
+def _common_dir(flat_paths: list[Path]) -> Path | None:
+    """The common parent dir of `flat_paths` (common_dir()), or None: no path, or relative and absolute paths mixed.
     When the common path is one of the paths (e.g. only ONE path), its parent: a path is never its own root."""
+    if not flat_paths:
+        return None
     n_absolute = sum(path.is_absolute() for path in flat_paths)
     if 0 < n_absolute < len(flat_paths):
         return None
@@ -393,8 +374,8 @@ def _one_tree(flat_paths: list[Path], max_items: int | None) -> tuple[str, int, 
     """One tree: all the paths are absolute, or all are relative (so they have a common root).
     Gives (the drawing, number of directories, number of files), the root not counted, like the `tree` command.
     A path given several times is drawn once, with '(x2)'. More than `max_items` entries in a dir: '... N more'."""
-    root  = _root(flat_paths)
-    assert root is not None  # all absolute or all relative: there is a common root
+    root  = _common_dir(flat_paths)
+    assert root is not None  # at least one path, all absolute or all relative: there is a common root
     times = Counter(flat_paths)
 
     nodes: Tree = {}
@@ -448,7 +429,7 @@ def _structure(pathlist: PathList, max_items: int | None) -> str:
         return f"{type(pathlist).__name__}: empty"
 
     flat_paths = _flatten(pathlist)
-    root       = _root(flat_paths) if flat_paths else None
+    root       = _common_dir(flat_paths)
     times      = Counter(flat_paths)
     lines      = [f"{type(pathlist).__name__}: {_structure_counts(pathlist, flat_paths)}"]
     if root is not None:

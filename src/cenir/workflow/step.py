@@ -25,7 +25,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from cenir.path import PathList
+from cenir.command import run_command
+from cenir.path    import PathList
 
 __all__ = ["Step", "CommandStep", "PythonStep"]  # public API
 
@@ -64,22 +65,11 @@ class CommandStep(Step):
         return shlex.join(self.command)
 
     def execute(self) -> None:
-        """Runs the command: prints the command line, then its output (stdout and stderr) as it comes.
-        The output is printed by Python, so it is shown in the VS Code debug console or Jupyter too (like PathList.run).
+        """Runs the command: prints the command line, then its output (stdout and stderr) as it comes (see run_command).
         Unlike PathList.run, a failure is NOT ignored: exit code not 0 -> subprocess.CalledProcessError."""
-        print(f"$ {self.description()}", flush=True)
-        with subprocess.Popen(self.command,
-                              stdout  = subprocess.PIPE,
-                              stderr  = subprocess.STDOUT,   # errors with the normal output
-                              text    = True,
-                              errors  = "replace",           # bytes that are not text: shown as '?' instead of an error
-                              bufsize = 1,                   # line by line
-                              ) as process:
-            assert process.stdout is not None  # for mypy: stdout=PIPE gives a stream
-            for line in process.stdout:
-                print(line, end="", flush=True)
-        if process.returncode != 0:
-            raise subprocess.CalledProcessError(process.returncode, self.command)
+        exit_code = run_command(self.command)
+        if exit_code != 0:
+            raise subprocess.CalledProcessError(exit_code, self.command)
 
 
 ###############################################################################

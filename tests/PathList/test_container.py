@@ -151,6 +151,36 @@ class TestSingle:
             PathList().single("target")
 
 
+class TestCommonDir:
+    """common_dir(): the deepest dir containing all the paths (the `root` of structure() and tree())."""
+
+    def test_files_of_one_dir(self):
+        assert PathList(["/data/dir1/mag.nii", "/data/dir1/pha.nii"]).common_dir() == Path("/data/dir1")
+
+    def test_files_of_2_dirs(self):
+        assert PathList(["/data/dir1/mag.nii", "/data/dir2/pha.nii"]).common_dir() == Path("/data")
+
+    def test_one_path_gives_its_parent(self):
+        """A path is never its own common dir."""
+        assert PathList("/data/dir1/mag.nii").common_dir() == Path("/data/dir1")
+
+    def test_a_path_inside_another(self):
+        """The common path is one of the paths: its parent."""
+        assert PathList(["/data/dir1", "/data/dir1/mag.nii"]).common_dir() == Path("/data")
+
+    def test_groups_do_not_matter(self):
+        assert PathList([["/data/dir1/mag.nii"], ["/data/dir2/pha.nii"]]).common_dir() == Path("/data")
+
+    def test_relative_paths(self):
+        assert PathList(["dir1/mag.nii", "dir1/pha.nii"]).common_dir() == Path("dir1")
+
+    def test_empty_gives_none(self):
+        assert PathList().common_dir() is None
+
+    def test_relative_and_absolute_mixed_gives_none(self):
+        assert PathList(["/data/dir1/mag.nii", "dir1/pha.nii"]).common_dir() is None
+
+
 class TestDisplay:
     """repr(), tree(), structure() and print()."""
 
