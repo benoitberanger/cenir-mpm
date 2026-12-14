@@ -1,8 +1,8 @@
 """External tools (ANTs, FSL, AFNI, ...): check they are in the PATH before a preprocessing writes anything.
 
-    check_tools({"antsRegistration": "ANTs", "fslmaths": "FSL", "3dcalc": "AFNI"})
+    check_tools({"ANTs": ["antsRegistration", "SmoothImage"], "FSL": ["fslmaths"], "AFNI": ["3dcalc"]})
 
-Each preprocessing lists the tools it calls in its TOOLS attribute, and checks them first in run().
+Each workflow lists the tools it calls in its TOOLS attribute, and checks them first in run().
 """
 
 import shutil
@@ -14,19 +14,31 @@ class MissingToolError(RuntimeError):
     """One or several external tools are not found in the PATH (see check_tools)."""
 
 
-def check_tools(tools: dict[str, str]) -> None:
-    """Checks that each tool is in the PATH. `tools`: {command: package}, the package is only for the message.
+def check_tools(tools: dict[str, list[str]]) -> None:
+    """Checks that each command is in the PATH. `tools`: {package: [command, ...]}, always a list, even for 1 command.
 
-        check_tools({"antsRegistration": "ANTs", "SmoothImage": "ANTs"})
+        check_tools({"ANTs": ["antsRegistration", "SmoothImage"], "FSL": ["fslmaths"]})
 
-    MissingToolError if one or several are missing: ONE error that lists them all, e.g.
-        2 tools not found in the PATH: antsRegistration (ANTs), SmoothImage (ANTs)
-        install them, or load their module (e.g. `module load ANTs`), then check with `which antsRegistration`"""
-    missing = [command for command in tools if shutil.which(command) is None]
+    MissingToolError if one or several are missing: ONE error that lists them all, by package, e.g.
+        2 tools not found in the PATH: ANTs (SmoothImage), FSL (fslmaths)
+        install them, or load their module (e.g. `module load ANTs`), then check with `which SmoothImage`
+    TypeError if the commands of a package are a str, not a list: {"FSL": "fslmaths"} would check f, s, l, ..."""
+    for package, commands in tools.items():
+        if isinstance(commands, str):
+            raise TypeError(f"the commands of {package} must be a list, even for one: {{{package!r}: [{commands!r}]}}")
+
+    missing: dict[str, list[str]] = {}  # {package: [missing command, ...]}
+    for package, commands in tools.items():
+        for command in commands:
+            if shutil.which(command) is None:
+                missing.setdefault(package, []).append(command)
     if not missing:
         return
-    listed   = ", ".join(f"{command} ({tools[command]})" for command in missing)
-    packages = sorted(set(tools[command] for command in missing))
-    raise MissingToolError(f"{len(missing)} tool{'s' if len(missing) > 1 else ''} not found in the PATH: {listed}\n"
-                           f"install them, or load their module (e.g. `module load {packages[0]}`), "
-                           f"then check with `which {missing[0]}`")
+
+    n_missing     = sum(len(commands) for commands in missing.values())
+    listed        = ", ".join(f"{package} ({', '.join(commands)})" for package, commands in missing.items())
+    first_package = next(iter(missing))
+    first_command = missing[first_package][0]
+    raise MissingToolError(f"{n_missing} tool{'s' if n_missing > 1 else ''} not found in the PATH: {listed}\n"
+                           f"install them, or load their module (e.g. `module load {first_package}`), "
+                           f"then check with `which {first_command}`")

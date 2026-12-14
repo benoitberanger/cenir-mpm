@@ -282,7 +282,7 @@ class TestTools:
         monkeypatch.setenv("PATH", str(tmp_path))  # an empty dir: no tool
         out      = tmp_path / "work" / "out.txt"
         workflow = TouchWorkflow(tmp_path / "work", [CommandStep(name="touch", command=["touch", str(out)], inputs=PathList(), outputs=PathList(out))])
-        with pytest.raises(MissingToolError, match=r"touch \(coreutils\)"):
+        with pytest.raises(MissingToolError, match=r"coreutils \(touch\)"):
             workflow.run()
         assert not (tmp_path / "work").exists()
 
@@ -373,7 +373,7 @@ class ToyWorkflow(Workflow):
 
 
 class TouchWorkflow(ToyWorkflow):
-    TOOLS = {"touch": "coreutils"}
+    TOOLS = {"coreutils": ["touch"]}
 
 
 class NoNameWorkflow(Workflow):

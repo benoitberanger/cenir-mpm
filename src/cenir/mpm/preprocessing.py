@@ -59,12 +59,7 @@ class B1mapPreprocessing(Workflow):
     """
 
     NAME  = "b1map"
-    TOOLS = {
-        "antsRegistration"   : "ANTs",
-        "antsApplyTransforms": "ANTs",
-        "ImageMath"          : "ANTs",
-        "SmoothImage"        : "ANTs",
-    }
+    TOOLS = {"ANTs": ["antsRegistration", "antsApplyTransforms", "ImageMath", "SmoothImage"]}
 
     def __init__(self,
                  b1map        : B1mapContainer,

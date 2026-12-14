@@ -127,11 +127,12 @@ assert_type(b1prep.result                           , PathList)
 assert_type(b1prep.transform                        , PathList)
 assert_type(b1prep.steps()                          , list[Step])
 assert_type(b1prep.run()                            , None)
-assert_type(check_tools({"fslmaths": "FSL"})        , None)
+assert_type(check_tools({"FSL": ["fslmaths"]})      , None)
 
 B1mapPreprocessing(b1map=b1map, target=mpm_file[0:1], work_dir="/data/work")          # type: ignore[call-arg]  # scale is missing
 B1mapPreprocessing(b1map=mpm_file, target=mpm_file, work_dir="/data/work", scale=1.0) # type: ignore[arg-type]  # a B1mapContainer, not a PathList
-check_tools(["fslmaths"])                                                              # type: ignore[arg-type]  # {tool: package}
+check_tools(["fslmaths"])                                                              # type: ignore[arg-type]  # {package: [command, ...]}
+check_tools({"FSL": "fslmaths"})                                                       # type: ignore[dict-item] # a list, even for 1 command
 assert_type(b1prep.status()                         , list[tuple[Step, str]])
 assert_type(b1prep.run(n_jobs=4)                    , None)
 b1prep.run(n_jobs="4")                                                                 # type: ignore[arg-type]  # an int
@@ -142,7 +143,7 @@ def write_mean(images: PathList, output: PathList) -> None: ...
 
 class MeanWorkflow(Workflow):
     NAME  = "mean"
-    TOOLS = {"fslmaths": "FSL"}
+    TOOLS = {"FSL": ["fslmaths"]}
 
     def steps(self) -> list[Step]:
         return [CommandStep(name="mask", command=["fslmaths", "in.nii", "-bin", "mask.nii"], inputs=PathList("in.nii"), outputs=PathList("mask.nii")),

@@ -4,7 +4,7 @@ A workflow is a subclass: it gives its NAME, the TOOLS its commands need, and it
 
     class Smooth(Workflow):
         NAME  = "smooth"
-        TOOLS = {"SmoothImage": "ANTs"}
+        TOOLS = {"ANTs": ["SmoothImage"]}
 
         def __init__(self, image: PathList, work_dir: PathList, sigma: float) -> None:
             super().__init__(work_dir)
@@ -58,8 +58,8 @@ class Workflow(ABC):
     In steps(), a step must come after the steps it depends on (the order of the list is a valid order of execution).
     """
 
-    NAME : ClassVar[str]            = ""  # e.g. "b1map": the start of the record files, and of the printed lines
-    TOOLS: ClassVar[dict[str, str]] = {}  # the commands of the CommandSteps: {command: package}, checked by run()
+    NAME : ClassVar[str]                  = ""  # e.g. "b1map": the start of the record files, and of the printed lines
+    TOOLS: ClassVar[dict[str, list[str]]] = {}  # the commands of the CommandSteps: {package: [command, ...]}, checked by run()
 
     def __init__(self, work_dir: str | os.PathLike[str] | PathList) -> None:
         if not self.NAME:
@@ -189,8 +189,9 @@ class Workflow(ABC):
     def _checked_steps(self) -> list[Step]:
         """steps(), after checking them. ValueError: same name twice, same output twice, a step before its dependency,
         a command not in TOOLS (it would not be checked by run())."""
-        steps = self.steps()
-        names = [step.name for step in steps]
+        steps    = self.steps()
+        names    = [step.name for step in steps]
+        commands = [command for package_commands in self.TOOLS.values() for command in package_commands]
         for name in names:
             if names.count(name) > 1:
                 raise ValueError(f"{self.NAME}: 2 steps named {name!r}")
@@ -205,9 +206,9 @@ class Workflow(ABC):
                 if path in writer and steps.index(writer[path]) > position:
                     raise ValueError(f"{self.NAME}: the step {step.name!r} reads {path.name}, written by {writer[path].name!r} "
                                      f"which comes after it in steps(): put {writer[path].name!r} first")
-            if isinstance(step, CommandStep) and step.command and step.command[0] not in self.TOOLS:
+            if isinstance(step, CommandStep) and step.command and step.command[0] not in commands:
                 raise ValueError(f"{self.NAME}: the step {step.name!r} calls {step.command[0]!r}, which is not in "
-                                 f"{type(self).__name__}.TOOLS: add it (with its package), so that run() checks it")
+                                 f"{type(self).__name__}.TOOLS: add it (in the list of its package), so that run() checks it")
         return steps
 
     def _own_status(self, step: Step) -> str:

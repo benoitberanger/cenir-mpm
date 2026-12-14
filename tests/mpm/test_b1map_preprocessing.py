@@ -172,8 +172,7 @@ class TestSteps:
     def test_tools_cover_the_steps(self, tmp_path):
         """TOOLS lists exactly the commands of the steps."""
         commands = [step.command[0] for step in make_b1prep(tmp_path).steps()]
-        assert list(B1mapPreprocessing.TOOLS) == commands
-        assert set(B1mapPreprocessing.TOOLS.values()) == {"ANTs"}
+        assert B1mapPreprocessing.TOOLS == {"ANTs": commands}
 
 
 # --- run() ----------------------------------------------------------------------------------------
