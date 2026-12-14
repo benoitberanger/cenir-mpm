@@ -11,8 +11,9 @@ import re
 from pathlib import Path
 from typing import Any, assert_type
 
-from cenir.mpm  import B1mapContainer, B1mapPreprocessing, JSPqMTContrast, MagPhaseContainer, MultiContrastContainer, Step, check_tools
-from cenir.path import Item, PathList
+from cenir.mpm      import B1mapContainer, B1mapPreprocessing, JSPqMTContrast, MagPhaseContainer, MultiContrastContainer
+from cenir.workflow import CommandStep, PythonStep, Step, Workflow, check_tools
+from cenir.path     import Item, PathList
 
 session  = PathList("/data/session")
 mpm_dir  = session.gdir(r"_MPM_PDw$")
@@ -125,10 +126,31 @@ B1mapPreprocessing(b1map=b1map, target=mpm_file[0:1], work_dir=session / "work",
 assert_type(b1prep.result                           , PathList)
 assert_type(b1prep.transform                        , PathList)
 assert_type(b1prep.steps()                          , list[Step])
-assert_type(b1prep.steps()[0].command               , list[str])
 assert_type(b1prep.run()                            , None)
 assert_type(check_tools({"fslmaths": "FSL"})        , None)
 
 B1mapPreprocessing(b1map=b1map, target=mpm_file[0:1], work_dir="/data/work")          # type: ignore[call-arg]  # scale is missing
 B1mapPreprocessing(b1map=mpm_file, target=mpm_file, work_dir="/data/work", scale=1.0) # type: ignore[arg-type]  # a B1mapContainer, not a PathList
 check_tools(["fslmaths"])                                                              # type: ignore[arg-type]  # {tool: package}
+assert_type(b1prep.status()                         , list[tuple[Step, str]])
+assert_type(b1prep.run(n_jobs=4)                    , None)
+b1prep.run(n_jobs="4")                                                                 # type: ignore[arg-type]  # an int
+
+
+# --- cenir.workflow: a workflow of its own ----------------------------------------------------------
+def write_mean(images: PathList, output: PathList) -> None: ...
+
+class MeanWorkflow(Workflow):
+    NAME  = "mean"
+    TOOLS = {"fslmaths": "FSL"}
+
+    def steps(self) -> list[Step]:
+        return [CommandStep(name="mask", command=["fslmaths", "in.nii", "-bin", "mask.nii"], inputs=PathList("in.nii"), outputs=PathList("mask.nii")),
+                PythonStep (name="mean", function=write_mean, kwargs=dict(images=mpm_file, output=PathList("mean.nii")),
+                            inputs=mpm_file, outputs=PathList("mean.nii"))]
+
+mean = MeanWorkflow("/data/work")
+assert_type(mean.work_dir                           , PathList)
+assert_type(mean.structure()                        , str)
+CommandStep("mask")                                                                    # type: ignore[call-arg]  # keyword arguments only
+Workflow("/data/work")                                                                 # type: ignore[abstract]  # steps() is missing
