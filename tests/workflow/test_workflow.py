@@ -214,7 +214,7 @@ class TestWorkDir:
         assert workflow.work_dir == [tmp_path / "work"]
 
     def test_pathlist_of_2_raises(self, tmp_path):
-        with pytest.raises(ValueError, match="work_dir: expected 1 dir, got 2"):
+        with pytest.raises(ValueError, match="work_dir: expected 1 path, got 2"):
             ToyWorkflow(PathList([tmp_path / "work1", tmp_path / "work2"]), [])
 
 

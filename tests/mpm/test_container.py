@@ -500,25 +500,25 @@ class TestB1mapFromPathList:
         assert b1map.mag is not mag
 
     def test_no_mag_file_raises(self, session):
-        with pytest.raises(ValueError, match="mag: expected 1 file, got 0"):
+        with pytest.raises(ValueError, match="mag: expected 1 path, got 0"):
             B1mapContainer.from_pathlist(mag  =PathList(),
                                          field=PathList(session).gdir(Dir.DREAM_FIELD).gfile(File.NII))
 
     def test_no_field_file_raises(self, session):
-        with pytest.raises(ValueError, match="field: expected 1 file, got 0"):
+        with pytest.raises(ValueError, match="field: expected 1 path, got 0"):
             B1mapContainer.from_pathlist(mag  =PathList(session).gdir(Dir.DREAM_MAG).gfile(File.NII),
                                          field=PathList())
 
     def test_regex_too_broad_raises(self, session):
         """Dir.DREAM has no `$`: S17_b1map_3DREAM, S18_b1map_3DREAM_RefVolt and S19_b1map_3DREAM_relB1."""
-        with pytest.raises(ValueError, match="mag: expected 1 file, got 3"):
+        with pytest.raises(ValueError, match="mag: expected 1 path, got 3"):
             B1mapContainer.from_pathlist(mag  =PathList(session).gdir(Dir.DREAM      ).gfile(File.NII),
                                          field=PathList(session).gdir(Dir.DREAM_FIELD).gfile(File.NII))
 
     def test_tfl_whole_search_raises(self, session):
         """satTFL: the whole search is the magnitude AND the field: 2 files."""
         tfl = PathList(session).gdir(Dir.TFL).gfile(File.NII)
-        with pytest.raises(ValueError, match="mag: expected 1 file, got 2"):
+        with pytest.raises(ValueError, match="mag: expected 1 path, got 2"):
             B1mapContainer.from_pathlist(mag=tfl, field=tfl[1])
 
     def test_same_file_raises(self, session):

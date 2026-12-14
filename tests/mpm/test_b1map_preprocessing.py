@@ -62,26 +62,26 @@ class TestPaths:
 class TestValidation:
 
     def test_no_target_raises(self, tmp_path):
-        with pytest.raises(ValueError, match="target: expected 1 file, got 0"):
+        with pytest.raises(ValueError, match="target: expected 1 path, got 0"):
             make_b1prep(tmp_path, target=PathList())
 
     def test_2_targets_raises(self, tmp_path):
         """e.g. all the echoes of a contrast, instead of the 1st one."""
-        with pytest.raises(ValueError, match="target: expected 1 file, got 2"):
+        with pytest.raises(ValueError, match="target: expected 1 path, got 2"):
             make_b1prep(tmp_path, target=PathList(["/data/dir3/e1.nii", "/data/dir3/e2.nii"]))
 
     def test_no_mag_raises(self, tmp_path):
         b1map = B1mapContainer(mag=PathList(), field=PathList("/data/dir2/field.nii"))
-        with pytest.raises(ValueError, match="b1map.mag: expected 1 file, got 0"):
+        with pytest.raises(ValueError, match="b1map.mag: expected 1 path, got 0"):
             make_b1prep(tmp_path, b1map=b1map)
 
     def test_no_field_raises(self, tmp_path):
         b1map = B1mapContainer(mag=PathList("/data/dir1/mag.nii"), field=PathList())
-        with pytest.raises(ValueError, match="b1map.field: expected 1 file, got 0"):
+        with pytest.raises(ValueError, match="b1map.field: expected 1 path, got 0"):
             make_b1prep(tmp_path, b1map=b1map)
 
     def test_2_work_dirs_raises(self, tmp_path):
-        with pytest.raises(ValueError, match="work_dir: expected 1 dir, got 2"):
+        with pytest.raises(ValueError, match="work_dir: expected 1 path, got 2"):
             make_b1prep(tmp_path, work_dir=PathList([tmp_path / "work1", tmp_path / "work2"]))
 
     @pytest.mark.parametrize("scale", [0, -0.001])

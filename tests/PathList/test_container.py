@@ -110,6 +110,46 @@ class TestNesting:
         pl = PathList([["/data/T1w", "/data/FLAIR"], ["/data/3DT2"]])
         assert pl.flatten() == ["/data/T1w", "/data/FLAIR", "/data/3DT2"]
 
+    def test_paths(self):
+        """paths(): the same paths as flatten(), as a plain list of Path (not a PathList)."""
+        pl    = PathList([["/data/T1w", "/data/FLAIR"], ["/data/3DT2"]])
+        paths = pl.paths()
+        assert paths == [Path("/data/T1w"), Path("/data/FLAIR"), Path("/data/3DT2")]
+        assert type(paths) is list
+        assert all(isinstance(path, Path) for path in paths)
+
+    def test_paths_empty(self):
+        assert PathList().paths() == []
+
+
+class TestSingle:
+    """single(): the single path of a PathList, or a ValueError that shows what was found."""
+
+    def test_one_path(self):
+        assert PathList("/data/dir1/mag.nii").single() == Path("/data/dir1/mag.nii")
+
+    def test_one_path_in_a_group(self):
+        """The groups do not matter."""
+        assert PathList([["/data/dir1/mag.nii"]]).single() == Path("/data/dir1/mag.nii")
+
+    def test_gives_a_path(self):
+        assert isinstance(PathList("/data/dir1/mag.nii").single(), Path)
+
+    def test_no_path_raises(self):
+        with pytest.raises(ValueError, match=r"^expected 1 path, got 0 \(nothing found\?\):\nPathList: empty$"):
+            PathList().single()
+
+    def test_2_paths_raises(self):
+        """The message lists the paths found."""
+        with pytest.raises(ValueError, match=r"^expected 1 path, got 2 \(search too broad\?\):") as error:
+            PathList(["/data/dir1/mag.nii", "/data/dir2/mag.nii"]).single()
+        assert "dir1" in str(error.value)
+        assert "dir2" in str(error.value)
+
+    def test_name_starts_the_message(self):
+        with pytest.raises(ValueError, match=r"^target: expected 1 path, got 0"):
+            PathList().single("target")
+
 
 class TestDisplay:
     """repr(), tree(), structure() and print()."""

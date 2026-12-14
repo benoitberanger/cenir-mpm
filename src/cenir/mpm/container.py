@@ -21,7 +21,7 @@ import os
 from collections.abc import Callable, Sized
 from enum import StrEnum
 from pathlib import Path
-from typing import Any, Generic, TypeVar, cast, overload
+from typing import Any, Generic, TypeVar, overload
 
 from cenir.path import PathList
 
@@ -111,7 +111,7 @@ class MagPhaseContainer(Generic[T]):
           - the same EchoTime twice in the magnitude (or the phase): several sequences mixed in `files`
           - the magnitude and the phase do not have the same echo times"""
 
-        paths = files.flatten()
+        paths = files.paths()
         if len(paths) == 0:
             raise ValueError(f"no file given:\n{files.structure()}")
 
@@ -119,7 +119,6 @@ class MagPhaseContainer(Generic[T]):
         magnitudes: list[tuple[float, Path]] = []
         phases    : list[tuple[float, Path]] = []
         for path in paths:
-            assert isinstance(path, Path)
             info       = _read_json_sidecar(path)
             image_type = _get_image_type(info)
             echo_time  = _get_echo_time (info)
@@ -285,15 +284,8 @@ class B1mapContainer:
           - `mag` and `field` are the same file"""
 
         # exactly ONE file in each search
-        mag_paths   = mag  .flatten()
-        field_paths = field.flatten()
-        for name, paths, given in (("mag", mag_paths, mag), ("field", field_paths, field)):
-            if len(paths) != 1:
-                raise ValueError(f"{name}: expected 1 file, got {len(paths)} (regex too broad, or not found?):\n{given.structure()}")
-        mag_path   = mag_paths  [0]
-        field_path = field_paths[0]
-        assert isinstance(mag_path  , Path)
-        assert isinstance(field_path, Path)
+        mag_path   = mag  .single("mag"  )
+        field_path = field.single("field")
 
         # 2 different files
         if mag_path == field_path:
@@ -308,8 +300,7 @@ class B1mapContainer:
 
 def _read_json_sidecar(nifti: Path) -> dict[str, Any]:
     """The JSON sidecar of a nifti file (.nii or .nii.gz), written by dcm2niix."""
-    sidecar = PathList(nifti).with_suffix(".json")[0]  # PathList: `.nii.gz` is ONE extension
-    assert isinstance(sidecar, Path)
+    sidecar = PathList(nifti).with_suffix(".json").single()  # PathList: `.nii.gz` is ONE extension
     with open(sidecar) as fid:
         info: dict[str, Any] = json.load(fid)
     return info
@@ -343,8 +334,8 @@ def _side_by_side(m: PathList, p: PathList) -> str:
         ...
     """
     # 1. the files of each column
-    m_paths = cast(list[Path], list(m.flatten()))  # flatten(): only paths, no group
-    p_paths = cast(list[Path], list(p.flatten()))
+    m_paths = m.paths()
+    p_paths = p.paths()
     n_echo  = max(len(m_paths), len(p_paths))
 
     # 2. where they are: the dir of each column, and the root of both
@@ -384,7 +375,7 @@ def _b1map_lines(mag: PathList, field: PathList) -> str:
         mag  : S36_b1map_3DREAM/S36_b1map_3DREAM.nii        <- relative to the root ; '-' when there is no file
         field: S38_b1map_3DREAM_relB1/S38_b1map_3DREAM_relB1.nii
     """
-    paths = cast(list[Path], list(mag.flatten()) + list(field.flatten()))
+    paths = mag.paths() + field.paths()
     root: Path | None
     try:
         root = _common_dir(paths)
@@ -394,7 +385,7 @@ def _b1map_lines(mag: PathList, field: PathList) -> str:
     if root is not None:
         lines.append(f"root : {root}")
     for name, part in (("mag  ", mag), ("field", field)):
-        part_paths = cast(list[Path], list(part.flatten()))
+        part_paths = part.paths()
         lines.append(f"{name}: {', '.join(_relative(path, root) for path in part_paths) or '-'}")
     return "\n".join(lines)
 

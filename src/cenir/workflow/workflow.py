@@ -66,10 +66,7 @@ class Workflow(ABC):
         if not self.NAME:
             raise TypeError(f"{type(self).__name__}.NAME is not set: it names the record files of the steps")
         if isinstance(work_dir, PathList):  # e.g. session / "work": must be ONE dir
-            paths = _paths(work_dir)
-            if len(paths) != 1:
-                raise ValueError(f"work_dir: expected 1 dir, got {len(paths)}:\n{work_dir.structure()}")
-            work_dir = paths[0]
+            work_dir = work_dir.single("work_dir")
         self.work_dir   : PathList = PathList(Path(work_dir))
         self._record_dir: Path     = Path(work_dir) / ".workflow"  # the records of the steps: a hidden dir in work_dir
 
@@ -97,12 +94,12 @@ class Workflow(ABC):
                 raise ValueError(f"{self.NAME}: 2 steps named {name!r}")
         writer: dict[Path, Step] = {}  # {output: the step that writes it}
         for step in steps:
-            for output in _paths(step.outputs):
+            for output in step.outputs.paths():
                 if output in writer:
                     raise ValueError(f"{self.NAME}: {output} is written by 2 steps: {writer[output].name!r} and {step.name!r}")
                 writer[output] = step
         for position, step in enumerate(steps):
-            for path in _paths(step.inputs):
+            for path in step.inputs.paths():
                 if path in writer and steps.index(writer[path]) > position:
                     raise ValueError(f"{self.NAME}: the step {step.name!r} reads {path.name}, written by {writer[path].name!r} "
                                      f"which comes after it in steps(): put {writer[path].name!r} first")
@@ -113,7 +110,7 @@ class Workflow(ABC):
         # 2. dependencies: the steps that write one of its inputs, in the order of steps()
         dependencies: dict[str, list[str]] = {}
         for step in steps:
-            writer_names = {writer[path].name for path in _paths(step.inputs) if path in writer}
+            writer_names = {writer[path].name for path in step.inputs.paths() if path in writer}
             dependencies[step.name] = [other.name for other in steps if other.name in writer_names]
 
         # 3. status of each step, in order (the status of its dependencies is known before it)
@@ -121,7 +118,7 @@ class Workflow(ABC):
         for step in steps:
             record   = self._record(step)
             recorded = json.loads(record.read_text()) if record.exists() else None
-            changed  = [path for path in _paths(step.inputs) if recorded and recorded["inputs"].get(str(path)) != _signature(path)]
+            changed  = [path for path in step.inputs.paths() if recorded and recorded["inputs"].get(str(path)) != _signature(path)]
             if   not all(step.outputs.exists())               : status = "to do"
             elif recorded is None                             : status = "to redo: no record"
             elif recorded["description"] != step.description(): status = "to redo: command changed"
@@ -151,8 +148,8 @@ class Workflow(ABC):
         self.check_tools()
 
         # every input not written by a step must exist (e.g. a raw file moved): before running anything
-        written = {output for step, status in statuses for output in _paths(step.outputs)}
-        missing = [f"{step.name}: {path}" for step, status in statuses for path in _paths(step.inputs) if path not in written and not path.exists()]
+        written = {output for step, status in statuses for output in step.outputs.paths()}
+        missing = [f"{step.name}: {path}" for step, status in statuses for path in step.inputs.paths() if path not in written and not path.exists()]
         if missing:
             raise FileNotFoundError("input not found, and written by no step:\n  " + "\n  ".join(missing))
 
@@ -165,11 +162,11 @@ class Workflow(ABC):
             record = self._record(step)
             record.unlink(missing_ok=True)  # removed first, written again only when the step succeeded
             step.execute()
-            missing = [str(path) for path in _paths(step.outputs) if not path.exists()]
+            missing = [str(path) for path in step.outputs.paths() if not path.exists()]
             if missing:
                 raise RuntimeError(f"{self.NAME} {step.name}: ended without writing {', '.join(missing)}")
             record.write_text(json.dumps({"description": step.description(),
-                                          "inputs"     : {str(path): _signature(path) for path in _paths(step.inputs)}},
+                                          "inputs"     : {str(path): _signature(path) for path in step.inputs.paths()}},
                                          indent=2) + "\n")
 
     def __repr__(self) -> str:
@@ -207,13 +204,6 @@ class Workflow(ABC):
 ###############################################################################
 # internals
 ###############################################################################
-
-def _paths(pathlist: PathList) -> list[Path]:
-    """The paths of a PathList, groups removed."""
-    paths = list(pathlist.flatten())
-    assert all(isinstance(path, Path) for path in paths)
-    return paths  # type: ignore[return-value]  # flatten() gives only paths, checked above
-
 
 def _signature(path: Path) -> list[int] | None:
     """What says that a file changed: [size, modification time in ns] ; None when it does not exist."""

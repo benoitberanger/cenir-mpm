@@ -34,6 +34,8 @@ assert_type(mpm_dir / "anat"              , PathList)
 assert_type("/data" / PathList("sub1")    , PathList)
 assert_type(Path("/data") / PathList("sub1"), PathList)
 assert_type(mpm_file.flatten()            , PathList)
+assert_type(mpm_file.paths()              , list[Path])
+assert_type(mpm_file.single()             , Path)
 assert_type(mpm_file[0:2]                 , PathList)
 
 # --- Search: several levels, OR list, expected number -----------------------------------------------

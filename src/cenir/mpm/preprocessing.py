@@ -19,7 +19,6 @@ Typical use:
 from __future__ import annotations
 
 import os
-from pathlib import Path
 
 from cenir.path     import PathList
 from cenir.workflow import CommandStep, Step, Workflow
@@ -74,9 +73,9 @@ class B1mapPreprocessing(Workflow):
         if sigma <= 0: raise ValueError(f"sigma must be > 0 (mm), got {sigma}")
 
         # inputs: ONE file each
-        self.mag   : PathList = PathList(_one_path("b1map.mag"  , b1map.mag  ))
-        self.field : PathList = PathList(_one_path("b1map.field", b1map.field))
-        self.target: PathList = PathList(_one_path("target"     , target     ))
+        self.mag   : PathList = PathList(b1map.mag  .single("b1map.mag"  ))
+        self.field : PathList = PathList(b1map.field.single("b1map.field"))
+        self.target: PathList = PathList(target     .single("target"     ))
 
         # settings
         self.scale        : float = scale
@@ -155,17 +154,3 @@ class B1mapPreprocessing(Workflow):
             f"sigma        : {self.sigma} mm",
             f"interpolation: {self.interpolation}",
         ]
-
-
-###############################################################################
-# internals
-###############################################################################
-
-def _one_path(name: str, pathlist: PathList) -> Path:
-    """The ONE path of `pathlist` (groups do not matter). ValueError for 0 or several paths."""
-    paths = pathlist.flatten()
-    if len(paths) != 1:
-        raise ValueError(f"{name}: expected 1 file, got {len(paths)}:\n{pathlist.structure()}")
-    path = paths[0]
-    assert isinstance(path, Path)
-    return path

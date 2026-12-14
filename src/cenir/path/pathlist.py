@@ -334,7 +334,7 @@ class PathList(MutableSequence[Item]):
                       symlink_to()  hardlink_to()  rename()  replace()  (rename/replace give the new paths)
                       symlink_tree()                                   (not in Path: copy of a dir tree, one link per file)
                       run()                                            (not in Path: a Linux command on all the paths)
-      show, count     print()  structure()  tree()  count  flatten()  len()
+      show, count     print()  structure()  tree()  count  flatten()  paths()  single()  len()
       list            append()  insert()  extend()  pop()  remove()  clear()  reverse()  sort()  copy()  index()
                       +  +=  ==  in  pl[i]  pl[i:j]  del pl[i]
 
@@ -642,6 +642,26 @@ class PathList(MutableSequence[Item]):
     def flatten(self) -> Self:
         """All paths, nested groups removed."""
         return type(self)(_flatten(self))
+
+    def paths(self) -> list[Path]:
+        """All paths as a plain list of Path, nested groups removed: for code that needs Path objects (a set, a dict key,
+        Path.stat() ...). flatten() gives the same paths as a PathList."""
+        return _flatten(self)
+
+    def single(self, name: str = "") -> Path:
+        r"""The single path of the PathList (groups do not matter), e.g. the result of a search that must find exactly 1 file.
+        ValueError for 0 or several paths, with what was found. `name`: put at the start of the message, to say which one.
+
+            target = session.gdir(r"_mt0_.*_c9$").gfile(r"_e1\.nii$").single("target")
+            # ValueError: target: expected 1 path, got 0 (nothing found?):
+            # PathList: empty
+        """
+        paths = _flatten(self)
+        if len(paths) != 1:
+            start = f"{name}: " if name else ""
+            hint  = "nothing found?" if len(paths) == 0 else "search too broad?"
+            raise ValueError(f"{start}expected 1 path, got {len(paths)} ({hint}):\n{self.structure()}")
+        return paths[0]
 
     def tree(self, max_items: int | None = None) -> None:
         """Prints WHERE the paths are: the folder view, like the `tree` command, from their common parent directory,
