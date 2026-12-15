@@ -59,3 +59,24 @@ class TestRunCommandLine:
 
     def test_same_as_the_list(self):
         assert run_command("echo -n a b") == run_command(["echo", "-n", "a", "b"])
+
+
+class TestRunCommandLogFile:
+    """log_file: the command line and the output, also written to a file (appended)."""
+
+    def test_log_file(self, tmp_path, capsys):
+        run_command("echo hi", log_file=tmp_path / "a.log")
+        assert (tmp_path / "a.log").read_text() == "$ echo hi\nhi\n"
+        assert capsys.readouterr().out          == "$ echo hi\nhi\n"  # and in the terminal
+
+    def test_appended(self, tmp_path):
+        run_command("echo one", log_file=tmp_path / "a.log")
+        run_command("echo two", log_file=tmp_path / "a.log")
+        assert (tmp_path / "a.log").read_text() == "$ echo one\none\n$ echo two\ntwo\n"
+
+    def test_given_by_position(self, tmp_path):
+        run_command("echo hi", str(tmp_path / "a.log"))
+        assert (tmp_path / "a.log").read_text() == "$ echo hi\nhi\n"
+
+    def test_the_result_is_unchanged(self, tmp_path):
+        assert run_command("echo hi", log_file=tmp_path / "a.log") == RunResult(exit_code=0, log="hi\n")

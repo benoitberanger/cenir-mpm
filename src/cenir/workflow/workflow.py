@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import ClassVar
 
 from cenir.command import RunResult
+from cenir.log     import log_to, logged
 from cenir.path    import PathList
 
 from .step  import CommandStep, Step
@@ -55,8 +56,8 @@ class Workflow(ABC):
       'to redo: a, b run before'    a step that writes one of its inputs runs before (replaces 'done' and 'input changed')
       'done'                        skipped
     After a step runs:
-      - its log (command line or function call, then everything it printed) is written in work_dir/.workflow/<NAME>_<step>.log,
-        even when it failed
+      - its log (command line or function call, then everything it printed) is in work_dir/.workflow/<NAME>_<step>.log,
+        written as it comes: also when it failed, or was stopped
       - check_result() decides if it failed, from its exit code and its log: by default, exit code not 0.
         A workflow can override it (e.g. a tool that prints ERROR but exits with 0)
       - when it succeeded, it is recorded in work_dir/.workflow/<NAME>_<step>.json:
@@ -138,8 +139,10 @@ class Workflow(ABC):
 
         return [(step, statuses[step.name]) for step in steps]
 
-    def run(self) -> None:
+    @logged
+    def run(self, log_file: str | Path | None = None) -> None:
         """Runs the steps not done, one after the other, in the order of steps().
+        log_file: everything printed by the run is also written there (appended, see cenir.log).
 
         Before running anything:
           - the steps are checked (see status())
@@ -147,7 +150,7 @@ class Workflow(ABC):
           - every input not written by a step must exist: FileNotFoundError
         Then, for each step:
           - printed: 'already done', or why it runs ; then its command line (or function call) and its output
-          - its log is written in work_dir/.workflow/<NAME>_<step>.log
+          - its log is written in work_dir/.workflow/<NAME>_<step>.log, as it comes (the log of its last run)
           - check_result() decides if it failed (by default: exit code not 0 -> subprocess.CalledProcessError):
             the error is raised at once, the next steps do not run
           - a step that ends without writing all its outputs: RuntimeError
@@ -169,8 +172,8 @@ class Workflow(ABC):
             print(f"{self.NAME} {step.name}: {status}", flush=True)
             record = self._record(step)
             record.unlink(missing_ok=True)  # removed first, written again only when the step succeeded
-            result = step.execute()
-            self._log(step).write_text(f"{'$' if isinstance(step, CommandStep) else '>>>'} {step.description()}\n{result.log}")
+            with log_to(self._record_dir / f"{self.NAME}_{step.name}.log", append=False):  # written as it comes: also there if the step fails or is stopped
+                result = step.execute()
             self.check_result(step, result)  # the workflow decides if the step failed: it raises
             missing = [str(path) for path in step.outputs.paths() if not path.exists()]
             if missing:
@@ -222,10 +225,6 @@ class Workflow(ABC):
     def _record(self, step: Step) -> Path:
         """The record of a step: its description and the signature of its inputs, at its last successful run."""
         return self._record_dir / f"{self.NAME}_{step.name}.json"
-
-    def _log(self, step: Step) -> Path:
-        """The log of a step: its command line (or function call) and everything it printed, at its last run."""
-        return self._record_dir / f"{self.NAME}_{step.name}.log"
 
 
 ###############################################################################

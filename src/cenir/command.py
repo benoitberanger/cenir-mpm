@@ -3,13 +3,17 @@ Used by PathList.run and CommandStep.
 
     exit_code, log = run_command(["ls", "-l", "/data"])  # a list: each item is ONE argument
     exit_code, log = run_command(f"ls -l {data_dir}")    # or one command line (a str, an f-string), split like a shell
+    run_command("ls -l /data", log_file="/work/ls.log")  # also written to a log file (appended), see cenir.log
 """
 
 from __future__ import annotations
 
 import shlex
 import subprocess
+from pathlib import Path
 from typing import NamedTuple
+
+from cenir.log import logged
 
 __all__ = ["run_command", "RunResult"]  # public API
 
@@ -20,7 +24,10 @@ class RunResult(NamedTuple):
     log      : str  # all the printed output (for a command: stdout and stderr, in the order they come), as one text
 
 
-def run_command(args: str | list[str]) -> RunResult:
+@logged
+def run_command(args    : str | list[str]         ,
+                log_file: str | Path | None = None,
+                ) -> RunResult:
     """Runs ONE command, without a shell. Gives its exit code and its log.
     `args` is either:
         a list, each item is ONE argument     : ["ls", "-l", "/data"]
@@ -29,6 +36,7 @@ def run_command(args: str | list[str]) -> RunResult:
     Careful with an f-string: a value with spaces (the path /data/my dir) is split into 2 arguments.
     Quote it, f"ls -l {shlex.quote(str(path))}", or give a list.
     Still no shell, even with a str: no pipes |, no *, no $VAR, no &&.
+    log_file: also written there (the command line and the output, appended to the file, see cenir.log).
 
     Prints the command line first ($ ls -l /data), then the output of the command, line by line, as it comes.
     A failure (exit code not 0) does not raise: the caller decides what to do with it.

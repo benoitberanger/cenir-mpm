@@ -29,6 +29,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from cenir.command import RunResult, run_command
+from cenir.log     import _Tee
 from cenir.path    import PathList
 
 __all__ = ["Step", "CommandStep", "PythonStep"]  # public API
@@ -109,22 +110,3 @@ class PythonStep(Step):
             self.function(**self.kwargs)
         return RunResult(exit_code=0, log=log.getvalue())
 
-
-###############################################################################
-# internals
-###############################################################################
-
-class _Tee(io.TextIOBase):
-    """A text stream that writes to 2 streams: the screen (shown as it comes) and the log (kept)."""
-
-    def __init__(self, screen: Any, log: io.StringIO) -> None:
-        self.screen = screen
-        self.log    = log
-
-    def write(self, text: str) -> int:
-        self.screen.write(text)
-        self.log   .write(text)
-        return len(text)
-
-    def flush(self) -> None:
-        self.screen.flush()

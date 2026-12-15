@@ -271,6 +271,34 @@ class TestLogAndCheckResult:
             workflow.run()
         assert (tmp_path / "work" / ".workflow" / "toy_bash.log").read_text().endswith("oops\n")
 
+    def test_log_written_as_it_comes(self, tmp_path):
+        """A Python step that prints, then raises: what it printed before is in its log."""
+        out      = tmp_path / "work" / "out.txt"
+        step     = PythonStep(name="hello", function=print_and_raise, inputs=PathList(), outputs=PathList(out))
+        with pytest.raises(ValueError, match="a Python error"):
+            ToyWorkflow(tmp_path / "work", [step]).run()
+        assert (tmp_path / "work" / ".workflow" / "toy_hello.log").read_text() == f">>> {step.description()}\nhello\n"
+
+    def test_log_of_the_last_run_only(self, tmp_path):
+        """A step that runs again: its log is written again, not appended."""
+        out      = tmp_path / "work" / "out.txt"
+        step     = bash_step("echo hello; touch out.txt", out)
+        BashWorkflow(tmp_path / "work", [step]).run()
+        out.unlink()
+        BashWorkflow(tmp_path / "work", [step]).run()
+        assert (tmp_path / "work" / ".workflow" / "toy_bash.log").read_text() == f"$ {step.description()}\nhello\n"
+
+    def test_run_log_file(self, tmp_path, capsys):
+        """run(log_file=...): everything the run printed, also in the file (the logs of the steps are still written)."""
+        out      = tmp_path / "work" / "out.txt"
+        step     = bash_step("echo hello; touch out.txt", out)
+        BashWorkflow(tmp_path / "work", [step]).run(log_file=tmp_path / "sub1.log")
+        BashWorkflow(tmp_path / "work", [step]).run(log_file=tmp_path / "sub1.log")  # appended
+        assert (tmp_path / "sub1.log").read_text() == (f"toy bash: to do\n$ {step.description()}\nhello\n"
+                                                       f"toy bash: already done: out.txt\n")
+        assert capsys.readouterr().out             == (tmp_path / "sub1.log").read_text()
+        assert (tmp_path / "work" / ".workflow" / "toy_bash.log").exists()
+
     def test_override(self, tmp_path):
         """A tool that prints ERROR but exits with 0: the workflow designer catches it in check_result()."""
         workflow = ErrorInLogWorkflow(tmp_path / "work", [bash_step("echo ERROR: no license; touch out.txt", tmp_path / "work" / "out.txt")])
@@ -387,6 +415,11 @@ def bash_step(script: str, output: Path) -> CommandStep:
 def print_and_write(output: PathList) -> None:
     print("hello")
     Path(output[0]).write_text("hello")
+
+
+def print_and_raise() -> None:
+    print("hello")
+    raise ValueError("a Python error")
 
 
 class NoNameWorkflow(Workflow):

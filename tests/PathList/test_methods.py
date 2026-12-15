@@ -554,6 +554,13 @@ class TestRun:
         PathList([["/a", "/b"], ["/c"]]).run("echo", each=True)
         assert self.output(capfd.readouterr().out) == ["/a", "/b", "/c"]
 
+    def test_log_file(self, tmp_path, capfd):
+        """log_file: every command line and its output, also in the file."""
+        PathList(["/data/a", "/data/b"]).run("echo hello", each=True, log_file=tmp_path / "run.log")
+        assert (tmp_path / "run.log").read_text() == ("$ echo hello /data/a\n" "hello /data/a\n"
+                                                      "$ echo hello /data/b\n" "hello /data/b\n")
+        assert capfd.readouterr().out             == (tmp_path / "run.log").read_text()  # and in the terminal
+
     def test_each_failure_is_ignored(self, capfd):
         """`false` exits with 1: no error, and the next paths are still done."""
         PathList(["/a", "/b"]).run(["sh", "-c", "echo $1; false", "_"], each=True)

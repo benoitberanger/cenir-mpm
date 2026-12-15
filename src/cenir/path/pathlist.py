@@ -14,12 +14,14 @@ from __future__ import annotations
 
 import os
 import re
+import shlex
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, MutableSequence
 from pathlib import Path
 from typing import Any, Self, TypeAlias, TypeVar, Union, overload
 
 from cenir.command import run_command
+from cenir.log     import logged
 
 from ._pathlist_helpers import (
     _apply,
@@ -27,7 +29,6 @@ from ._pathlist_helpers import (
     _as_strings,
     _check_int_or_none,
     _common_dir,
-    _command_args,
     _copy_path_docstrings,
     _flatten,
     _search_levels,
@@ -545,7 +546,8 @@ class PathList(MutableSequence[Item]):
         return new_root
 
     # Not in Path: run a Linux command on the paths -> None
-    def run(self, command: str | list[str], each: bool = False) -> None:
+    @logged
+    def run(self, command: str | list[str], each: bool = False, log_file: str | Path | None = None) -> None:
         """Runs a Linux command with all the paths, in ONE call (groups removed, like flatten()), like `find -exec {} +`.
         With each=True: one call per path, one after the other, like `find -exec {} ;`.
 
@@ -569,12 +571,15 @@ class PathList(MutableSequence[Item]):
         - gives None
         - a command that fails (exit code not 0) is ignored: with each=True, the next paths are still done
         - a command that does not exist -> FileNotFoundError
+        - log_file: all the command lines and their output also written there (appended, see cenir.log)
         - no shell: a path with spaces is ONE argument (nothing to quote), but no pipe `|`, no `>`, no `*`.
           For them, call bash, with each=True the path is $1:
             pl.run(["bash", "-c", 'gzip -c "$1" > "$1.gz"', "_"], each=True)"""
         if not isinstance(each, bool):
             raise TypeError(f"each must be a bool, not {type(each).__name__}")
-        args  = _command_args(command)
+        args  = shlex.split(command) if isinstance(command, str) else [str(arg) for arg in command]  # a str: split like bash
+        if not args:
+            raise ValueError(f"run() needs a command, got {command!r}")
         paths = _flatten(self)
         if not paths:
             return

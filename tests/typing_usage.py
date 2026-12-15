@@ -13,6 +13,7 @@ from typing import Any, assert_type
 
 from cenir.mpm      import B1mapContainer, B1mapPreprocessing, JSPqMTContrast, MagPhaseContainer, MultiContrastContainer
 from cenir.command  import run_command
+from cenir.log      import log_to
 from cenir.workflow import CommandStep, PythonStep, RunResult, Step, Workflow, check_tools
 from cenir.path     import Item, PathList
 
@@ -167,6 +168,12 @@ assert_type(run_command(["ls"])                     , RunResult)
 assert_type(run_command(["ls"]).exit_code           , int)
 assert_type(run_command(["ls"]).log                 , str)
 assert_type(run_command("ls -l")                    , RunResult)
+assert_type(run_command("ls", log_file="/work/a.log") , RunResult)
+assert_type(mpm_file.run("ls", log_file=Path("/work/a.log")), None)
+assert_type(mean.run(log_file="/work/a.log")        , None)
+with log_to("/work/a.log"):
+    pass
+run_command("ls", log_file=3)                                                          # type: ignore[arg-type]  # a path, not an int
 assert_type(run_command(f"ls {Path('/data')}")      , RunResult)
 CommandStep("mask")                                                                    # type: ignore[call-arg]  # keyword arguments only
 Workflow("/data/work")                                                                 # type: ignore[abstract]  # steps() is missing

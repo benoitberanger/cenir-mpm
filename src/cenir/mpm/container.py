@@ -118,9 +118,10 @@ class MagPhaseContainer(Generic[T]):
         magnitudes: list[tuple[float, Path]] = []
         phases    : list[tuple[float, Path]] = []
         for path in paths:
-            info       = _read_json_sidecar(path)
-            image_type = _get_image_type(info)
-            echo_time  = _get_echo_time (info)
+            sidecar    = PathList(path).with_suffix(".json").single()  # dcm2niix JSON sidecar ; PathList: `.nii.gz` is ONE extension
+            info       = json.loads(sidecar.read_text())
+            image_type = info["ImageType"][2]  # 'M' magnitude, 'P' phase: ImageType = ["ORIGINAL", "PRIMARY", "M", "ND"]
+            echo_time  = info["EchoTime"]      # seconds
             if   image_type == "M": magnitudes.append((echo_time, path))
             elif image_type == "P": phases    .append((echo_time, path))
             else:
@@ -252,7 +253,11 @@ class B1mapContainer:
     def structure(self) -> str:
         """The root once, then the magnitude and the field, relative to it. print() shows it in the terminal.
 
-        A part without file is shown as '-'.
+            B1mapContainer
+            root : /data/sub1                                   <- common dir of both files
+            mag  : S36_b1map_3DREAM/S36_b1map_3DREAM.nii        <- relative to the root ; '-' when there is no file
+            field: S38_b1map_3DREAM_relB1/S38_b1map_3DREAM_relB1.nii
+
         When .mag and .field are not PathList: only their type and length."""
         if not (isinstance(self.mag, PathList) and isinstance(self.field, PathList)):
             return "\n".join([
@@ -260,7 +265,14 @@ class B1mapContainer:
                 f"mag  : {_type_and_length(self.mag  )}",
                 f"field: {_type_and_length(self.field)}",
             ])
-        return _b1map_lines(self.mag, self.field)
+        root  = (self.mag + self.field).common_dir()  # None: relative and absolute paths mixed -> full paths, no root
+        lines = ["B1mapContainer"]
+        if root is not None:
+            lines.append(f"root : {root}")
+        for name, part in (("mag  ", self.mag), ("field", self.field)):
+            files = [str(path) if root is None else str(path.relative_to(root)) for path in part.paths()]
+            lines.append(f"{name}: {', '.join(files) or '-'}")
+        return "\n".join(lines)
 
     def print(self) -> None:
         """Shows structure() in the terminal: the magnitude and the field."""
@@ -291,31 +303,6 @@ class B1mapContainer:
             raise ValueError(f"mag and field are the same file: {mag_path}")
 
         return B1mapContainer(mag=PathList(mag_path), field=PathList(field_path))
-
-
-###############################################################################
-# JSON sidecar (dcm2niix): internals
-###############################################################################
-
-def _read_json_sidecar(nifti: Path) -> dict[str, Any]:
-    """The JSON sidecar of a nifti file (.nii or .nii.gz), written by dcm2niix."""
-    sidecar = PathList(nifti).with_suffix(".json").single()  # PathList: `.nii.gz` is ONE extension
-    with open(sidecar) as fid:
-        info: dict[str, Any] = json.load(fid)
-    return info
-
-
-def _get_image_type(info: dict[str, Any]) -> str:
-    """'M' for a magnitude image, 'P' for a phase image: 3rd value of ImageType in the JSON sidecar.
-    e.g. ImageType = ["ORIGINAL", "PRIMARY", "M", "ND"]"""
-    image_type: str = info["ImageType"][2]
-    return image_type
-
-
-def _get_echo_time(info: dict[str, Any]) -> float:
-    """EchoTime in the JSON sidecar (seconds)."""
-    echo_time: float = info["EchoTime"]
-    return echo_time
 
 
 ###############################################################################
@@ -362,33 +349,9 @@ def _side_by_side(m: PathList, p: PathList) -> str:
     return "\n".join(lines)
 
 
-def _b1map_lines(mag: PathList, field: PathList) -> str:
-    """B1mapContainer.structure() when .mag and .field are PathList.
-
-        B1mapContainer
-        root : /data/sub1                                   <- common dir of both files
-        mag  : S36_b1map_3DREAM/S36_b1map_3DREAM.nii        <- relative to the root ; '-' when there is no file
-        field: S38_b1map_3DREAM_relB1/S38_b1map_3DREAM_relB1.nii
-    """
-    root  = (mag + field).common_dir()  # None: relative and absolute paths mixed -> full paths, no root
-    lines = ["B1mapContainer"]
-    if root is not None:
-        lines.append(f"root : {root}")
-    for name, part in (("mag  ", mag), ("field", field)):
-        part_paths = part.paths()
-        lines.append(f"{name}: {', '.join(_relative(path, root) for path in part_paths) or '-'}")
-    return "\n".join(lines)
-
-
 def _type_and_length(value: Sized) -> str:
     """e.g. 'PathList of 6': what a part of a container holds, without showing it."""
     return f"{type(value).__name__} of {len(value)}"
-
-
-def _relative(path: Path, root: Path | None) -> str:
-    """The path relative to the root ; the full path when there is no root."""
-    if root is None: return str(path)
-    return str(path.relative_to(root))
 
 
 def _file_cell(paths: list[Path], i: int, column_dir: Path | None) -> str:

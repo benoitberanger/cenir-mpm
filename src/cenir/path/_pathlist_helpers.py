@@ -14,7 +14,6 @@ import errno
 import inspect
 import os
 import re
-import shlex
 import warnings
 from collections import Counter
 from collections.abc import Callable, Iterable
@@ -57,7 +56,16 @@ def _search_levels(pathlist     : P,
                    last_is_file : bool,
                    ) -> P:
     """gdir() / gfile(): one search per pattern, each one inside the dirs found by the previous one."""
-    action = _check_search_args(n, missing_ok, on_unexpected)
+    # the arguments ; on_unexpected in lower case: "Error" -> "error"
+    _check_int_or_none("n", n)
+    if not isinstance(missing_ok, bool):
+        raise TypeError(f"missing_ok must be a bool, not {type(missing_ok).__name__}")
+    if not isinstance(on_unexpected, str):
+        raise TypeError(f"on_unexpected must be a str, not {type(on_unexpected).__name__}")
+    action = on_unexpected.lower()
+    if action not in get_args(OnUnexpected):
+        raise ValueError(f"on_unexpected must be one of {get_args(OnUnexpected)} (any case), got {on_unexpected!r}")
+
     if not patterns:  # no pattern: every name matches ("" is found in any name)
         patterns = ("",)
 
@@ -77,18 +85,6 @@ def _search_levels(pathlist     : P,
             raise SearchWarning(level.warning())  # the first pattern with a problem ; same message as the warning
         warnings.warn(level.warning(), SearchWarning, stacklevel=3)  # 3: points to the line calling gdir() / gfile()
     return found
-
-def _check_search_args(n: int | None, missing_ok: bool, on_unexpected: OnUnexpected) -> str:
-    """Checks the arguments of gdir() / gfile() ; gives on_unexpected in lower case: "Error" -> "error"."""
-    _check_int_or_none("n", n)
-    if not isinstance(missing_ok, bool):
-        raise TypeError(f"missing_ok must be a bool, not {type(missing_ok).__name__}")
-    if not isinstance(on_unexpected, str):
-        raise TypeError(f"on_unexpected must be a str, not {type(on_unexpected).__name__}")
-    action = on_unexpected.lower()
-    if action not in get_args(OnUnexpected):
-        raise ValueError(f"on_unexpected must be one of {get_args(OnUnexpected)} (any case), got {on_unexpected!r}")
-    return action
 
 def _check_int_or_none(name: str, value: int | None) -> None:
     """Checks an argument that is None, or an int >= 0 (a number of items): gdir() / gfile() `n`, tree() / structure() `max_items`.
@@ -286,16 +282,6 @@ def _link(target: Path, link: Path) -> None:
 
 PATH_PLACEHOLDER = "{}"  # where the path goes in the command, like `find -exec`
 
-def _command_args(command: str | list[str]) -> list[str]:
-    """The command as a list of arguments: a str is split like bash does (quotes kept together), a list is used as is."""
-    if isinstance(command, str):
-        args = shlex.split(command)
-    else:
-        args = [str(arg) for arg in command]
-    if not args:
-        raise ValueError(f"run() needs a command, got {command!r}")
-    return args
-
 def _with_paths(args: list[str], paths: list[Path]) -> list[str]:
     """The command with the paths in it, each path as ONE argument:
       `{}` alone as an argument   ->  all the paths, one argument each        ls {} /tmp   ->  ls <p1> <p2> /tmp
@@ -434,7 +420,14 @@ def _structure(pathlist: PathList, max_items: int | None) -> str:
     flat_paths = _flatten(pathlist)
     root       = _common_dir(flat_paths)
     times      = Counter(flat_paths)
-    lines      = [f"{type(pathlist).__name__}: {_structure_counts(pathlist, flat_paths)}"]
+
+    # '12 paths' (no group) ; '2 groups, 12 paths' (only groups) ; '3 items (2 groups), 12 paths' (paths and groups side by side)
+    n_groups = sum(not isinstance(item, Path) for item in pathlist)
+    paths    = _plural(len(flat_paths), "path")
+    if   n_groups == 0            : counts = paths
+    elif n_groups == len(pathlist): counts = f"{_plural(n_groups, 'group')}, {paths}"
+    else                          : counts = f"{_plural(len(pathlist), 'item')} ({_plural(n_groups, 'group')}), {paths}"
+    lines = [f"{type(pathlist).__name__}: {counts}"]
     if root is not None:
         lines.append(f"root: {root}")
 
@@ -460,17 +453,6 @@ def _structure(pathlist: PathList, max_items: int | None) -> str:
     width  = max(len(index) for index, _ in rows)
     lines += [f"{index:<{width}}  {text}" for index, text in rows]
     return "\n".join(lines)
-
-def _structure_counts(pathlist: PathList, flat_paths: list[Path]) -> str:
-    """'12 paths' (no group) ; '2 groups, 12 paths' (only groups) ; '3 items (2 groups), 12 paths' (paths and groups side by side)."""
-    n_groups = sum(not isinstance(item, Path) for item in pathlist)
-    paths    = _plural(len(flat_paths), "path")
-    if n_groups == 0:
-        return paths
-    if n_groups == len(pathlist):
-        return f"{_plural(n_groups, 'group')}, {paths}"
-    return f"{_plural(len(pathlist), 'item')} ({_plural(n_groups, 'group')}), {paths}"
-
 
 # --- repr -----------------------------------------------------------------------------------------
 
