@@ -27,7 +27,6 @@ No parallel run inside a workflow: to process many subjects at the same time, ru
 
 from __future__ import annotations
 
-import json
 import os
 import subprocess
 from abc import ABC, abstractmethod
@@ -49,34 +48,36 @@ class Workflow(ABC):
 
     When a step runs (status(), print() shows it before running):
       'to do'                       an output is missing
-      'to redo: no record'          the outputs exist, but there is no record of how they were made (e.g. made by hand)
+      'to redo: no log'             the outputs exist, but there is no log of how they were made (e.g. made by hand)
+      'to redo: last run failed'    the log does not end with 'succeeded': the step failed, or was stopped
       'to redo: command changed'    the step is different (e.g. another sigma, another input file)
-      'to redo: input changed: x'   an input file changed in place (size or modification time): e.g. a new acquisition
-                                    (not seen: a rewrite with the same size within the same tick of the file system clock)
+      'to redo: input changed: x'   an input file is more recent than the log, or is missing: e.g. a new acquisition
+                                    (not seen: an input replaced by an older file that keeps its date, e.g. `cp -p`)
       'to redo: a, b run before'    a step that writes one of its inputs runs before (replaces 'done' and 'input changed')
       'done'                        skipped
-    After a step runs:
-      - its log (command line or function call, then everything it printed) is in work_dir/.workflow/<NAME>_<step>.log,
-        written as it comes: also when it failed, or was stopped
+    When a step runs:
+      - its log is written as it comes in work_dir/.workflow/<NAME>_<step>.log: also when it failed, or was stopped
+          $ SmoothImage 3 scaled.nii 8.0 smoothed.nii 1      <- the command line (or function call)
+          ...                                                <- everything it printed
+          b1map smooth: succeeded                            <- only when it succeeded
       - check_result() decides if it failed, from its exit code and its log: by default, exit code not 0.
         A workflow can override it (e.g. a tool that prints ERROR but exits with 0)
-      - when it succeeded, it is recorded in work_dir/.workflow/<NAME>_<step>.json:
-        its description (command line or function call), and the size and modification time of its inputs.
+    status() reads these logs: there is no other file.
 
     Dependencies are found from the files: a step that reads a file written by another step depends on it.
     In steps(), a step must come after the steps it depends on: run() runs them in the order of the list.
     """
 
-    NAME : ClassVar[str]                  = ""  # e.g. "b1map": the start of the record files, and of the printed lines
+    NAME : ClassVar[str]                  = ""  # e.g. "b1map": the start of the log files, and of the printed lines
     TOOLS: ClassVar[dict[str, list[str]]] = {}  # the commands of the CommandSteps: {package: [command, ...]}, checked by run()
 
     def __init__(self, work_dir: str | os.PathLike[str] | PathList) -> None:
         if not self.NAME:
-            raise TypeError(f"{type(self).__name__}.NAME is not set: it names the record files of the steps")
+            raise TypeError(f"{type(self).__name__}.NAME is not set: it names the log files of the steps")
         if isinstance(work_dir, PathList):  # e.g. session / "work": must be ONE dir
             work_dir = work_dir.single("work_dir")
-        self.work_dir   : PathList = PathList(Path(work_dir))
-        self._record_dir: Path     = Path(work_dir) / ".workflow"  # the records of the steps: a hidden dir in work_dir
+        self.work_dir: PathList = PathList(Path(work_dir))
+        self._log_dir: Path     = Path(work_dir) / ".workflow"  # the logs of the steps: a hidden dir in work_dir
 
     @abstractmethod
     def steps(self) -> list[Step]:
@@ -88,7 +89,7 @@ class Workflow(ABC):
 
     def status(self) -> list[tuple[Step, str]]:
         """Each step with what run() will do with it: 'done' (skipped), or why it runs (see the class docstring).
-        Reads the records, writes nothing.
+        Reads the logs of the last run, writes nothing.
         ValueError if the steps are not valid (same name twice, same output twice, a step before its dependency,
         a command not in TOOLS)."""
         steps = self.steps()
@@ -124,12 +125,14 @@ class Workflow(ABC):
         # 3. status of each step, in order (the status of its dependencies is known before it)
         statuses: dict[str, str] = {}
         for step in steps:
-            record   = self._record(step)
-            recorded = json.loads(record.read_text()) if record.exists() else None
-            changed  = [path for path in step.inputs.paths() if recorded and recorded["inputs"].get(str(path)) != _signature(path)]
+            log_file = self._log_file(step)
+            log      = log_file.read_text(encoding="utf-8") if log_file.exists() else ""
+            log_date = log_file.stat().st_mtime_ns          if log_file.exists() else 0
+            changed  = [path for path in step.inputs.paths() if not path.exists() or path.stat().st_mtime_ns > log_date]
             if   not all(step.outputs.exists())               : status = "to do"
-            elif recorded is None                             : status = "to redo: no record"
-            elif recorded["description"] != step.description(): status = "to redo: command changed"
+            elif not log                                      : status = "to redo: no log"
+            elif not log.endswith  (self._success_line(step)) : status = "to redo: last run failed"
+            elif not log.startswith(step.description() + "\n"): status = "to redo: command changed"
             elif changed                                      : status = f"to redo: input changed: {changed[0].name}"
             else                                              : status = "done"
             rerun = [dependency for dependency in dependencies[step.name] if statuses[dependency] != "done"]
@@ -150,11 +153,11 @@ class Workflow(ABC):
           - every input not written by a step must exist: FileNotFoundError
         Then, for each step:
           - printed: 'already done', or why it runs ; then its command line (or function call) and its output
-          - its log is written in work_dir/.workflow/<NAME>_<step>.log, as it comes (the log of its last run)
+          - its log is written in work_dir/.workflow/<NAME>_<step>.log, as it comes (the log of its last run only)
           - check_result() decides if it failed (by default: exit code not 0 -> subprocess.CalledProcessError):
             the error is raised at once, the next steps do not run
           - a step that ends without writing all its outputs: RuntimeError
-          - a step is recorded only when it succeeded: a failed step runs again next time"""
+          - 'succeeded' ends its log only when it did: a failed step runs again next time"""
         statuses = self.status()
         self.check_tools()
 
@@ -164,27 +167,22 @@ class Workflow(ABC):
         if missing:
             raise FileNotFoundError("input not found, and written by no step:\n  " + "\n  ".join(missing))
 
-        self._record_dir.mkdir(parents=True, exist_ok=True)
         for step, status in statuses:
             if status == "done":
                 print(f"{self.NAME} {step.name}: already done: {_names(step.outputs)}", flush=True)
                 continue
             print(f"{self.NAME} {step.name}: {status}", flush=True)
-            record = self._record(step)
-            record.unlink(missing_ok=True)  # removed first, written again only when the step succeeded
-            with log_to(self._record_dir / f"{self.NAME}_{step.name}.log"):  # written as it comes: also there if the step fails or is stopped
+            with log_to(self._log_file(step)):   # a new log, written as it comes: also there if the step fails or is stopped
                 result = step.execute()
-            self.check_result(step, result)  # the workflow decides if the step failed: it raises
-            missing = [str(path) for path in step.outputs.paths() if not path.exists()]
-            if missing:
-                raise RuntimeError(f"{self.NAME} {step.name}: ended without writing {', '.join(missing)}")
-            record.write_text(json.dumps({"description": step.description(),
-                                          "inputs"     : {str(path): _signature(path) for path in step.inputs.paths()}},
-                                         indent=2) + "\n")
+                self.check_result(step, result)  # the workflow decides if the step failed: it raises
+                missing = [str(path) for path in step.outputs.paths() if not path.exists()]
+                if missing:
+                    raise RuntimeError(f"{self.NAME} {step.name}: ended without writing {', '.join(missing)}")
+                print(self._success_line(step), end="", flush=True)
 
     def check_result(self, step: Step, result: RunResult) -> None:
         """Called by run() after each step, with its exit code and its log: raise an error to say the step failed
-        (it is not recorded, the next steps do not run). Its log is already written in .workflow/<NAME>_<step>.log.
+        (it runs again next time, the next steps do not run). Its output is already in .workflow/<NAME>_<step>.log.
         Default: exit code not 0 -> subprocess.CalledProcessError.
 
         Override it in a workflow, e.g. for a tool that prints ERROR but exits with 0:
@@ -211,7 +209,7 @@ class Workflow(ABC):
         for number, (step, status) in enumerate(self.status(), start=1):
             lines.append("")
             lines.append(f"[{number}] {step.name} : {status}")
-            lines.append(f"    {'$' if isinstance(step, CommandStep) else '>>>'} {step.description()}")
+            lines.append(f"    {step.description()}")
             lines.append(f"    <- {_names(step.inputs ) or '-'}")
             lines.append(f"    -> {_names(step.outputs) or '-'}")
         return "\n".join(lines)
@@ -222,9 +220,13 @@ class Workflow(ABC):
 
     # --- internals -------------------------------------------------------------------------------
 
-    def _record(self, step: Step) -> Path:
-        """The record of a step: its description and the signature of its inputs, at its last successful run."""
-        return self._record_dir / f"{self.NAME}_{step.name}.json"
+    def _log_file(self, step: Step) -> Path:
+        """The log of the last run of a step. run() writes it, status() reads it."""
+        return self._log_dir / f"{self.NAME}_{step.name}.log"
+
+    def _success_line(self, step: Step) -> str:
+        """The last line of the log of a step that succeeded. run() writes it, status() looks for it."""
+        return f"{self.NAME} {step.name}: succeeded\n"
 
 
 ###############################################################################
@@ -234,11 +236,3 @@ class Workflow(ABC):
 def _names(pathlist: PathList) -> str:
     """The file names, groups removed, e.g. 'b1map_3_field_scaled.nii, b1map_4_field_smoothed.nii' ; '' for none."""
     return ", ".join(path.name for path in pathlist.paths())
-
-
-def _signature(path: Path) -> list[int] | None:
-    """What says that a file changed: [size, modification time in ns] ; None when it does not exist."""
-    if not path.exists():
-        return None
-    stat = path.stat()
-    return [stat.st_size, stat.st_mtime_ns]

@@ -12,8 +12,8 @@ read (inputs) and the files they write (outputs).
                 inputs   = echoes,
                 outputs  = PathList(work / "4D.nii"))
 
-The Workflow decides when a step runs (see Workflow): it compares description() with the one recorded at the last
-successful run, and the size and modification time of the inputs.
+The Workflow decides when a step runs (see Workflow): it compares description() with the first line of the log
+of the last run, and the date of the inputs with the date of this log.
 execute() gives back the exit code and the log (RunResult): the Workflow decides if it is a failure (check_result).
 """
 
@@ -45,11 +45,12 @@ class Step(ABC):
 
     @abstractmethod
     def description(self) -> str:
-        """The text recorded after a successful run, and compared at the next one: a different text -> run again."""
+        """The line that shows what the step runs: `$ command line`, or `>>> function call`.
+        It starts the log of the step, and is compared at the next run: a different text -> run again."""
 
     @abstractmethod
     def execute(self) -> RunResult:
-        """Does the work, writes the outputs, gives back the exit code and the log.
+        """Prints description(), does the work, writes the outputs, gives back the exit code and the log.
         A failure of the tool does not raise here: the Workflow decides what is a failure (Workflow.check_result)."""
 
 
@@ -63,8 +64,8 @@ class CommandStep(Step):
     command: list[str]
 
     def description(self) -> str:
-        """The command line as typed in a terminal (quoted where needed)."""
-        return shlex.join(self.command)
+        """The command line as typed in a terminal (quoted where needed), after `$ `: the line printed by run_command."""
+        return f"$ {shlex.join(self.command)}"
 
     def execute(self) -> RunResult:
         """Runs the command: prints the command line, then its output (stdout and stderr) as it comes (see run_command).
@@ -80,7 +81,7 @@ class CommandStep(Step):
 class PythonStep(Step):
     """ONE call of a Python function: function(**kwargs). The function writes the outputs (give it their paths).
 
-    description() is the call as text, e.g. `mymodule.stack_echoes(echoes=PathList([...]), output=PathList([...]))`:
+    description() is the call as text, e.g. `>>> mymodule.stack_echoes(echoes=PathList([...]), output=PathList([...]))`:
       - so the values of `kwargs` must have a stable text (repr): paths, PathList, numbers, str, lists, dicts of them.
         An object shown as `<... at 0x7f...>` changes at each run -> ValueError
       - use a named function (not a lambda): its name is in the text
@@ -94,14 +95,14 @@ class PythonStep(Step):
                              f"the step would run again each time: {self.description()}")
 
     def description(self) -> str:
-        """The function call as text: module.function(name=repr(value), ...)."""
+        """The function call as text: >>> module.function(name=repr(value), ...)."""
         arguments = ", ".join(f"{name}={value!r}" for name, value in self.kwargs.items())
-        return f"{self.function.__module__}.{self.function.__qualname__}({arguments})"
+        return f">>> {self.function.__module__}.{self.function.__qualname__}({arguments})"
 
     def execute(self) -> RunResult:
         """Prints the call, then calls the function. Gives exit code 0 and the log: what the function printed
         (shown as it comes, and kept). An exception in the function is raised as usual: it is a Python error, not a log."""
-        print(f">>> {self.description()}", flush=True)
+        print(self.description(), flush=True)
         with capture_prints() as captured:
             self.function(**self.kwargs)
         return RunResult(exit_code=0, log=captured.getvalue())

@@ -1,4 +1,4 @@
-"""Workflow: when each step runs (status), records, dependencies found from the files, errors.
+"""Workflow: when each step runs (status), logs, dependencies found from the files, errors.
 
 Most tests use a toy workflow of PythonSteps that write small text files, no external tool. A diamond:
 
@@ -8,8 +8,9 @@ Most tests use a toy workflow of PythonSteps that write small text files, no ext
 
 `CALLS` lists the steps actually run, in order.
 """
-import json
+import os
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -64,20 +65,17 @@ class TestRun:
         workflow.run()
         lines = capsys.readouterr().out.splitlines()
         assert lines[0] == "toy a: to do"
-        assert lines[1] == f">>> {workflow.steps()[0].description()}"
+        assert lines[1] == workflow.steps()[0].description()
+        assert lines[2] == "toy a: succeeded"
 
     def test_creates_work_dir(self, tmp_path):
         make_diamond(tmp_path, work_dir=tmp_path / "deep" / "work").run()
         assert (tmp_path / "deep" / "work" / "a.txt").exists()
 
-    def test_record(self, tmp_path):
-        """work_dir/.workflow/<NAME>_<step>.json: the description, and [size, mtime in ns] of each input."""
-        workflow = make_diamond(tmp_path)
-        workflow.run()
-        raw    = tmp_path / "raw.txt"
-        record = json.loads((tmp_path / "work" / ".workflow" / "toy_a.json").read_text())
-        assert record == {"description": workflow.steps()[0].description(),
-                          "inputs"     : {str(raw): [raw.stat().st_size, raw.stat().st_mtime_ns]}}
+    def test_one_log_per_step(self, tmp_path):
+        """work_dir/.workflow/<NAME>_<step>.log, and no other file."""
+        make_diamond(tmp_path).run()
+        assert sorted(os.listdir(tmp_path / "work" / ".workflow")) == ["toy_a.log", "toy_b.log", "toy_c.log", "toy_d.log"]
 
 
 # --- what runs again, and why ---------------------------------------------------------------------
@@ -95,11 +93,11 @@ class TestRerun:
         workflow.run()
         assert CALLS == ["b", "d"]
 
-    def test_no_record(self, tmp_path):
-        """The outputs exist, but no record of how they were made (e.g. made by hand)."""
+    def test_no_log(self, tmp_path):
+        """The outputs exist, but no log of how they were made (e.g. made by hand)."""
         make_diamond(tmp_path).run()
-        (tmp_path / "work" / ".workflow" / "toy_c.json").unlink()
-        assert statuses(make_diamond(tmp_path)) == {"a": "done", "b": "done", "c": "to redo: no record", "d": "to redo: c runs before"}
+        (tmp_path / "work" / ".workflow" / "toy_c.log").unlink()
+        assert statuses(make_diamond(tmp_path)) == {"a": "done", "b": "done", "c": "to redo: no log", "d": "to redo: c runs before"}
 
     def test_command_changed(self, tmp_path):
         """Another setting of b: b runs again, and d."""
@@ -114,6 +112,7 @@ class TestRerun:
     def test_raw_input_changed_in_place(self, tmp_path):
         """raw.txt rewritten under the same path (e.g. a new acquisition): everything runs again."""
         make_diamond(tmp_path).run()
+        time.sleep(0.02)  # the date of a file changes by steps of a few ms
         (tmp_path / "raw.txt").write_text("new raw")
         workflow = make_diamond(tmp_path)
         assert statuses(workflow) == {"a": "to redo: input changed: raw.txt",
@@ -127,8 +126,16 @@ class TestRerun:
     def test_intermediate_changed_in_place(self, tmp_path):
         """c.txt modified by hand: d sees it (input changed) ; c does not (its outputs are not checked, only its inputs)."""
         make_diamond(tmp_path).run()
+        time.sleep(0.02)  # the date of a file changes by steps of a few ms
         (tmp_path / "work" / "c.txt").write_text("edited by hand")
         assert statuses(make_diamond(tmp_path)) == {"a": "done", "b": "done", "c": "done", "d": "to redo: input changed: c.txt"}
+
+    def test_input_replaced_by_an_older_file_is_not_seen(self, tmp_path):
+        """Only the date is compared: a new content with an old date (e.g. `cp -p`) is not seen."""
+        make_diamond(tmp_path).run()
+        (tmp_path / "raw.txt").write_text("another raw")
+        os.utime(tmp_path / "raw.txt", (0, 0))  # 1970
+        assert statuses(make_diamond(tmp_path))["a"] == "done"
 
     def test_raw_input_deleted(self, tmp_path):
         """status() says it ; run() refuses, before running anything."""
@@ -147,20 +154,20 @@ class TestRerun:
 class TestRunErrors:
 
     def test_step_fails(self, tmp_path):
-        """b fails: c and d never start, the error is raised, b is not recorded."""
+        """b fails: c and d never start, the error is raised, the log of b does not say that it succeeded."""
         workflow = make_diamond(tmp_path, fail="b")
         with pytest.raises(ValueError, match="b failed"):
             workflow.run()
         assert CALLS == ["a", "b"]
-        assert not (tmp_path / "work" / ".workflow" / "toy_b.json").exists()
+        assert "succeeded" not in (tmp_path / "work" / ".workflow" / "toy_b.log").read_text()
         assert statuses(workflow)["a"] == "done"
 
     def test_failed_step_runs_again(self, tmp_path):
-        """A step that failed after a first success: its record is removed before it runs, so it runs again next time."""
+        """A step that failed after a first success: its log is written again without 'succeeded', so it runs again next time."""
         make_diamond(tmp_path).run()
         with pytest.raises(ValueError, match="b failed"):
             make_diamond(tmp_path, label_b="B", fail="b").run()
-        assert statuses(make_diamond(tmp_path))["b"] == "to redo: no record"
+        assert statuses(make_diamond(tmp_path))["b"] == "to redo: last run failed"
 
     def test_output_not_written(self, tmp_path):
         """A step that ends 'well' without writing its output: stop, the next step would fail anyway."""
@@ -244,7 +251,7 @@ class TestTools:
         with pytest.raises(subprocess.CalledProcessError) as error:
             workflow.run()
         assert "No such file or directory" in error.value.output  # the error carries the log
-        assert not (tmp_path / "work" / ".workflow" / "toy_touch.json").exists()
+        assert "succeeded" not in (tmp_path / "work" / ".workflow" / "toy_touch.log").read_text()
 
 
 # --- after a step: its log, check_result() ---------------------------------------------------------
@@ -252,18 +259,18 @@ class TestTools:
 class TestLogAndCheckResult:
 
     def test_log_of_a_command(self, tmp_path):
-        """The command line, then what it printed."""
+        """The command line, then what it printed, then 'succeeded'."""
         out      = tmp_path / "work" / "out.txt"
         step     = bash_step("echo hello; touch out.txt", out)
         BashWorkflow(tmp_path / "work", [step]).run()
-        assert (tmp_path / "work" / ".workflow" / "toy_bash.log").read_text() == f"$ {step.description()}\nhello\n"
+        assert (tmp_path / "work" / ".workflow" / "toy_bash.log").read_text() == f"{step.description()}\nhello\ntoy bash: succeeded\n"
 
     def test_log_of_a_python_step(self, tmp_path):
-        """The function call, then what it printed."""
+        """The function call, then what it printed, then 'succeeded'."""
         out      = tmp_path / "work" / "out.txt"
         step     = PythonStep(name="hello", function=print_and_write, kwargs=dict(output=PathList(out)), inputs=PathList(), outputs=PathList(out))
         ToyWorkflow(tmp_path / "work", [step]).run()
-        assert (tmp_path / "work" / ".workflow" / "toy_hello.log").read_text() == f">>> {step.description()}\nhello\n"
+        assert (tmp_path / "work" / ".workflow" / "toy_hello.log").read_text() == f"{step.description()}\nhello\ntoy hello: succeeded\n"
 
     def test_log_written_when_the_step_fails(self, tmp_path):
         workflow = BashWorkflow(tmp_path / "work", [bash_step("echo oops; exit 2", tmp_path / "work" / "out.txt")])
@@ -277,7 +284,7 @@ class TestLogAndCheckResult:
         step     = PythonStep(name="hello", function=print_and_raise, inputs=PathList(), outputs=PathList(out))
         with pytest.raises(ValueError, match="a Python error"):
             ToyWorkflow(tmp_path / "work", [step]).run()
-        assert (tmp_path / "work" / ".workflow" / "toy_hello.log").read_text() == f">>> {step.description()}\nhello\n"
+        assert (tmp_path / "work" / ".workflow" / "toy_hello.log").read_text() == f"{step.description()}\nhello\n"
 
     def test_log_of_the_last_run_only(self, tmp_path):
         """A step that runs again: its log is written again, not appended."""
@@ -286,14 +293,14 @@ class TestLogAndCheckResult:
         BashWorkflow(tmp_path / "work", [step]).run()
         out.unlink()
         BashWorkflow(tmp_path / "work", [step]).run()
-        assert (tmp_path / "work" / ".workflow" / "toy_bash.log").read_text() == f"$ {step.description()}\nhello\n"
+        assert (tmp_path / "work" / ".workflow" / "toy_bash.log").read_text() == f"{step.description()}\nhello\ntoy bash: succeeded\n"
 
     def test_run_log_file(self, tmp_path, capsys):
         """run(log_file=...): everything the run printed, also in the file (the logs of the steps are still written)."""
         out      = tmp_path / "work" / "out.txt"
         step     = bash_step("echo hello; touch out.txt", out)
         BashWorkflow(tmp_path / "work", [step]).run(log_file=tmp_path / "sub1.log")
-        assert (tmp_path / "sub1.log").read_text() == f"toy bash: to do\n$ {step.description()}\nhello\n"
+        assert (tmp_path / "sub1.log").read_text() == f"toy bash: to do\n{step.description()}\nhello\ntoy bash: succeeded\n"
         assert capsys.readouterr().out             == (tmp_path / "sub1.log").read_text()
         assert (tmp_path / "work" / ".workflow" / "toy_bash.log").exists()
 
@@ -305,8 +312,7 @@ class TestLogAndCheckResult:
         workflow = ErrorInLogWorkflow(tmp_path / "work", [bash_step("echo ERROR: no license; touch out.txt", tmp_path / "work" / "out.txt")])
         with pytest.raises(RuntimeError, match="toy bash: ERROR in its log"):
             workflow.run()
-        assert not (tmp_path / "work" / ".workflow" / "toy_bash.json").exists()  # not recorded: runs again next time
-        assert statuses(workflow) == {"bash": "to redo: no record"}
+        assert statuses(workflow) == {"bash": "to redo: last run failed"}  # out.txt exists, but runs again next time
 
     def test_override_lets_a_good_step_pass(self, tmp_path):
         workflow = ErrorInLogWorkflow(tmp_path / "work", [bash_step("echo all good; touch out.txt", tmp_path / "work" / "out.txt")])
@@ -326,22 +332,22 @@ class TestDisplay:
             f"work_dir: {tmp_path / 'work'}",
             "",
             "[1] a : to do",
-            f"    >>> {steps[0].description()}",
+            f"    {steps[0].description()}",
             "    <- raw.txt",
             "    -> a.txt",
             "",
             "[2] b : to do",
-            f"    >>> {steps[1].description()}",
+            f"    {steps[1].description()}",
             "    <- a.txt",
             "    -> b.txt",
             "",
             "[3] c : to do",
-            f"    >>> {steps[2].description()}",
+            f"    {steps[2].description()}",
             "    <- a.txt",
             "    -> c.txt",
             "",
             "[4] d : to do",
-            f"    >>> {steps[3].description()}",
+            f"    {steps[3].description()}",
             "    <- b.txt, c.txt",
             "    -> d.txt",
         ]

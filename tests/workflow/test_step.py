@@ -1,4 +1,4 @@
-"""CommandStep and PythonStep: their description (recorded, compared at the next run) and their execution."""
+"""CommandStep and PythonStep: their description (first line of the log, compared at the next run) and their execution."""
 from pathlib import Path
 
 import pytest
@@ -23,12 +23,12 @@ class TestCommandStep:
         assert step.outputs == ["/data/dir2/out.nii"]
 
     def test_description_is_the_command_line(self):
-        assert make_command_step().description() == "SmoothImage 3 /data/dir1/in.nii 8.0 /data/dir2/out.nii 1"
+        assert make_command_step().description() == "$ SmoothImage 3 /data/dir1/in.nii 8.0 /data/dir2/out.nii 1"
 
     def test_description_is_quoted(self):
         """As typed in a terminal: an argument with special characters is quoted."""
         step = CommandStep(name="step", command=["echo", "[a,b]", "hello world"], inputs=PathList(), outputs=PathList())
-        assert step.description() == "echo '[a,b]' 'hello world'"
+        assert step.description() == "$ echo '[a,b]' 'hello world'"
 
     def test_keyword_arguments_only(self):
         with pytest.raises(TypeError):
@@ -38,7 +38,7 @@ class TestCommandStep:
         step = CommandStep(name="step", command=["touch", str(tmp_path / "out.txt")], inputs=PathList(), outputs=PathList(tmp_path / "out.txt"))
         assert step.execute() == RunResult(exit_code=0, log="")
         assert (tmp_path / "out.txt").exists()
-        assert capsys.readouterr().out == f"$ touch {tmp_path / 'out.txt'}\n"
+        assert capsys.readouterr().out == f"$ touch {tmp_path / 'out.txt'}\n" == f"{step.description()}\n"
 
     def test_execute_prints_the_output(self, capsys):
         """The command line, then the output of the command ; the output is in the log too."""
@@ -59,12 +59,12 @@ class TestPythonStep:
     def test_description_is_the_call(self):
         """module.function(name=repr(value), ...): a PathList is written with its paths."""
         step = make_python_step(PathList("/data/dir1/out.txt"))
-        assert step.description() == (f"{write_text.__module__}.write_text("
+        assert step.description() == (f">>> {write_text.__module__}.write_text("
                                       "output=PathList(['/data/dir1/out.txt']), text='hello', repeat=2)")
 
     def test_no_kwargs(self):
         step = PythonStep(name="step", function=do_nothing, inputs=PathList(), outputs=PathList())
-        assert step.description() == f"{do_nothing.__module__}.do_nothing()"
+        assert step.description() == f">>> {do_nothing.__module__}.do_nothing()"
 
     def test_unstable_argument_raises(self):
         """An object shown with its memory address: its text changes at each run, the step would always run again."""
@@ -76,14 +76,14 @@ class TestPythonStep:
         step = make_python_step(PathList(tmp_path / "out.txt"))
         assert step.execute() == RunResult(exit_code=0, log="")
         assert (tmp_path / "out.txt").read_text() == "hellohello"
-        assert capsys.readouterr().out == f">>> {step.description()}\n"
+        assert capsys.readouterr().out == f"{step.description()}\n"
 
     def test_execute_prints_are_shown_and_kept(self, capsys):
         """What the function prints is shown as it comes, AND is the log (the call line is not in the log)."""
         step   = PythonStep(name="step", function=say_hello, inputs=PathList(), outputs=PathList())
         result = step.execute()
         assert result == RunResult(exit_code=0, log="hello\nworld\n")
-        assert capsys.readouterr().out == f">>> {step.description()}\nhello\nworld\n"
+        assert capsys.readouterr().out == f"{step.description()}\nhello\nworld\n"
 
     def test_execute_exception_is_raised(self):
         """A Python error is raised as usual: it is not a log."""

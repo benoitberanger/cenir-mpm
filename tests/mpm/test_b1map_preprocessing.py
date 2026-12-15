@@ -1,9 +1,10 @@
 """B1mapPreprocessing: the B1+ field registered onto a target, resliced, scaled, smoothed (ANTs).
 
-The engine (status, records, errors) is tested in tests/workflow: here, what is specific to the B1 map.
+The engine (status, logs, errors) is tested in tests/workflow: here, what is specific to the B1 map.
 """
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -187,12 +188,11 @@ class TestRun:
         assert fake_run == [step.command for step in b1prep.steps()]
         assert b1prep.result.exists() == [True]
 
-    def test_records(self, tmp_path, fake_tools, fake_run):
-        """One record and one log per step, in work_dir/.workflow/."""
+    def test_logs(self, tmp_path, fake_tools, fake_run):
+        """One log per step, in work_dir/.workflow/."""
         make_b1prep_on_disk(tmp_path).run()
         assert sorted(path.name for path in (tmp_path / "work" / ".workflow").iterdir()) == [
-            "b1map_register.json", "b1map_register.log", "b1map_reslice.json", "b1map_reslice.log",
-            "b1map_scale.json"   , "b1map_scale.log"   , "b1map_smooth.json" , "b1map_smooth.log"]
+            "b1map_register.log", "b1map_reslice.log", "b1map_scale.log", "b1map_smooth.log"]
 
     def test_second_run_does_nothing(self, tmp_path, fake_tools, fake_run, capsys):
         make_b1prep_on_disk(tmp_path).run()
@@ -229,6 +229,7 @@ class TestRun:
         """The raw field rewritten under the same path: reslice and the next steps ; not register (it does not read the field)."""
         make_b1prep_on_disk(tmp_path).run()
         fake_run.clear()
+        time.sleep(0.02)  # the date of a file changes by steps of a few ms
         (tmp_path / "data" / "dir2" / "field.nii").write_text("new field")
         b1prep = make_b1prep_on_disk(tmp_path)
         assert statuses(b1prep) == {"register": "done", "reslice": "to redo: input changed: field.nii",
@@ -261,13 +262,14 @@ class TestRun:
     def test_failed_step_runs_again(self, tmp_path, fake_tools, fake_run, monkeypatch):
         """A command that fails: CalledProcessError, the next steps do not run, the failed step runs again next time."""
         def fail(step: CommandStep) -> RunResult:
+            print(step.description())
             return RunResult(exit_code=1, log="error\n")
 
         make_b1prep_on_disk(tmp_path, scale=1/1000).run()
         monkeypatch.setattr(CommandStep, "execute", fail)
         with pytest.raises(subprocess.CalledProcessError):
             make_b1prep_on_disk(tmp_path, scale=1/800).run()
-        assert statuses(make_b1prep_on_disk(tmp_path, scale=1/800))["scale"] == "to redo: no record"
+        assert statuses(make_b1prep_on_disk(tmp_path, scale=1/800))["scale"] == "to redo: last run failed"
 
     def test_output_not_written_raises(self, tmp_path, fake_tools, monkeypatch):
         """A command that ends 'well' but without its output: stop, the next step would fail anyway."""
@@ -424,6 +426,7 @@ def fake_run(monkeypatch):
     def run(step: CommandStep) -> RunResult:
         command = step.command
         commands.append(command)
+        print(step.description())  # like the real one: the first line of the log
         for argument in command:  # every output of the step is an argument (antsRegistration: inside `[prefix,warped]`)
             for path in argument.strip("[]").split(","):
                 if Path(path).parent.name == "work" and path.endswith((".nii", "_")):
