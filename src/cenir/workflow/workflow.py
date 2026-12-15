@@ -142,7 +142,7 @@ class Workflow(ABC):
     @logged
     def run(self, log_file: str | Path | None = None) -> None:
         """Runs the steps not done, one after the other, in the order of steps().
-        log_file: everything printed by the run is also written there (appended, see cenir.log).
+        log_file: everything printed by the run is also written there. A file that exists is written again (see cenir.log).
 
         Before running anything:
           - the steps are checked (see status())
@@ -172,7 +172,7 @@ class Workflow(ABC):
             print(f"{self.NAME} {step.name}: {status}", flush=True)
             record = self._record(step)
             record.unlink(missing_ok=True)  # removed first, written again only when the step succeeded
-            with log_to(self._record_dir / f"{self.NAME}_{step.name}.log", append=False):  # written as it comes: also there if the step fails or is stopped
+            with log_to(self._record_dir / f"{self.NAME}_{step.name}.log"):  # written as it comes: also there if the step fails or is stopped
                 result = step.execute()
             self.check_result(step, result)  # the workflow decides if the step failed: it raises
             missing = [str(path) for path in step.outputs.paths() if not path.exists()]

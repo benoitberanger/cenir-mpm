@@ -14,7 +14,7 @@ import pytest
 from fake_session import Dir, File
 
 # the thing to test
-from cenir.path import PathList, _pathlist_helpers
+from cenir.path import PathList, helpers
 
 
 # --- the most used: name, parent, extension ------------------------------------------------------
@@ -554,13 +554,6 @@ class TestRun:
         PathList([["/a", "/b"], ["/c"]]).run("echo", each=True)
         assert self.output(capfd.readouterr().out) == ["/a", "/b", "/c"]
 
-    def test_log_file(self, tmp_path, capfd):
-        """log_file: every command line and its output, also in the file."""
-        PathList(["/data/a", "/data/b"]).run("echo hello", each=True, log_file=tmp_path / "run.log")
-        assert (tmp_path / "run.log").read_text() == ("$ echo hello /data/a\n" "hello /data/a\n"
-                                                      "$ echo hello /data/b\n" "hello /data/b\n")
-        assert capfd.readouterr().out             == (tmp_path / "run.log").read_text()  # and in the terminal
-
     def test_each_failure_is_ignored(self, capfd):
         """`false` exits with 1: no error, and the next paths are still done."""
         PathList(["/a", "/b"]).run(["sh", "-c", "echo $1; false", "_"], each=True)
@@ -750,4 +743,4 @@ class TestSameAsPath:
     def test_help_unknown_annotation_raises(self):
         """A new method with a return annotation that _gives() does not know: TypeError, so it is not forgotten."""
         with pytest.raises(TypeError, match="add it to _gives"):
-            _pathlist_helpers._gives("new_method", "dict[str, int]")
+            helpers._gives("new_method", "dict[str, int]")

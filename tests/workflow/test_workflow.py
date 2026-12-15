@@ -293,11 +293,12 @@ class TestLogAndCheckResult:
         out      = tmp_path / "work" / "out.txt"
         step     = bash_step("echo hello; touch out.txt", out)
         BashWorkflow(tmp_path / "work", [step]).run(log_file=tmp_path / "sub1.log")
-        BashWorkflow(tmp_path / "work", [step]).run(log_file=tmp_path / "sub1.log")  # appended
-        assert (tmp_path / "sub1.log").read_text() == (f"toy bash: to do\n$ {step.description()}\nhello\n"
-                                                       f"toy bash: already done: out.txt\n")
+        assert (tmp_path / "sub1.log").read_text() == f"toy bash: to do\n$ {step.description()}\nhello\n"
         assert capsys.readouterr().out             == (tmp_path / "sub1.log").read_text()
         assert (tmp_path / "work" / ".workflow" / "toy_bash.log").exists()
+
+        BashWorkflow(tmp_path / "work", [step]).run(log_file=tmp_path / "sub1.log")  # written again
+        assert (tmp_path / "sub1.log").read_text() == "toy bash: already done: out.txt\n"
 
     def test_override(self, tmp_path):
         """A tool that prints ERROR but exits with 0: the workflow designer catches it in check_result()."""

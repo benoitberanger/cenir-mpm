@@ -6,7 +6,7 @@ Typical use:
     pdw_file.with_suffix(".json").exists()                 # Path methods work on every path
 
 This file is the end-user part: the types shown in the signatures, and PathList.
-The helpers used by PathList (names starting with `_`) are in _pathlist_helpers.py.
+The helpers used by PathList, `helpers.<name>()`, are in helpers.py.
 SearchWarning, the warning of gdir() / gfile(), is in search_warning.py.
 """
 
@@ -21,27 +21,8 @@ from pathlib import Path
 from typing import Any, Self, TypeAlias, TypeVar, Union, overload
 
 from cenir.command import run_command
-from cenir.log     import logged
 
-from ._pathlist_helpers import (
-    _apply,
-    _apply_path,
-    _as_strings,
-    _check_int_or_none,
-    _common_dir,
-    _copy_path_docstrings,
-    _flatten,
-    _search_levels,
-    _stem,
-    _structure,
-    _suffix,
-    _symlink_tree,
-    _to_item,
-    _to_items,
-    _tree,
-    _with_paths,
-    _with_suffix,
-)
+from . import helpers
 from .search_warning import OnUnexpected
 
 __all__ = ["PathList", "Item"]  # public API ; the rest is internal
@@ -372,7 +353,7 @@ class PathList(MutableSequence[Item]):
     __slots__ = ("_data",)
 
     def __init__(self, paths: PathInput = ()) -> None:
-        self._data: list[Item] = _to_items(self, paths)
+        self._data: list[Item] = helpers.to_items(self, paths)
 
     # --- Search -----------------------------------------------------------------------------------
 
@@ -408,7 +389,7 @@ class PathList(MutableSequence[Item]):
         Not the expected number of matches -> by default, a SearchWarning (one per pattern, listing the dirs concerned),
         and the dirs found are returned anyway.
         Without n: at least 1 expected. n only checks the last pattern. missing_ok applies to all patterns."""
-        return _search_levels(self, patterns, n, missing_ok, on_unexpected, last_is_file=False)
+        return helpers.search_levels(self, patterns, n, missing_ok, on_unexpected, last_is_file=False)
 
     def gfile(self,
               *patterns    : Pattern,
@@ -432,66 +413,66 @@ class PathList(MutableSequence[Item]):
         Not the expected number of matches -> by default, a SearchWarning (one per pattern, listing the dirs concerned),
         and the files found are returned anyway (a dir without match gives an empty group).
         Without n: at least 1 expected. n only checks the last pattern. missing_ok applies to all patterns."""
-        return _search_levels(self, patterns, n, missing_ok, on_unexpected, last_is_file=True)
+        return helpers.search_levels(self, patterns, n, missing_ok, on_unexpected, last_is_file=True)
 
     # --- Path methods and attributes, applied on every path ---------------------------------------
     #
     #   What the Path method gives   ->  what the PathList method gives (always with the same groups)
-    #     a Path                     ->  a PathList                          _apply_path()
-    #     a value (bool, str, ...)   ->  a list of values                    _apply()
-    #     several paths              ->  a PathList with one group per path  _apply_path(), the lambda gives a list
+    #     a Path                     ->  a PathList                          helpers.apply_path()
+    #     a value (bool, str, ...)   ->  a list of values                    helpers.apply()
+    #     several paths              ->  a PathList with one group per path  helpers.apply_path(), the lambda gives a list
     #     nothing (an action)        ->  None, the action is done on every path
     #
     #   `.nii.gz` is ONE extension for .suffix .stem .with_suffix() .with_stem() .add_to_stem().
-    #   Arguments : ONE value -> the same for all paths ; an Iterable -> one value per item (see _split).
+    #   Arguments : ONE value -> the same for all paths ; an Iterable -> one value per item (see _split in helpers.py).
     #   Not here, on purpose: cwd() home() (no path needed), open() (one file at a time),
     #                         link_to() lchmod() (deprecated).
     #
     #   Typing: values are typed as a flat list, e.g. list[bool], for readability in the IDE.
     #           On groups, the real value is nested: [[True, True], [True]].
     #
-    #   The _names are internals: in _pathlist_helpers.py.
+    #   The helpers.<name>() are in helpers.py.
 
     # Operator `/`, like Path:  pl / "anat"  ->  every path / "anat"  ;  "/data" / pl  ->  "/data" / every path
-    def __truediv__ (self, other: OneOrEach[str | os.PathLike[str]]) -> Self: return _apply_path(self, lambda path, other: path        / other, other)
-    def __rtruediv__(self, other: OneOrEach[str | os.PathLike[str]]) -> Self: return _apply_path(self, lambda path, other: Path(other) / path , other)
+    def __truediv__ (self, other: OneOrEach[str | os.PathLike[str]]) -> Self: return helpers.apply_path(self, lambda path, other: path        / other, other)
+    def __rtruediv__(self, other: OneOrEach[str | os.PathLike[str]]) -> Self: return helpers.apply_path(self, lambda path, other: Path(other) / path , other)
 
     # Attributes giving a value -> list
     @property
-    def name    (self) -> list[str            ]: return _apply(self, lambda path: path.name    )
+    def name    (self) -> list[str            ]: return helpers.apply(self, lambda path: path.name    )
     @property
-    def suffix  (self) -> list[str            ]: return _apply(self, _suffix                   )  # `.nii.gz` is ONE extension
+    def suffix  (self) -> list[str            ]: return helpers.apply(self, helpers.suffix            )  # `.nii.gz` is ONE extension
     @property
-    def suffixes(self) -> list[list[str]      ]: return _apply(self, lambda path: path.suffixes)
+    def suffixes(self) -> list[list[str]      ]: return helpers.apply(self, lambda path: path.suffixes)
     @property
-    def stem    (self) -> list[str            ]: return _apply(self, _stem                     )  # `.nii.gz` is ONE extension
+    def stem    (self) -> list[str            ]: return helpers.apply(self, helpers.stem              )  # `.nii.gz` is ONE extension
     @property
-    def parts   (self) -> list[tuple[str, ...]]: return _apply(self, lambda path: path.parts   )
+    def parts   (self) -> list[tuple[str, ...]]: return helpers.apply(self, lambda path: path.parts   )
     @property
-    def drive   (self) -> list[str            ]: return _apply(self, lambda path: path.drive   )
+    def drive   (self) -> list[str            ]: return helpers.apply(self, lambda path: path.drive   )
     @property
-    def root    (self) -> list[str            ]: return _apply(self, lambda path: path.root    )
+    def root    (self) -> list[str            ]: return helpers.apply(self, lambda path: path.root    )
     @property
-    def anchor  (self) -> list[str            ]: return _apply(self, lambda path: path.anchor  )
+    def anchor  (self) -> list[str            ]: return helpers.apply(self, lambda path: path.anchor  )
 
     # Attributes giving path(s) -> PathList
     @property
-    def parent (self) -> Self: return _apply_path(self, lambda path: path.parent       )  # one per path: repeated for files of the same dir
+    def parent (self) -> Self: return helpers.apply_path(self, lambda path: path.parent       )  # one per path: repeated for files of the same dir
     @property
-    def parents(self) -> Self: return _apply_path(self, lambda path: list(path.parents))  # one group per path, closest first
+    def parents(self) -> Self: return helpers.apply_path(self, lambda path: list(path.parents))  # one group per path, closest first
 
     # Methods giving a Path -> PathList, with `.nii.gz` as ONE extension
-    def with_stem  (self, stem  : OneOrEach[str]) -> Self: return _apply_path(self, lambda path, stem: path.with_name(stem + _suffix(path)), stem  )
-    def with_suffix(self, suffix: OneOrEach[str]) -> Self: return _apply_path(self, _with_suffix                                          , suffix)  # '' removes it
+    def with_stem  (self, stem  : OneOrEach[str]) -> Self: return helpers.apply_path(self, lambda path, stem: path.with_name(stem + helpers.suffix(path)), stem  )
+    def with_suffix(self, suffix: OneOrEach[str]) -> Self: return helpers.apply_path(self, helpers.with_suffix                                          , suffix)  # '' removes it
 
     # Methods giving a Path -> PathList
-    def with_name  (self, name  : OneOrEach[str ]        ) -> Self: return _apply_path(self, Path.with_name  , name  )
-    def joinpath   (self, *args : PathInput              ) -> Self: return _apply_path(self, Path.joinpath   , *args )
-    def relative_to(self, *other: PathInput              ) -> Self: return _apply_path(self, Path.relative_to, *other)
-    def resolve    (self, strict: OneOrEach[bool] = False) -> Self: return _apply_path(self, Path.resolve    , strict)
-    def absolute   (self                                 ) -> Self: return _apply_path(self, Path.absolute           )
-    def expanduser (self                                 ) -> Self: return _apply_path(self, Path.expanduser         )
-    def readlink   (self                                 ) -> Self: return _apply_path(self, Path.readlink           )
+    def with_name  (self, name  : OneOrEach[str ]        ) -> Self: return helpers.apply_path(self, Path.with_name  , name  )
+    def joinpath   (self, *args : PathInput              ) -> Self: return helpers.apply_path(self, Path.joinpath   , *args )
+    def relative_to(self, *other: PathInput              ) -> Self: return helpers.apply_path(self, Path.relative_to, *other)
+    def resolve    (self, strict: OneOrEach[bool] = False) -> Self: return helpers.apply_path(self, Path.resolve    , strict)
+    def absolute   (self                                 ) -> Self: return helpers.apply_path(self, Path.absolute           )
+    def expanduser (self                                 ) -> Self: return helpers.apply_path(self, Path.expanduser         )
+    def readlink   (self                                 ) -> Self: return helpers.apply_path(self, Path.readlink           )
 
     # Not in Path: add text to the name -> PathList
     def add_prefix(self, prefix: OneOrEach[str]) -> Self:
@@ -500,7 +481,7 @@ class PathList(MutableSequence[Item]):
         >>> PathList(["/data/T1w.nii.gz", "/data/anat"]).add_prefix("old_")
         PathList(['/data/old_T1w.nii.gz', '/data/old_anat'])
         """
-        return _apply_path(self, lambda path, prefix: path.with_name(prefix + path.name), prefix)
+        return helpers.apply_path(self, lambda path, prefix: path.with_name(prefix + path.name), prefix)
 
     def add_to_stem(self, text: OneOrEach[str]) -> Self:
         """Adds `text` at the end of the stem of every path: BEFORE the extension (`.nii.gz` is ONE extension).
@@ -509,7 +490,7 @@ class PathList(MutableSequence[Item]):
         >>> PathList(["/data/T1w.nii.gz", "/data/anat"]).add_to_stem("_old")
         PathList(['/data/T1w_old.nii.gz', '/data/anat_old'])
         """
-        return _apply_path(self, lambda path, text: path.with_name(_stem(path) + text + _suffix(path)), text)
+        return helpers.apply_path(self, lambda path, text: path.with_name(helpers.stem(path) + text + helpers.suffix(path)), text)
 
     # Not in Path: copy a dir tree, with one symlink per file -> PathList of the new dirs
     def symlink_tree(self, destination: str | os.PathLike[str] | PathList) -> Self:
@@ -537,17 +518,19 @@ class PathList(MutableSequence[Item]):
         - a file instead of a dir -> NotADirectoryError
         - NB: writing INTO a linked file writes into the original. Write new files, next to the links."""
         parent    = PathList(destination).single("symlink_tree() destination")  # str / Path / PathList of ONE path
-        new_root  = _apply_path(self, lambda path: parent / path.name)
+        new_root  = helpers.apply_path(self, lambda path: parent / path.name)
         times     = Counter(new_root.flatten())  # how many times each new dir is given
         repeated  = [str(path) for path, n in times.items() if n > 1]
         if repeated:
             raise ValueError(f"several dirs would be copied in the same place (same name, same destination): {repeated}")
-        _apply(self, _symlink_tree, new_root)  # new_root has the same groups: one new dir for each dir
+        helpers.apply(self, helpers.symlink_tree, new_root)  # new_root has the same groups: one new dir for each dir
         return new_root
 
     # Not in Path: run a Linux command on the paths -> None
-    @logged
-    def run(self, command: str | list[str], each: bool = False, log_file: str | Path | None = None) -> None:
+    def run(self,
+            command: str | list[str],
+            each   : bool = False,
+            ) -> None:
         """Runs a Linux command with all the paths, in ONE call (groups removed, like flatten()), like `find -exec {} +`.
         With each=True: one call per path, one after the other, like `find -exec {} ;`.
 
@@ -571,7 +554,6 @@ class PathList(MutableSequence[Item]):
         - gives None
         - a command that fails (exit code not 0) is ignored: with each=True, the next paths are still done
         - a command that does not exist -> FileNotFoundError
-        - log_file: all the command lines and their output also written there (appended, see cenir.log)
         - no shell: a path with spaces is ONE argument (nothing to quote), but no pipe `|`, no `>`, no `*`.
           For them, call bash, with each=True the path is $1:
             pl.run(["bash", "-c", 'gzip -c "$1" > "$1.gz"', "_"], each=True)"""
@@ -580,77 +562,77 @@ class PathList(MutableSequence[Item]):
         args  = shlex.split(command) if isinstance(command, str) else [str(arg) for arg in command]  # a str: split like bash
         if not args:
             raise ValueError(f"run() needs a command, got {command!r}")
-        paths = _flatten(self)
+        paths = helpers.flatten(self)
         if not paths:
             return
         if each:
             for path in paths:
-                run_command(_with_paths(args, [path]))  # the exit code is ignored: the next paths are still done
+                run_command(helpers.with_paths(args, [path]))  # the exit code is ignored: the next paths are still done
         else:
-            run_command(_with_paths(args, paths))
+            run_command(helpers.with_paths(args, paths))
 
     # Methods giving several paths -> PathList, one group per path (sorted)
-    def glob   (self, pattern: OneOrEach[str]) -> Self: return _apply_path(self, lambda path, pattern: sorted(path.glob (pattern)), pattern)
-    def rglob  (self, pattern: OneOrEach[str]) -> Self: return _apply_path(self, lambda path, pattern: sorted(path.rglob(pattern)), pattern)
-    def iterdir(self                         ) -> Self: return _apply_path(self, lambda path         : sorted(path.iterdir()     )         )
+    def glob   (self, pattern: OneOrEach[str]) -> Self: return helpers.apply_path(self, lambda path, pattern: sorted(path.glob (pattern)), pattern)
+    def rglob  (self, pattern: OneOrEach[str]) -> Self: return helpers.apply_path(self, lambda path, pattern: sorted(path.rglob(pattern)), pattern)
+    def iterdir(self                         ) -> Self: return helpers.apply_path(self, lambda path         : sorted(path.iterdir()     )         )
 
     # Methods giving a value -> list
-    def exists         (self                              ) -> list[bool          ]: return _apply(self, Path.exists                       )
-    def is_file        (self                              ) -> list[bool          ]: return _apply(self, Path.is_file                      )
-    def is_dir         (self                              ) -> list[bool          ]: return _apply(self, Path.is_dir                       )
-    def is_symlink     (self                              ) -> list[bool          ]: return _apply(self, Path.is_symlink                   )
-    def is_mount       (self                              ) -> list[bool          ]: return _apply(self, Path.is_mount                     )
-    def is_socket      (self                              ) -> list[bool          ]: return _apply(self, Path.is_socket                    )
-    def is_fifo        (self                              ) -> list[bool          ]: return _apply(self, Path.is_fifo                      )
-    def is_block_device(self                              ) -> list[bool          ]: return _apply(self, Path.is_block_device              )
-    def is_char_device (self                              ) -> list[bool          ]: return _apply(self, Path.is_char_device               )
-    def is_absolute    (self                              ) -> list[bool          ]: return _apply(self, Path.is_absolute                  )
-    def is_reserved    (self                              ) -> list[bool          ]: return _apply(self, Path.is_reserved                  )
-    def is_relative_to (self, *other      : PathInput     ) -> list[bool          ]: return _apply(self, Path.is_relative_to , *other      )
-    def match          (self, path_pattern: OneOrEach[str]) -> list[bool          ]: return _apply(self, Path.match          , path_pattern)
-    def samefile       (self, other_path  : PathInput     ) -> list[bool          ]: return _apply(self, Path.samefile       , other_path  )
-    def as_posix       (self                              ) -> list[str           ]: return _apply(self, Path.as_posix                     )
-    def as_uri         (self                              ) -> list[str           ]: return _apply(self, Path.as_uri                       )
-    def owner          (self                              ) -> list[str           ]: return _apply(self, Path.owner                        )
-    def group          (self                              ) -> list[str           ]: return _apply(self, Path.group                        )
-    def lstat          (self                              ) -> list[os.stat_result]: return _apply(self, Path.lstat                        )
-    def read_bytes     (self                              ) -> list[bytes         ]: return _apply(self, Path.read_bytes                   )
+    def exists         (self                              ) -> list[bool          ]: return helpers.apply(self, Path.exists                       )
+    def is_file        (self                              ) -> list[bool          ]: return helpers.apply(self, Path.is_file                      )
+    def is_dir         (self                              ) -> list[bool          ]: return helpers.apply(self, Path.is_dir                       )
+    def is_symlink     (self                              ) -> list[bool          ]: return helpers.apply(self, Path.is_symlink                   )
+    def is_mount       (self                              ) -> list[bool          ]: return helpers.apply(self, Path.is_mount                     )
+    def is_socket      (self                              ) -> list[bool          ]: return helpers.apply(self, Path.is_socket                    )
+    def is_fifo        (self                              ) -> list[bool          ]: return helpers.apply(self, Path.is_fifo                      )
+    def is_block_device(self                              ) -> list[bool          ]: return helpers.apply(self, Path.is_block_device              )
+    def is_char_device (self                              ) -> list[bool          ]: return helpers.apply(self, Path.is_char_device               )
+    def is_absolute    (self                              ) -> list[bool          ]: return helpers.apply(self, Path.is_absolute                  )
+    def is_reserved    (self                              ) -> list[bool          ]: return helpers.apply(self, Path.is_reserved                  )
+    def is_relative_to (self, *other      : PathInput     ) -> list[bool          ]: return helpers.apply(self, Path.is_relative_to , *other      )
+    def match          (self, path_pattern: OneOrEach[str]) -> list[bool          ]: return helpers.apply(self, Path.match          , path_pattern)
+    def samefile       (self, other_path  : PathInput     ) -> list[bool          ]: return helpers.apply(self, Path.samefile       , other_path  )
+    def as_posix       (self                              ) -> list[str           ]: return helpers.apply(self, Path.as_posix                     )
+    def as_uri         (self                              ) -> list[str           ]: return helpers.apply(self, Path.as_uri                       )
+    def owner          (self                              ) -> list[str           ]: return helpers.apply(self, Path.owner                        )
+    def group          (self                              ) -> list[str           ]: return helpers.apply(self, Path.group                        )
+    def lstat          (self                              ) -> list[os.stat_result]: return helpers.apply(self, Path.lstat                        )
+    def read_bytes     (self                              ) -> list[bytes         ]: return helpers.apply(self, Path.read_bytes                   )
 
-    def stat     (self, *, follow_symlinks: OneOrEach[bool] = True                                  ) -> list[os.stat_result]: return _apply(self, Path.stat     , follow_symlinks=follow_symlinks)
-    def read_text(self, encoding: OneOrEach[str | None] = None, errors: OneOrEach[str | None] = None) -> list[str           ]: return _apply(self, Path.read_text, encoding, errors               )
+    def stat     (self, *, follow_symlinks: OneOrEach[bool] = True                                  ) -> list[os.stat_result]: return helpers.apply(self, Path.stat     , follow_symlinks=follow_symlinks)
+    def read_text(self, encoding: OneOrEach[str | None] = None, errors: OneOrEach[str | None] = None) -> list[str           ]: return helpers.apply(self, Path.read_text, encoding, errors               )
 
     # Actions -> done on every path, give None
-    def mkdir      (self, mode  : OneOrEach[int] = 0o777, parents: OneOrEach[bool] = False, exist_ok: OneOrEach[bool] = False) -> None: _apply(self, Path.mkdir      , mode  , parents, exist_ok)
-    def touch      (self, mode  : OneOrEach[int] = 0o666, exist_ok: OneOrEach[bool] = True                                   ) -> None: _apply(self, Path.touch      , mode  , exist_ok         )
-    def unlink     (self, missing_ok: OneOrEach[bool] = False                                                                ) -> None: _apply(self, Path.unlink     , missing_ok               )
-    def rmdir      (self                                                                                                     ) -> None: _apply(self, Path.rmdir                                 )
-    def write_bytes(self, data  : OneOrEach[bytes]                                                                           ) -> None: _apply(self, Path.write_bytes, data                     )
-    def symlink_to (self, target: PathInput, target_is_directory: OneOrEach[bool] = False                                    ) -> None: _apply(self, Path.symlink_to , target, target_is_directory)
-    def hardlink_to(self, target: PathInput                                                                                  ) -> None: _apply(self, Path.hardlink_to, target                   )
+    def mkdir      (self, mode  : OneOrEach[int] = 0o777, parents: OneOrEach[bool] = False, exist_ok: OneOrEach[bool] = False) -> None: helpers.apply(self, Path.mkdir      , mode  , parents, exist_ok)
+    def touch      (self, mode  : OneOrEach[int] = 0o666, exist_ok: OneOrEach[bool] = True                                   ) -> None: helpers.apply(self, Path.touch      , mode  , exist_ok         )
+    def unlink     (self, missing_ok: OneOrEach[bool] = False                                                                ) -> None: helpers.apply(self, Path.unlink     , missing_ok               )
+    def rmdir      (self                                                                                                     ) -> None: helpers.apply(self, Path.rmdir                                 )
+    def write_bytes(self, data  : OneOrEach[bytes]                                                                           ) -> None: helpers.apply(self, Path.write_bytes, data                     )
+    def symlink_to (self, target: PathInput, target_is_directory: OneOrEach[bool] = False                                    ) -> None: helpers.apply(self, Path.symlink_to , target, target_is_directory)
+    def hardlink_to(self, target: PathInput                                                                                  ) -> None: helpers.apply(self, Path.hardlink_to, target                   )
 
     def chmod(self, mode: OneOrEach[int], *, follow_symlinks: OneOrEach[bool] = True) -> None:
-        _apply(self, Path.chmod, mode, follow_symlinks=follow_symlinks)
+        helpers.apply(self, Path.chmod, mode, follow_symlinks=follow_symlinks)
 
     def write_text(self, data    : OneOrEach[str       ],
                          encoding: OneOrEach[str | None] = None,
                          errors  : OneOrEach[str | None] = None,
                          newline : OneOrEach[str | None] = None) -> None:
-        _apply(self, Path.write_text, data, encoding, errors, newline)
+        helpers.apply(self, Path.write_text, data, encoding, errors, newline)
 
     # Actions giving the new paths -> PathList
-    def rename (self, target: PathInput) -> Self: return _apply_path(self, Path.rename , target)
-    def replace(self, target: PathInput) -> Self: return _apply_path(self, Path.replace, target)
+    def rename (self, target: PathInput) -> Self: return helpers.apply_path(self, Path.rename , target)
+    def replace(self, target: PathInput) -> Self: return helpers.apply_path(self, Path.replace, target)
 
     # --- Display and counting ---------------------------------------------------------------------
 
     def flatten(self) -> Self:
         """All paths, nested groups removed."""
-        return type(self)(_flatten(self))
+        return type(self)(helpers.flatten(self))
 
     def paths(self) -> list[Path]:
         """All paths as a plain list of Path, nested groups removed: for code that needs Path objects (a set, a dict key,
         Path.stat() ...). flatten() gives the same paths as a PathList."""
-        return _flatten(self)
+        return helpers.flatten(self)
 
     def single(self, name: str = "") -> Path:
         r"""The single path of the PathList (groups do not matter), e.g. the result of a search that must find exactly 1 file.
@@ -660,7 +642,7 @@ class PathList(MutableSequence[Item]):
             # ValueError: target: expected 1 path, got 0 (nothing found?):
             # PathList: empty
         """
-        paths = _flatten(self)
+        paths = helpers.flatten(self)
         if len(paths) != 1:
             start = f"{name}: " if name else ""
             hint  = "nothing found?" if len(paths) == 0 else "search too broad?"
@@ -675,7 +657,7 @@ class PathList(MutableSequence[Item]):
         >>> PathList(["/data/sub1/T1w.nii", "/data/sub2/T1w.nii"]).common_dir()
         PosixPath('/data')
         """
-        return _common_dir(_flatten(self))
+        return helpers.common_dir(helpers.flatten(self))
 
     def tree(self, max_items: int | None = None) -> None:
         """Prints WHERE the paths are: the folder view, like the `tree` command, from their common parent directory,
@@ -689,8 +671,8 @@ class PathList(MutableSequence[Item]):
         otherwise a file (a path that does not exist counts as a file).
         A path given several times is drawn once, with '(x2)'.
         Relative and absolute paths side by side: one tree for each kind, and one summary for both."""
-        _check_int_or_none("max_items", max_items)
-        print(_tree(_flatten(self), max_items))
+        helpers.check_int_or_none("max_items", max_items)
+        print(helpers.tree(helpers.flatten(self), max_items))
 
     def structure(self, max_items: int | None = None) -> str:
         """HOW the PathList is built: its groups, and the index of each path (pl[i][j]), paths relative to their common root.
@@ -702,8 +684,8 @@ class PathList(MutableSequence[Item]):
         An empty group (e.g. from gfile(missing_ok=True)) gets one line: '(empty group)'.
         A path given several times is marked '(x2)' on each of its lines.
         Relative and absolute paths side by side: no common root, the paths are written as they are."""
-        _check_int_or_none("max_items", max_items)
-        return _structure(self, max_items)
+        helpers.check_int_or_none("max_items", max_items)
+        return helpers.structure(self, max_items)
 
     def print(self, max_items: int | None = None) -> None:
         """Shows structure() in the terminal: the groups and the index of each path.
@@ -714,10 +696,10 @@ class PathList(MutableSequence[Item]):
     def count(self) -> int:  # type: ignore[override]
         """Total number of paths, nested groups included (len() counts only the top level).
         NB: replaces list.count(value)."""
-        return len(_flatten(self))
+        return len(helpers.flatten(self))
 
     def __repr__(self) -> str:
-        return f"{type(self).__name__}({_as_strings(self)!r})"
+        return f"{type(self).__name__}({helpers.as_strings(self)!r})"
 
     # --- List behaviour: MutableSequence methods, and str -> Path conversion for lookups ----------
 
@@ -732,9 +714,9 @@ class PathList(MutableSequence[Item]):
 
     def __setitem__(self, index: int | slice, value: Any) -> None:
         if isinstance(index, slice):
-            self._data[index] = _to_items(self, value)
+            self._data[index] = helpers.to_items(self, value)
         else:
-            self._data[index] = _to_item (self, value)
+            self._data[index] = helpers.to_item (self, value)
 
     def __delitem__(self, index: int | slice) -> None:
         del self._data[index]
@@ -743,23 +725,23 @@ class PathList(MutableSequence[Item]):
         return len(self._data)
 
     def insert(self, index: int, value: Any) -> None:
-        self._data.insert(index, _to_item(self, value))
+        self._data.insert(index, helpers.to_item(self, value))
 
     def __iter__(self) -> Iterator[Item]:
         return iter(self._data)
 
     def __contains__(self, value: object) -> bool:
         try:
-            return _to_item(self, value) in self._data
+            return helpers.to_item(self, value) in self._data
         except TypeError:
             return False
 
     def index(self, value: Any, start: int = 0, stop: int | None = None) -> int:
         stop = len(self._data) if stop is None else stop
-        return self._data.index(_to_item(self, value), start, stop)
+        return self._data.index(helpers.to_item(self, value), start, stop)
 
     def extend(self, values: PathInput) -> None:
-        self._data.extend(_to_items(self, values))
+        self._data.extend(helpers.to_items(self, values))
 
     def copy(self) -> Self:
         """A new PathList with the same paths. Its groups are copied too: changing the copy never changes the original."""
@@ -791,15 +773,15 @@ class PathList(MutableSequence[Item]):
         if paths:
             self._data = [*sorted(paths, key=key, reverse=reverse)]  # [*...]: a list[Item] for mypy (sorted() gives a list[Path])
 
-    def __add__ (self, other: PathInput) -> Self: return type(self)(self._data             + _to_items(self, other))
-    def __radd__(self, other: PathInput) -> Self: return type(self)(_to_items(self, other) + self._data             )
+    def __add__ (self, other: PathInput) -> Self: return type(self)(self._data                    + helpers.to_items(self, other))
+    def __radd__(self, other: PathInput) -> Self: return type(self)(helpers.to_items(self, other) + self._data                    )
 
     def __eq__(self, other: object) -> bool:
         if isinstance(other, PathList):
             return self._data == other._data
         if isinstance(other, (list, tuple)):
             try:
-                return self._data == _to_items(self, other)
+                return self._data == helpers.to_items(self, other)
             except TypeError:
                 return False
         return NotImplemented
@@ -807,4 +789,4 @@ class PathList(MutableSequence[Item]):
     __hash__ = None  # type: ignore[assignment]  # mutable, like list
 
 
-_copy_path_docstrings(PathList)  # help(PathList.<Path method>) shows the doc of the Path method
+helpers.copy_path_docstrings(PathList)  # help(PathList.<Path method>) shows the doc of the Path method

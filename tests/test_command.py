@@ -62,17 +62,17 @@ class TestRunCommandLine:
 
 
 class TestRunCommandLogFile:
-    """log_file: the command line and the output, also written to a file (appended)."""
+    """log_file: the command line and the output, also written to a file."""
 
     def test_log_file(self, tmp_path, capsys):
         run_command("echo hi", log_file=tmp_path / "a.log")
         assert (tmp_path / "a.log").read_text() == "$ echo hi\nhi\n"
         assert capsys.readouterr().out          == "$ echo hi\nhi\n"  # and in the terminal
 
-    def test_appended(self, tmp_path):
+    def test_written_again(self, tmp_path):
         run_command("echo one", log_file=tmp_path / "a.log")
         run_command("echo two", log_file=tmp_path / "a.log")
-        assert (tmp_path / "a.log").read_text() == "$ echo one\none\n$ echo two\ntwo\n"
+        assert (tmp_path / "a.log").read_text() == "$ echo two\ntwo\n"  # the last run only
 
     def test_given_by_position(self, tmp_path):
         run_command("echo hi", str(tmp_path / "a.log"))

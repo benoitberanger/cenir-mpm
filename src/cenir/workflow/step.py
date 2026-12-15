@@ -19,17 +19,14 @@ execute() gives back the exit code and the log (RunResult): the Workflow decides
 
 from __future__ import annotations
 
-import contextlib
-import io
 import shlex
-import sys
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
 from cenir.command import RunResult, run_command
-from cenir.log     import _Tee
+from cenir.log     import capture_prints
 from cenir.path    import PathList
 
 __all__ = ["Step", "CommandStep", "PythonStep"]  # public API
@@ -105,8 +102,7 @@ class PythonStep(Step):
         """Prints the call, then calls the function. Gives exit code 0 and the log: what the function printed
         (shown as it comes, and kept). An exception in the function is raised as usual: it is a Python error, not a log."""
         print(f">>> {self.description()}", flush=True)
-        log = io.StringIO()
-        with contextlib.redirect_stdout(_Tee(sys.stdout, log)):
+        with capture_prints() as captured:
             self.function(**self.kwargs)
-        return RunResult(exit_code=0, log=log.getvalue())
+        return RunResult(exit_code=0, log=captured.getvalue())
 

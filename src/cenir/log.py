@@ -16,7 +16,9 @@ Two ways, the same result:
     preprocess_subject(sub1)                                        # terminal only
     preprocess_subject(sub1, log_file=sub1 / "preprocess.log")      # terminal AND file
 
-run_command, PathList.run and Workflow.run are @logged: they have a `log_file` parameter.
+run_command and Workflow.run are @logged: they have a `log_file` parameter.
+
+To get what is printed as a text, instead of a file: `with capture_prints() as captured:` (used by PythonStep).
 """
 
 from __future__ import annotations
@@ -30,7 +32,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, ParamSpec, TypeVar
 
-__all__ = ["log_to", "logged"]  # public API
+__all__ = ["log_to", "logged", "capture_prints"]  # public API
 
 P = ParamSpec("P")
 R = TypeVar("R")
@@ -38,7 +40,7 @@ R = TypeVar("R")
 
 @contextlib.contextmanager
 def log_to(path  : str | Path,
-           append: bool = True,
+           append: bool = False,
            ) -> Iterator[None]:
     """Everything printed inside the `with` is shown in the terminal AND written to the file, as it comes:
     print() of Python, and the output of commands run with run_command / PathList.run / a Workflow.
@@ -47,7 +49,7 @@ def log_to(path  : str | Path,
             run_command(f"ls -l {data_dir}")
             workflow.run()
 
-    append=True : added at the end of the file (several runs, one log) ; False: the file is written again.
+    A file that exists is written again: the log of the last run only. append=True: added at its end.
     The folder of the file is created. Can be nested: a print goes to every open log.
     The errors printed (stderr, e.g. Python warnings) are logged too.
     Not logged: an exception raised out of the `with` (Python shows it after), and what a program writes directly to
@@ -62,7 +64,8 @@ def log_to(path  : str | Path,
 
 
 def logged(function: Callable[P, R]) -> Callable[P, R]:
-    """Decorator: when a call gives `log_file` (not None), the whole call runs inside `log_to(log_file)` (appended).
+    """Decorator: when a call gives `log_file` (not None), the whole call runs inside `log_to(log_file)`.
+    A file that exists is written again. To put several calls in one log: `with log_to(path):` around them.
 
         @logged
         def preprocess_subject(subject_dir: Path, log_file: Path | None = None) -> None:
@@ -83,6 +86,21 @@ def logged(function: Callable[P, R]) -> Callable[P, R]:
         with log_to(log_file): return function(*args, **kwargs)
 
     return wrapper
+
+
+@contextlib.contextmanager
+def capture_prints() -> Iterator[io.StringIO]:
+    """Everything printed inside the `with` is shown in the terminal AND kept as a text (errors, stderr, too):
+
+        with capture_prints() as captured:
+            print("hello")
+        text = captured.getvalue()  # hello
+
+    Like log_to(), with a text instead of a file."""
+    captured = io.StringIO()
+    with (contextlib.redirect_stdout(_Tee(sys.stdout, captured)),
+          contextlib.redirect_stderr(_Tee(sys.stderr, captured))):
+        yield captured
 
 
 ###############################################################################

@@ -169,7 +169,6 @@ assert_type(run_command(["ls"]).exit_code           , int)
 assert_type(run_command(["ls"]).log                 , str)
 assert_type(run_command("ls -l")                    , RunResult)
 assert_type(run_command("ls", log_file="/work/a.log") , RunResult)
-assert_type(mpm_file.run("ls", log_file=Path("/work/a.log")), None)
 assert_type(mean.run(log_file="/work/a.log")        , None)
 with log_to("/work/a.log"):
     pass

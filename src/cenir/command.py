@@ -3,7 +3,7 @@ Used by PathList.run and CommandStep.
 
     exit_code, log = run_command(["ls", "-l", "/data"])  # a list: each item is ONE argument
     exit_code, log = run_command(f"ls -l {data_dir}")    # or one command line (a str, an f-string), split like a shell
-    run_command("ls -l /data", log_file="/work/ls.log")  # also written to a log file (appended), see cenir.log
+    run_command("ls -l /data", log_file="/work/ls.log")  # also written to a log file, see cenir.log
 """
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ def run_command(args    : str | list[str]         ,
     Careful with an f-string: a value with spaces (the path /data/my dir) is split into 2 arguments.
     Quote it, f"ls -l {shlex.quote(str(path))}", or give a list.
     Still no shell, even with a str: no pipes |, no *, no $VAR, no &&.
-    log_file: also written there (the command line and the output, appended to the file, see cenir.log).
+    log_file: also written there (the command line and the output). A file that exists is written again (see cenir.log).
 
     Prints the command line first ($ ls -l /data), then the output of the command, line by line, as it comes.
     A failure (exit code not 0) does not raise: the caller decides what to do with it.

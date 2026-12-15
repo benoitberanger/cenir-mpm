@@ -1,4 +1,4 @@
-"""cenir.log: what is printed is shown in the terminal AND written to a .log file (log_to, @logged)."""
+"""cenir.log: what is printed is shown in the terminal AND written to a .log file (log_to, @logged), or kept as a text (capture_prints)."""
 import sys
 from pathlib import Path
 
@@ -6,7 +6,8 @@ import pytest
 
 # the things to test
 from cenir.command import run_command
-from cenir.log     import log_to, logged
+from cenir.log     import capture_prints, log_to, logged
+from cenir.path    import PathList
 
 
 class TestLogTo:
@@ -22,21 +23,28 @@ class TestLogTo:
             run_command("echo hello")
         assert (tmp_path / "a.log").read_text() == "$ echo hello\nhello\n"
 
+    def test_path_list_run(self, tmp_path):
+        """PathList.run has no log_file parameter: log_to() does it."""
+        with log_to(tmp_path / "a.log"):
+            PathList(["/data/a", "/data/b"]).run("echo hello", each=True)
+        assert (tmp_path / "a.log").read_text() == ("$ echo hello /data/a\n" "hello /data/a\n"
+                                                    "$ echo hello /data/b\n" "hello /data/b\n")
+
     def test_stderr_is_logged(self, tmp_path, capsys):
         with log_to(tmp_path / "a.log"):
             print("oops", file=sys.stderr)
         assert capsys.readouterr().err          == "oops\n"
         assert (tmp_path / "a.log").read_text() == "oops\n"
 
-    def test_appended_by_default(self, tmp_path):
+    def test_append(self, tmp_path):
         (tmp_path / "a.log").write_text("old\n")
-        with log_to(tmp_path / "a.log"):
+        with log_to(tmp_path / "a.log", append=True):
             print("new")
         assert (tmp_path / "a.log").read_text() == "old\nnew\n"
 
-    def test_written_again(self, tmp_path):
+    def test_written_again_by_default(self, tmp_path):
         (tmp_path / "a.log").write_text("old\n")
-        with log_to(tmp_path / "a.log", append=False):
+        with log_to(tmp_path / "a.log"):
             print("new")
         assert (tmp_path / "a.log").read_text() == "new\n"
 
@@ -89,10 +97,10 @@ class TestLogged:
         preprocess("sub1", tmp_path / "a.log")
         assert (tmp_path / "a.log").read_text() == "preprocess sub1\n"
 
-    def test_appended(self, tmp_path):
+    def test_written_again(self, tmp_path):
         preprocess("sub1", log_file=tmp_path / "a.log")
         preprocess("sub2", log_file=tmp_path / "a.log")
-        assert (tmp_path / "a.log").read_text() == "preprocess sub1\npreprocess sub2\n"
+        assert (tmp_path / "a.log").read_text() == "preprocess sub2\n"  # the last call only
 
     def test_no_log_file(self, tmp_path, capsys):
         assert preprocess("sub1") == "sub1 done"
@@ -108,6 +116,24 @@ class TestLogged:
             @logged
             def no_log_file(subject: str) -> None:
                 pass
+
+
+class TestCapturePrints:
+
+    def test_shown_and_kept(self, capsys):
+        with capture_prints() as captured:
+            print("hello")
+            print("oops", file=sys.stderr)
+        assert captured.getvalue() == "hello\noops\n"
+        screen = capsys.readouterr()
+        assert screen.out == "hello\n"
+        assert screen.err == "oops\n"
+
+    def test_after_the_with_not_kept(self):
+        with capture_prints() as captured:
+            print("in")
+        print("out")
+        assert captured.getvalue() == "in\n"
 
 
 # --- helpers --------------------------------------------------------------------------------------
