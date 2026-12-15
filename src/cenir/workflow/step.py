@@ -14,18 +14,21 @@ read (inputs) and the files they write (outputs).
 
 The Workflow decides when a step runs (see Workflow): it compares description() with the one recorded at the last
 successful run, and the size and modification time of the inputs.
+execute() gives back the exit code and the log (RunResult): the Workflow decides if it is a failure (check_result).
 """
 
 from __future__ import annotations
 
+import contextlib
+import io
 import shlex
-import subprocess
+import sys
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from cenir.command import run_command
+from cenir.command import RunResult, run_command
 from cenir.path    import PathList
 
 __all__ = ["Step", "CommandStep", "PythonStep"]  # public API
@@ -47,8 +50,9 @@ class Step(ABC):
         """The text recorded after a successful run, and compared at the next one: a different text -> run again."""
 
     @abstractmethod
-    def execute(self) -> None:
-        """Does the work, writes the outputs."""
+    def execute(self) -> RunResult:
+        """Does the work, writes the outputs, gives back the exit code and the log.
+        A failure of the tool does not raise here: the Workflow decides what is a failure (Workflow.check_result)."""
 
 
 ###############################################################################
@@ -64,12 +68,10 @@ class CommandStep(Step):
         """The command line as typed in a terminal (quoted where needed)."""
         return shlex.join(self.command)
 
-    def execute(self) -> None:
+    def execute(self) -> RunResult:
         """Runs the command: prints the command line, then its output (stdout and stderr) as it comes (see run_command).
-        Unlike PathList.run, a failure is NOT ignored: exit code not 0 -> subprocess.CalledProcessError."""
-        exit_code = run_command(self.command)
-        if exit_code != 0:
-            raise subprocess.CalledProcessError(exit_code, self.command)
+        Gives its exit code and its log, even when it failed (exit code not 0)."""
+        return run_command(self.command)
 
 
 ###############################################################################
@@ -98,7 +100,31 @@ class PythonStep(Step):
         arguments = ", ".join(f"{name}={value!r}" for name, value in self.kwargs.items())
         return f"{self.function.__module__}.{self.function.__qualname__}({arguments})"
 
-    def execute(self) -> None:
-        """Prints the call, then calls the function."""
+    def execute(self) -> RunResult:
+        """Prints the call, then calls the function. Gives exit code 0 and the log: what the function printed
+        (shown as it comes, and kept). An exception in the function is raised as usual: it is a Python error, not a log."""
         print(f">>> {self.description()}", flush=True)
-        self.function(**self.kwargs)
+        log = io.StringIO()
+        with contextlib.redirect_stdout(_Tee(sys.stdout, log)):
+            self.function(**self.kwargs)
+        return RunResult(exit_code=0, log=log.getvalue())
+
+
+###############################################################################
+# internals
+###############################################################################
+
+class _Tee(io.TextIOBase):
+    """A text stream that writes to 2 streams: the screen (shown as it comes) and the log (kept)."""
+
+    def __init__(self, screen: Any, log: io.StringIO) -> None:
+        self.screen = screen
+        self.log    = log
+
+    def write(self, text: str) -> int:
+        self.screen.write(text)
+        self.log   .write(text)
+        return len(text)
+
+    def flush(self) -> None:
+        self.screen.flush()

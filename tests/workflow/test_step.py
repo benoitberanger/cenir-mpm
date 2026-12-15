@@ -1,12 +1,11 @@
 """CommandStep and PythonStep: their description (recorded, compared at the next run) and their execution."""
-import subprocess
 from pathlib import Path
 
 import pytest
 
 # the thing to test
 from cenir.path     import PathList
-from cenir.workflow import CommandStep, PythonStep, Step
+from cenir.workflow import CommandStep, PythonStep, RunResult, Step
 
 
 # --- CommandStep ----------------------------------------------------------------------------------
@@ -37,20 +36,20 @@ class TestCommandStep:
 
     def test_execute(self, tmp_path, capsys):
         step = CommandStep(name="step", command=["touch", str(tmp_path / "out.txt")], inputs=PathList(), outputs=PathList(tmp_path / "out.txt"))
-        step.execute()
+        assert step.execute() == RunResult(exit_code=0, log="")
         assert (tmp_path / "out.txt").exists()
         assert capsys.readouterr().out == f"$ touch {tmp_path / 'out.txt'}\n"
 
     def test_execute_prints_the_output(self, capsys):
-        """The command line, then the output of the command."""
-        make_echo_step("hello world").execute()
+        """The command line, then the output of the command ; the output is in the log too."""
+        result = make_echo_step("hello world").execute()
         assert capsys.readouterr().out == "$ echo 'hello world'\nhello world\n"
+        assert result.log == "hello world\n"
 
-    def test_execute_failure_raises(self):
-        """Unlike PathList.run: a failing step must stop the workflow."""
-        step = CommandStep(name="step", command=["false"], inputs=PathList(), outputs=PathList())
-        with pytest.raises(subprocess.CalledProcessError):
-            step.execute()
+    def test_execute_failure_gives_the_exit_code(self):
+        """A failure does not raise here: the Workflow decides (Workflow.check_result)."""
+        step = CommandStep(name="step", command=["bash", "-c", "echo oops; exit 2"], inputs=PathList(), outputs=PathList())
+        assert step.execute() == RunResult(exit_code=2, log="oops\n")
 
 
 # --- PythonStep -----------------------------------------------------------------------------------
@@ -73,11 +72,24 @@ class TestPythonStep:
             PythonStep(name="step", function=write_text, kwargs=dict(output=object()), inputs=PathList(), outputs=PathList())
 
     def test_execute(self, tmp_path, capsys):
-        """Prints the call, then calls the function."""
+        """Prints the call, then calls the function: exit code 0, nothing printed -> empty log."""
         step = make_python_step(PathList(tmp_path / "out.txt"))
-        step.execute()
+        assert step.execute() == RunResult(exit_code=0, log="")
         assert (tmp_path / "out.txt").read_text() == "hellohello"
         assert capsys.readouterr().out == f">>> {step.description()}\n"
+
+    def test_execute_prints_are_shown_and_kept(self, capsys):
+        """What the function prints is shown as it comes, AND is the log (the call line is not in the log)."""
+        step   = PythonStep(name="step", function=say_hello, inputs=PathList(), outputs=PathList())
+        result = step.execute()
+        assert result == RunResult(exit_code=0, log="hello\nworld\n")
+        assert capsys.readouterr().out == f">>> {step.description()}\nhello\nworld\n"
+
+    def test_execute_exception_is_raised(self):
+        """A Python error is raised as usual: it is not a log."""
+        step = PythonStep(name="step", function=fail, inputs=PathList(), outputs=PathList())
+        with pytest.raises(ValueError, match="a Python error"):
+            step.execute()
 
 
 # --- helpers --------------------------------------------------------------------------------------
@@ -107,3 +119,12 @@ def write_text(output: PathList, text: str, repeat: int = 1) -> None:
 
 def do_nothing() -> None:
     pass
+
+
+def say_hello() -> None:
+    print("hello")
+    print("world", flush=True)
+
+
+def fail() -> None:
+    raise ValueError("a Python error")

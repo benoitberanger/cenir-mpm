@@ -12,7 +12,8 @@ from pathlib import Path
 from typing import Any, assert_type
 
 from cenir.mpm      import B1mapContainer, B1mapPreprocessing, JSPqMTContrast, MagPhaseContainer, MultiContrastContainer
-from cenir.workflow import CommandStep, PythonStep, Step, Workflow, check_tools
+from cenir.command  import run_command
+from cenir.workflow import CommandStep, PythonStep, RunResult, Step, Workflow, check_tools
 from cenir.path     import Item, PathList
 
 session  = PathList("/data/session")
@@ -148,6 +149,11 @@ class MeanWorkflow(Workflow):
     NAME  = "mean"
     TOOLS = {"FSL": ["fslmaths"]}
 
+    def check_result(self, step: Step, result: RunResult) -> None:
+        super().check_result(step, result)
+        if "ERROR" in result.log:
+            raise RuntimeError(f"{step.name}: ERROR in its log")
+
     def steps(self) -> list[Step]:
         return [CommandStep(name="mask", command=["fslmaths", "in.nii", "-bin", "mask.nii"], inputs=PathList("in.nii"), outputs=PathList("mask.nii")),
                 PythonStep (name="mean", function=write_mean, kwargs=dict(images=mpm_file, output=PathList("mean.nii")),
@@ -156,5 +162,11 @@ class MeanWorkflow(Workflow):
 mean = MeanWorkflow("/data/work")
 assert_type(mean.work_dir                           , PathList)
 assert_type(mean.structure()                        , str)
+assert_type(mean.steps()[0].execute()               , RunResult)
+assert_type(run_command(["ls"])                     , RunResult)
+assert_type(run_command(["ls"]).exit_code           , int)
+assert_type(run_command(["ls"]).log                 , str)
+assert_type(run_command("ls -l")                    , RunResult)
+assert_type(run_command(f"ls {Path('/data')}")      , RunResult)
 CommandStep("mask")                                                                    # type: ignore[call-arg]  # keyword arguments only
 Workflow("/data/work")                                                                 # type: ignore[abstract]  # steps() is missing

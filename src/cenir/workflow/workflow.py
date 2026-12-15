@@ -29,11 +29,13 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import ClassVar
 
-from cenir.path import PathList
+from cenir.command import RunResult
+from cenir.path    import PathList
 
 from .step  import CommandStep, Step
 from .tools import check_tools
@@ -52,8 +54,13 @@ class Workflow(ABC):
                                     (not seen: a rewrite with the same size within the same tick of the file system clock)
       'to redo: a, b run before'    a step that writes one of its inputs runs before (replaces 'done' and 'input changed')
       'done'                        skipped
-    After a successful run, each step is recorded in work_dir/.workflow/<NAME>_<step>.json:
-    its description (command line or function call), and the size and modification time of its inputs.
+    After a step runs:
+      - its log (command line or function call, then everything it printed) is written in work_dir/.workflow/<NAME>_<step>.log,
+        even when it failed
+      - check_result() decides if it failed, from its exit code and its log: by default, exit code not 0.
+        A workflow can override it (e.g. a tool that prints ERROR but exits with 0)
+      - when it succeeded, it is recorded in work_dir/.workflow/<NAME>_<step>.json:
+        its description (command line or function call), and the size and modification time of its inputs.
 
     Dependencies are found from the files: a step that reads a file written by another step depends on it.
     In steps(), a step must come after the steps it depends on: run() runs them in the order of the list.
@@ -140,8 +147,9 @@ class Workflow(ABC):
           - every input not written by a step must exist: FileNotFoundError
         Then, for each step:
           - printed: 'already done', or why it runs ; then its command line (or function call) and its output
-          - a step that fails raises at once (a command with exit code not 0: subprocess.CalledProcessError):
-            the next steps do not run
+          - its log is written in work_dir/.workflow/<NAME>_<step>.log
+          - check_result() decides if it failed (by default: exit code not 0 -> subprocess.CalledProcessError):
+            the error is raised at once, the next steps do not run
           - a step that ends without writing all its outputs: RuntimeError
           - a step is recorded only when it succeeded: a failed step runs again next time"""
         statuses = self.status()
@@ -161,13 +169,28 @@ class Workflow(ABC):
             print(f"{self.NAME} {step.name}: {status}", flush=True)
             record = self._record(step)
             record.unlink(missing_ok=True)  # removed first, written again only when the step succeeded
-            step.execute()
+            result = step.execute()
+            self._log(step).write_text(f"{'$' if isinstance(step, CommandStep) else '>>>'} {step.description()}\n{result.log}")
+            self.check_result(step, result)  # the workflow decides if the step failed: it raises
             missing = [str(path) for path in step.outputs.paths() if not path.exists()]
             if missing:
                 raise RuntimeError(f"{self.NAME} {step.name}: ended without writing {', '.join(missing)}")
             record.write_text(json.dumps({"description": step.description(),
                                           "inputs"     : {str(path): _signature(path) for path in step.inputs.paths()}},
                                          indent=2) + "\n")
+
+    def check_result(self, step: Step, result: RunResult) -> None:
+        """Called by run() after each step, with its exit code and its log: raise an error to say the step failed
+        (it is not recorded, the next steps do not run). Its log is already written in .workflow/<NAME>_<step>.log.
+        Default: exit code not 0 -> subprocess.CalledProcessError.
+
+        Override it in a workflow, e.g. for a tool that prints ERROR but exits with 0:
+            def check_result(self, step: Step, result: RunResult) -> None:
+                super().check_result(step, result)  # exit code not 0: still an error
+                if "ERROR" in result.log:
+                    raise RuntimeError(f"{self.NAME} {step.name}: ERROR in its log")"""
+        if result.exit_code != 0:
+            raise subprocess.CalledProcessError(result.exit_code, step.description(), output=result.log)
 
     def __repr__(self) -> str:
         statuses = self.status()
@@ -199,6 +222,10 @@ class Workflow(ABC):
     def _record(self, step: Step) -> Path:
         """The record of a step: its description and the signature of its inputs, at its last successful run."""
         return self._record_dir / f"{self.NAME}_{step.name}.json"
+
+    def _log(self, step: Step) -> Path:
+        """The log of a step: its command line (or function call) and everything it printed, at its last run."""
+        return self._record_dir / f"{self.NAME}_{step.name}.log"
 
 
 ###############################################################################

@@ -11,7 +11,7 @@ import pytest
 # the thing to test
 from cenir.mpm      import B1mapContainer, B1mapPreprocessing
 from cenir.path     import PathList
-from cenir.workflow import CommandStep, MissingToolError, Workflow
+from cenir.workflow import CommandStep, MissingToolError, RunResult, Workflow
 
 ANTS_TOOLS = ["antsRegistration", "antsApplyTransforms", "ImageMath", "SmoothImage"]
 
@@ -188,10 +188,11 @@ class TestRun:
         assert b1prep.result.exists() == [True]
 
     def test_records(self, tmp_path, fake_tools, fake_run):
-        """One record per step, in work_dir/.workflow/."""
+        """One record and one log per step, in work_dir/.workflow/."""
         make_b1prep_on_disk(tmp_path).run()
         assert sorted(path.name for path in (tmp_path / "work" / ".workflow").iterdir()) == [
-            "b1map_register.json", "b1map_reslice.json", "b1map_scale.json", "b1map_smooth.json"]
+            "b1map_register.json", "b1map_register.log", "b1map_reslice.json", "b1map_reslice.log",
+            "b1map_scale.json"   , "b1map_scale.log"   , "b1map_smooth.json" , "b1map_smooth.log"]
 
     def test_second_run_does_nothing(self, tmp_path, fake_tools, fake_run, capsys):
         make_b1prep_on_disk(tmp_path).run()
@@ -259,8 +260,8 @@ class TestRun:
 
     def test_failed_step_runs_again(self, tmp_path, fake_tools, fake_run, monkeypatch):
         """A command that fails: CalledProcessError, the next steps do not run, the failed step runs again next time."""
-        def fail(step):
-            raise subprocess.CalledProcessError(1, step.command)
+        def fail(step: CommandStep) -> RunResult:
+            return RunResult(exit_code=1, log="error\n")
 
         make_b1prep_on_disk(tmp_path, scale=1/1000).run()
         monkeypatch.setattr(CommandStep, "execute", fail)
@@ -270,7 +271,7 @@ class TestRun:
 
     def test_output_not_written_raises(self, tmp_path, fake_tools, monkeypatch):
         """A command that ends 'well' but without its output: stop, the next step would fail anyway."""
-        monkeypatch.setattr(CommandStep, "execute", lambda step: None)
+        monkeypatch.setattr(CommandStep, "execute", lambda step: RunResult(exit_code=0, log=""))
         with pytest.raises(RuntimeError, match="b1map register: ended without writing .*b1map_mag_to_target_0GenericAffine.mat"):
             make_b1prep_on_disk(tmp_path).run()
 
@@ -420,13 +421,14 @@ def fake_run(monkeypatch):
     its step (files holding the command line). Gives the list of the commands run."""
     commands: list[list[str]] = []
 
-    def run(step: CommandStep) -> None:
+    def run(step: CommandStep) -> RunResult:
         command = step.command
         commands.append(command)
         for argument in command:  # every output of the step is an argument (antsRegistration: inside `[prefix,warped]`)
             for path in argument.strip("[]").split(","):
                 if Path(path).parent.name == "work" and path.endswith((".nii", "_")):
                     Path(path if path.endswith(".nii") else path + "0GenericAffine.mat").write_text(" ".join(command))
+        return RunResult(exit_code=0, log="")
 
     monkeypatch.setattr(CommandStep, "execute", run)
     return commands

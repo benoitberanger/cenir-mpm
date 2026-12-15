@@ -1,24 +1,44 @@
-"""run_command(): run ONE command line and print its output as it comes. Used by PathList.run and CommandStep.
+"""run_command(): run ONE command line, print its output as it comes, and give back its exit code and its log.
+Used by PathList.run and CommandStep.
 
-    exit_code = run_command(["ls", "-l", "/data"])
+    exit_code, log = run_command(["ls", "-l", "/data"])  # a list: each item is ONE argument
+    exit_code, log = run_command(f"ls -l {data_dir}")    # or one command line (a str, an f-string), split like a shell
 """
 
 from __future__ import annotations
 
 import shlex
 import subprocess
+from typing import NamedTuple
 
-__all__ = ["run_command"]  # public API
+__all__ = ["run_command", "RunResult"]  # public API
 
 
-def run_command(args: list[str]) -> int:
-    """Runs ONE command, without a shell: each item of `args` is ONE argument. Gives its exit code (0: success).
+class RunResult(NamedTuple):
+    """What a run gives back. Unpack it, `exit_code, log = run_command(...)`, or read result.exit_code, result.log."""
+    exit_code: int  # 0: success (by convention of the tools)
+    log      : str  # all the printed output (for a command: stdout and stderr, in the order they come), as one text
+
+
+def run_command(args: str | list[str]) -> RunResult:
+    """Runs ONE command, without a shell. Gives its exit code and its log.
+    `args` is either:
+        a list, each item is ONE argument     : ["ls", "-l", "/data"]
+        one command line, a str or an f-string: "ls -l /data", f"ls -l {data_dir}"
+                                                split like a shell does, quotes respected: "echo 'a b'" -> 2 arguments
+    Careful with an f-string: a value with spaces (the path /data/my dir) is split into 2 arguments.
+    Quote it, f"ls -l {shlex.quote(str(path))}", or give a list.
+    Still no shell, even with a str: no pipes |, no *, no $VAR, no &&.
+
     Prints the command line first ($ ls -l /data), then the output of the command, line by line, as it comes.
+    A failure (exit code not 0) does not raise: the caller decides what to do with it.
 
     The output is read here and printed by Python (not written directly by the command): so it is shown wherever
     print() is shown, e.g. the VS Code debug console or Jupyter, which do not show what a command writes directly.
     Its errors (stderr) are printed with its normal output, in the order they come.
     A command that does not exist -> FileNotFoundError."""
+    if isinstance(args, str):
+        args = shlex.split(args)
     print(f"$ {shlex.join(args)}", flush=True)
     with subprocess.Popen(args,
                           stdout  = subprocess.PIPE,
@@ -28,6 +48,8 @@ def run_command(args: list[str]) -> int:
                           bufsize = 1,                   # line by line
                           ) as process:
         assert process.stdout is not None  # for mypy: stdout=PIPE gives a stream
+        lines: list[str] = []
         for line in process.stdout:
             print(line, end="", flush=True)
-    return process.returncode
+            lines.append(line)
+    return RunResult(exit_code=process.returncode, log="".join(lines))

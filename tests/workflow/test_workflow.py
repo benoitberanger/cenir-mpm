@@ -16,7 +16,7 @@ import pytest
 
 # the thing to test
 from cenir.path     import PathList
-from cenir.workflow import CommandStep, MissingToolError, PythonStep, Step, Workflow
+from cenir.workflow import CommandStep, MissingToolError, PythonStep, RunResult, Step, Workflow
 
 
 # --- status, before any run -----------------------------------------------------------------------
@@ -241,8 +241,48 @@ class TestTools:
     def test_command_fails(self, tmp_path):
         workflow = TouchWorkflow(tmp_path / "work", [CommandStep(name="touch", command=["touch", str(tmp_path / "no_dir" / "out.txt")],
                                                                  inputs=PathList(), outputs=PathList(tmp_path / "no_dir" / "out.txt"))])
+        with pytest.raises(subprocess.CalledProcessError) as error:
+            workflow.run()
+        assert "No such file or directory" in error.value.output  # the error carries the log
+        assert not (tmp_path / "work" / ".workflow" / "toy_touch.json").exists()
+
+
+# --- after a step: its log, check_result() ---------------------------------------------------------
+
+class TestLogAndCheckResult:
+
+    def test_log_of_a_command(self, tmp_path):
+        """The command line, then what it printed."""
+        out      = tmp_path / "work" / "out.txt"
+        step     = bash_step("echo hello; touch out.txt", out)
+        BashWorkflow(tmp_path / "work", [step]).run()
+        assert (tmp_path / "work" / ".workflow" / "toy_bash.log").read_text() == f"$ {step.description()}\nhello\n"
+
+    def test_log_of_a_python_step(self, tmp_path):
+        """The function call, then what it printed."""
+        out      = tmp_path / "work" / "out.txt"
+        step     = PythonStep(name="hello", function=print_and_write, kwargs=dict(output=PathList(out)), inputs=PathList(), outputs=PathList(out))
+        ToyWorkflow(tmp_path / "work", [step]).run()
+        assert (tmp_path / "work" / ".workflow" / "toy_hello.log").read_text() == f">>> {step.description()}\nhello\n"
+
+    def test_log_written_when_the_step_fails(self, tmp_path):
+        workflow = BashWorkflow(tmp_path / "work", [bash_step("echo oops; exit 2", tmp_path / "work" / "out.txt")])
         with pytest.raises(subprocess.CalledProcessError):
             workflow.run()
+        assert (tmp_path / "work" / ".workflow" / "toy_bash.log").read_text().endswith("oops\n")
+
+    def test_override(self, tmp_path):
+        """A tool that prints ERROR but exits with 0: the workflow designer catches it in check_result()."""
+        workflow = ErrorInLogWorkflow(tmp_path / "work", [bash_step("echo ERROR: no license; touch out.txt", tmp_path / "work" / "out.txt")])
+        with pytest.raises(RuntimeError, match="toy bash: ERROR in its log"):
+            workflow.run()
+        assert not (tmp_path / "work" / ".workflow" / "toy_bash.json").exists()  # not recorded: runs again next time
+        assert statuses(workflow) == {"bash": "to redo: no record"}
+
+    def test_override_lets_a_good_step_pass(self, tmp_path):
+        workflow = ErrorInLogWorkflow(tmp_path / "work", [bash_step("echo all good; touch out.txt", tmp_path / "work" / "out.txt")])
+        workflow.run()
+        assert statuses(workflow) == {"bash": "done"}
 
 
 # --- display ----------------------------------------------------------------------------------------
@@ -324,6 +364,29 @@ class ToyWorkflow(Workflow):
 
 class TouchWorkflow(ToyWorkflow):
     TOOLS = {"coreutils": ["touch"]}
+
+
+class BashWorkflow(ToyWorkflow):
+    TOOLS = {"bash": ["bash"]}
+
+
+class ErrorInLogWorkflow(BashWorkflow):
+    """check_result() overridden: ERROR in the log is a failure, even with exit code 0."""
+
+    def check_result(self, step: Step, result: RunResult) -> None:
+        super().check_result(step, result)
+        if "ERROR" in result.log:
+            raise RuntimeError(f"{self.NAME} {step.name}: ERROR in its log")
+
+
+def bash_step(script: str, output: Path) -> CommandStep:
+    """A CommandStep named 'bash' that runs `script` in the dir of `output` (`touch out.txt` writes it)."""
+    return CommandStep(name="bash", command=["bash", "-c", f"cd {output.parent} && {script}"], inputs=PathList(), outputs=PathList(output))
+
+
+def print_and_write(output: PathList) -> None:
+    print("hello")
+    Path(output[0]).write_text("hello")
 
 
 class NoNameWorkflow(Workflow):
