@@ -340,6 +340,14 @@ class TestLogAndCheckResult:
             "[status]\n"
             "succeeded\n")
 
+    def test_command_with_braces(self, tmp_path):
+        """{ and } in a command (e.g. awk) are written as they are, in [command] and in the error of [status]."""
+        step     = bash_step("echo 'a b' | awk '{print $2}'; exit 2", tmp_path / "work" / "out.txt")
+        with pytest.raises(subprocess.CalledProcessError) as error:
+            BashWorkflow(tmp_path / "work", [step]).run()
+        assert "{print $2}" in step.description()
+        assert read_log(tmp_path / "work" / ".workflow" / "toy_bash.log") == expected_log(step, logs="b\n", status=f"failed: CalledProcessError: {error.value}")
+
     def test_timestamp(self, tmp_path):
         """The start of the step, e.g. 2026-12-16T14:15:00 (no fraction of a second)."""
         before   = datetime.now().replace(microsecond=0)

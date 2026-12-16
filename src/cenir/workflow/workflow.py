@@ -44,6 +44,21 @@ from .tools import check_tools
 
 __all__ = ["Workflow"]  # public API
 
+# the log file of a step
+LOG_TEMPLATE = """\
+[command]
+{command}
+
+[timestamp]
+{timestamp}
+
+[logs]
+{logs}
+[status]
+{status}
+"""
+LOG_START, LOG_END = LOG_TEMPLATE.split("{logs}")  # the output of the step is written between them, as it comes
+
 
 class Workflow(ABC):
     """The steps of a processing, run in `work_dir`, one after the other. Subclass it: set NAME, TOOLS, write steps().
@@ -144,18 +159,16 @@ class Workflow(ABC):
             step_log = self._work_dir / ".workflow" / f"{self.NAME}_{step.name}.log"
             try:
                 with log_to(step_log, terminal=False):  # a new log, written as it comes: also there if the step fails
-                    print(f"[command]\n{step.description()}\n")
-                    print(f"[timestamp]\n{datetime.now().isoformat(timespec='seconds')}\n")
-                    print("[logs]")
+                    print(LOG_START.format(command=step.description(), timestamp=datetime.now().isoformat(timespec="seconds")), end="")
                     result = step.execute()
                     self.check_result(step, result)  # the workflow decides if the step failed: it raises
                     if not step.is_done():
                         missing = [str(path) for path in step.outputs.paths() if not path.exists()]
                         raise RuntimeError(f"{self.NAME} {step.name}: ended without writing {', '.join(missing)}")
-                    print("\n[status]\nsucceeded")
+                    print(LOG_END.format(status="succeeded"), end="")
             except BaseException as error:  # any error, and Ctrl+C: written in the log, then raised as usual
                 with log_to(step_log, terminal=False, append=True):
-                    print(f"\n[status]\nfailed: {type(error).__name__}: {error}")
+                    print(LOG_END.format(status=f"failed: {type(error).__name__}: {error}"), end="")
                 print(f"{title}: FAILED, see {step_log}", flush=True)
                 if step.is_done():   # it left its outputs: the next run would skip it
                     print(f"{title}: to run it again, first delete: {', '.join(str(path) for path in step.outputs.paths())}", flush=True)
