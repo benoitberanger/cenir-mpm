@@ -48,33 +48,25 @@ __all__ = ["Workflow"]  # public API
 class Workflow(ABC):
     """The steps of a processing, run in `work_dir`, one after the other. Subclass it: set NAME, TOOLS, write steps().
 
-    When a step runs (Step.is_done(), print() shows it before running):
-      'to do'    an output is missing
-      'done'     skipped: all its outputs exist
+    A step is 'done' when all its outputs exist: run() skips it. Otherwise it is 'to do'. Nothing else is looked at:
+    after changing a setting (e.g. sigma) or an input file, the old result is kept.
 
-    Nothing else is looked at, each step on its own. To run a step again, delete its outputs (or use another work_dir).
-    The next steps, made from its old outputs, stay 'done': run(redo_next_steps=True) runs them too. Do it:
-      - after changing a setting (e.g. sigma) or an input file: it is not seen, the old result is kept
-      - after a step that failed, or was stopped, but left a file: run() shows the files to delete.
-        When the job was killed (kill -9, Slurm time limit), nothing is shown: check that the last log ends with 'succeeded'
+    To run a step again: delete its outputs, then run(). The steps after it stay 'done', unless run(redo_next_steps=True).
+    Do it also when a job was killed (kill -9, Slurm time limit) and the last log does not end with 'succeeded'.
 
-    When a step runs:
-      - run() shows one line: 'b1map smooth: running -> b1map_4_field_smoothed.nii'. The details are in its log
-      - its log is written as it comes in work_dir/.workflow/<NAME>_<step>.log: also when it failed, or was stopped.
-        It is for you: the workflow never reads it
-          [command]
-          SmoothImage 3 scaled.nii 8.0 smoothed.nii 1        <- the command line (or function call)
+    The log of each step is in work_dir/.workflow/<NAME>_<step>.log, written as it comes (`tail -f` to follow it):
+        [command]
+        SmoothImage 3 scaled.nii 8.0 smoothed.nii 1        <- the command line (or function call)
 
-          [timestamp]
-          2026-12-16T14:15:00                                <- the start of the step
+        [timestamp]
+        2026-12-16T14:15:00                                <- the start of the step
 
-          [logs]
-          ...                                                <- everything it printed
+        [logs]
+        ...                                                <- everything it printed
 
-          [status]
-          succeeded                                          <- or 'failed: the error'. Nothing: it was killed
-      - check_result() decides if it failed, from its exit code and its log: by default, exit code not 0.
-        A workflow can override it (e.g. a tool that prints ERROR but exits with 0)
+        [status]
+        succeeded                                          <- or 'failed: the error'. Nothing: it was killed
+    It is for you: the workflow never reads it.
     """
 
     NAME : ClassVar[str]                  = ""  # e.g. "b1map": the start of the log files, and of the printed lines
@@ -100,24 +92,17 @@ class Workflow(ABC):
             log_file       : str | Path | None = None,
             redo_next_steps: bool              = False,
             ) -> None:
-        """Runs the steps not done, one after the other, in the order of steps().
-        Shows one line per step. The command line and the output of a step are in its log, not in the terminal.
-        log_file: what is shown in the terminal is also written there. A file that exists is written again (see cenir.log).
-        redo_next_steps: True -> all the steps after the first one 'to do' run too, even if their outputs exist.
-                         E.g. after deleting the output of a step, to make it again with another setting.
+        """Runs the steps 'to do', in the order of steps(). Shows one line per step, the details are in its log (see Workflow).
 
-        Before running anything:
-          - the steps are checked. ValueError: same name twice, a step without outputs, a command not in TOOLS
-          - the tools are checked: MissingToolError
-          - each input of a step that runs must exist, or be written by a step before it: FileNotFoundError
-        Then, for each step:
-          - shown: 'already done' or 'running', and its outputs
-          - its log is written as it comes in work_dir/.workflow/<NAME>_<step>.log (its last run only), in 4 sections:
-            [command], [timestamp], [logs], [status] (see the class docstring). To follow it: `tail -f`
-          - check_result() decides if it failed (by default: exit code not 0 -> subprocess.CalledProcessError):
-            'FAILED' and the path of its log are shown, the error is raised at once, the next steps do not run
-          - a step that ends without writing all its outputs: RuntimeError
-          - a step that fails but whose outputs exist: the files to delete before the next run are shown (nothing is deleted here)"""
+        log_file       : what is shown in the terminal is also written there (a file that exists is written again)
+        redo_next_steps: True -> all the steps after the first one 'to do' run too, even if their outputs exist
+
+        Errors before running anything:
+          ValueError         same name twice, a step without outputs, a command not in TOOLS
+          MissingToolError   a tool of TOOLS is not in the PATH
+          FileNotFoundError  an input does not exist, and no step before writes it
+        A step that fails stops the run: see check_result(). RuntimeError if it ends without writing all its outputs.
+        If a failed step left its outputs, the files to delete are shown: nothing is deleted here."""
         # the steps to run
         steps  = self.steps()
         to_run = [step for step in steps if not step.is_done()]
@@ -183,8 +168,7 @@ class Workflow(ABC):
                      step  : Step,
                      result: RunResult,
                      ) -> None:
-        """Called by run() after each step, with its exit code and its log: raise an error to say the step failed
-        (the next steps do not run). Its output is already in .workflow/<NAME>_<step>.log.
+        """Decides if a step failed, from its exit code and its log: raise an error to say so, the next steps do not run.
         Default: exit code not 0 -> subprocess.CalledProcessError.
 
         Override it in a workflow, e.g. for a tool that prints ERROR but exits with 0:
