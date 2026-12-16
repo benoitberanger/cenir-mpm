@@ -1,6 +1,6 @@
 """Workflow tools. Import them with `from cenir.workflow import Workflow, CommandStep, ...`
 
-  Workflow           steps run in a work dir, one after the other, each one only when needed  (help(Workflow))
+  Workflow           steps run in a work dir, one after the other, those done are skipped     (help(Workflow))
   CommandStep        a step that runs ONE command line                                        (help(CommandStep))
   PythonStep         a step that calls ONE Python function                                    (help(PythonStep))
   Step               what every step has: name, inputs, outputs

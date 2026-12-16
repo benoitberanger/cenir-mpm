@@ -66,11 +66,6 @@ class TestPythonStep:
         step = PythonStep(name="step", function=do_nothing, inputs=PathList(), outputs=PathList())
         assert step.description() == f"{do_nothing.__module__}.do_nothing()"
 
-    def test_unstable_argument_raises(self):
-        """An object shown with its memory address: its text changes at each run, the step would always run again."""
-        with pytest.raises(ValueError, match="no stable text"):
-            PythonStep(name="step", function=write_text, kwargs=dict(output=object()), inputs=PathList(), outputs=PathList())
-
     def test_execute(self, tmp_path, capsys):
         """Calls the function: exit code 0, nothing printed -> empty log."""
         step = make_python_step(PathList(tmp_path / "out.txt"))

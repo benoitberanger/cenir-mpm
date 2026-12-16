@@ -11,7 +11,7 @@ Typical use:
                                  target  =session.gdir(r"_mt0_.*_c9$").gfile(r"_e1\.nii$"),  # 1 file
                                  work_dir=session / "work" / "b1map",
                                  scale   =1/1000)
-    b1prep.print()    # the inputs, then each step: done or why it runs, its command line, its inputs and outputs
+    b1prep.print()    # the inputs, then each step: done or to do, its command line, its inputs and outputs
     b1prep.run()      # checks the tools (ANTs), then runs the steps not done yet
     b1prep.result     # PathList of 1 file: the B1 map on the target grid, ready for the fit
 """
@@ -53,8 +53,12 @@ class B1mapPreprocessing(Workflow):
                     no ringing on a smooth field, unlike LanczosWindowedSinc)
 
     Nothing is read or written when the object is made: print() shows the plan, run() does it.
-    run() runs only what is needed (see Workflow): after changing `sigma`, only the smooth step ; after changing `scale`,
-    the scale step and the smooth step (its input changed) ; after a new target, every step.
+    run() skips the steps whose files exist in `work_dir` (see Workflow). So after a change, delete the files to make again
+    (the steps after them run too), or use another work_dir. Otherwise the old result is kept:
+      new sigma                  -> delete b1map_4_field_smoothed.nii
+      new scale                  -> delete b1map_3_field_scaled.nii
+      new interpolation          -> delete b1map_2_field_resliced.nii
+      new b1map or target        -> delete b1map_1_mag_registered.nii
     """
 
     NAME  = "b1map"

@@ -12,8 +12,7 @@ read (inputs) and the files they write (outputs).
                 inputs   = echoes,
                 outputs  = PathList(work / "4D.nii"))
 
-The Workflow decides when a step runs (see Workflow): it compares description() with the [command] in the log
-of the last run, and the date of the inputs with the date of this log.
+A step whose outputs all exist is done: it does not run again (see Workflow).
 execute() gives back the exit code and the log (RunResult): the Workflow decides if it is a failure (check_result).
 """
 
@@ -40,13 +39,13 @@ __all__ = ["Step", "CommandStep", "PythonStep"]  # public API
 class Step(ABC):
     """What every step has: a name, the files it reads, the files it writes. Use CommandStep or PythonStep."""
     name   : str       # e.g. "register": unique in its workflow
-    inputs : PathList  # the files read: a step that writes one of them runs before (dependency)
-    outputs: PathList  # the files written: the step is not done while one is missing
+    inputs : PathList  # the files read: they must exist, or be written by a step before
+    outputs: PathList  # the files written: at least one. The step is done when they all exist
 
     @abstractmethod
     def description(self) -> str:
         """What the step runs, as text: the command line, or the function call.
-        The Workflow writes it in the log of the step, and compares it at the next run: a different text -> run again."""
+        Shown by Workflow.print(), and written in the log of the step."""
 
     @abstractmethod
     def execute(self) -> RunResult:
@@ -81,18 +80,10 @@ class CommandStep(Step):
 class PythonStep(Step):
     """ONE call of a Python function: function(**kwargs). The function writes the outputs (give it their paths).
 
-    description() is the call as text, e.g. `mymodule.stack_echoes(echoes=PathList([...]), output=PathList([...]))`:
-      - so the values of `kwargs` must have a stable text (repr): paths, PathList, numbers, str, lists, dicts of them.
-        An object shown as `<... at 0x7f...>` changes at each run -> ValueError
-      - use a named function (not a lambda): its name is in the text
-      - a change in the CODE of the function is not seen: delete the outputs to run the step again"""
+    description() is the call as text, e.g. `mymodule.stack_echoes(echoes=PathList([...]), output=PathList([...]))`.
+    Use a named function (not a lambda): its name is in the text."""
     function: Callable[..., None]
     kwargs  : dict[str, Any] = field(default_factory=dict)
-
-    def __post_init__(self) -> None:
-        if " at 0x" in self.description():
-            raise ValueError(f"{self.name}: an argument has no stable text (its repr shows a memory address), "
-                             f"the step would run again each time: {self.description()}")
 
     def description(self) -> str:
         """The function call as text: module.function(name=repr(value), ...)."""

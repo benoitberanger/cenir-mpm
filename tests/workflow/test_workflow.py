@@ -1,4 +1,4 @@
-"""Workflow: when each step runs (status), logs, dependencies found from the files, errors.
+"""Workflow: when each step runs (status), logs, errors.
 
 Most tests use a toy workflow of PythonSteps that write small text files, no external tool. A diamond:
 
@@ -10,8 +10,8 @@ Most tests use a toy workflow of PythonSteps that write small text files, no ext
 """
 import os
 import re
+import shutil
 import subprocess
-import time
 from datetime import datetime
 from pathlib import Path
 
@@ -81,73 +81,64 @@ class TestRun:
         assert sorted(os.listdir(tmp_path / "work" / ".workflow")) == ["toy_a.log", "toy_b.log", "toy_c.log", "toy_d.log"]
 
 
-# --- what runs again, and why ---------------------------------------------------------------------
+# --- what runs again ------------------------------------------------------------------------------
 
 class TestRerun:
-    """After a first complete run: a change -> only the step concerned, and the steps that depend on it."""
+    """After a first complete run: a step runs again when an output is missing, and all the steps after it too."""
 
     def test_output_missing(self, tmp_path):
-        """b.txt deleted: b runs again, and d (it reads b.txt). Not a, not c."""
+        """b.txt deleted: b runs again, and all the steps after it (c too, even if it does not read b.txt). Not a."""
         make_diamond(tmp_path).run()
         (tmp_path / "work" / "b.txt").unlink()
         workflow = make_diamond(tmp_path)
-        assert statuses(workflow) == {"a": "done", "b": "to do", "c": "done", "d": "to redo: b runs before"}
+        assert statuses(workflow) == {"a": "done", "b": "to do", "c": "to redo: b runs before", "d": "to redo: b runs before"}
         CALLS.clear()
         workflow.run()
-        assert CALLS == ["b", "d"]
+        assert CALLS == ["b", "c", "d"]
 
-    def test_no_log(self, tmp_path):
-        """The outputs exist, but no log of how they were made (e.g. made by hand)."""
+    def test_2_outputs_missing(self, tmp_path):
+        """b.txt and d.txt deleted: d is 'to do' ; c is run because of b, the first one."""
         make_diamond(tmp_path).run()
-        (tmp_path / "work" / ".workflow" / "toy_c.log").unlink()
-        assert statuses(make_diamond(tmp_path)) == {"a": "done", "b": "done", "c": "to redo: no log", "d": "to redo: c runs before"}
+        (tmp_path / "work" / "b.txt").unlink()
+        (tmp_path / "work" / "d.txt").unlink()
+        assert statuses(make_diamond(tmp_path)) == {"a": "done", "b": "to do", "c": "to redo: b runs before", "d": "to do"}
 
-    def test_command_changed(self, tmp_path):
-        """Another setting of b: b runs again, and d."""
+    def test_one_of_the_outputs_missing(self, tmp_path):
+        """A step that writes 2 files is done when BOTH exist, also when they are in a group."""
+        (tmp_path / "out1.txt").touch()
+        step = PythonStep(name="two", function=do_nothing, inputs=PathList(), outputs=PathList([[tmp_path / "out1.txt", tmp_path / "out2.txt"]]))
+        assert statuses(ToyWorkflow(tmp_path / "work", [step])) == {"two": "to do"}
+        (tmp_path / "out2.txt").touch()
+        assert statuses(ToyWorkflow(tmp_path / "work", [step])) == {"two": "done"}
+
+    def test_setting_changed_is_not_seen(self, tmp_path):
+        """Another setting of b: its output exists, so it is done. The user deletes b.txt to run it again."""
         make_diamond(tmp_path).run()
         workflow = make_diamond(tmp_path, label_b="B")
-        assert statuses(workflow) == {"a": "done", "b": "to redo: command changed", "c": "done", "d": "to redo: b runs before"}
-        CALLS.clear()
+        assert statuses(workflow) == {"a": "done", "b": "done", "c": "done", "d": "done"}
+        (tmp_path / "work" / "b.txt").unlink()
         workflow.run()
-        assert CALLS == ["b", "d"]
         assert (tmp_path / "work" / "d.txt").read_text() == "d(B(a(raw)) c(a(raw)))"
 
-    def test_raw_input_changed_in_place(self, tmp_path):
-        """raw.txt rewritten under the same path (e.g. a new acquisition): everything runs again."""
+    def test_logs_are_not_read(self, tmp_path):
+        """Without its logs, a step whose outputs exist is still done."""
         make_diamond(tmp_path).run()
-        time.sleep(0.02)  # the date of a file changes by steps of a few ms
-        (tmp_path / "raw.txt").write_text("new raw")
+        shutil.rmtree(tmp_path / "work" / ".workflow")
+        assert statuses(make_diamond(tmp_path)) == {"a": "done", "b": "done", "c": "done", "d": "done"}
+
+    def test_raw_input_deleted_when_all_is_done(self, tmp_path):
+        """No step runs: its inputs are not needed."""
         workflow = make_diamond(tmp_path)
-        assert statuses(workflow) == {"a": "to redo: input changed: raw.txt",
-                                      "b": "to redo: a runs before",
-                                      "c": "to redo: a runs before",
-                                      "d": "to redo: b, c run before"}
-        CALLS.clear()
         workflow.run()
-        assert CALLS == ["a", "b", "c", "d"]
-
-    def test_intermediate_changed_in_place(self, tmp_path):
-        """c.txt modified by hand: d sees it (input changed) ; c does not (its outputs are not checked, only its inputs)."""
-        make_diamond(tmp_path).run()
-        time.sleep(0.02)  # the date of a file changes by steps of a few ms
-        (tmp_path / "work" / "c.txt").write_text("edited by hand")
-        assert statuses(make_diamond(tmp_path)) == {"a": "done", "b": "done", "c": "done", "d": "to redo: input changed: c.txt"}
-
-    def test_input_replaced_by_an_older_file_is_not_seen(self, tmp_path):
-        """Only the date is compared: a new content with an old date (e.g. `cp -p`) is not seen."""
-        make_diamond(tmp_path).run()
-        (tmp_path / "raw.txt").write_text("another raw")
-        os.utime(tmp_path / "raw.txt", (0, 0))  # 1970
-        assert statuses(make_diamond(tmp_path))["a"] == "done"
+        (tmp_path / "raw.txt").unlink()
+        workflow.run()
+        assert CALLS == ["a", "b", "c", "d"]  # the first run only
 
     def test_raw_input_deleted(self, tmp_path):
-        """status() says it ; run() refuses, before running anything."""
-        make_diamond(tmp_path).run()
+        """a must run, without its input: run() refuses, before running anything."""
         workflow = make_diamond(tmp_path)
         (tmp_path / "raw.txt").unlink()  # after make_diamond(), which writes raw.txt when it is missing
-        assert statuses(workflow)["a"] == "to redo: input changed: raw.txt"
-        CALLS.clear()
-        with pytest.raises(FileNotFoundError, match=r"input not found, and written by no step:\n  a: .*raw\.txt"):
+        with pytest.raises(FileNotFoundError, match=r"input not found, and written by no step before:\n  a: .*raw\.txt"):
             workflow.run()
         assert CALLS == []
 
@@ -165,12 +156,26 @@ class TestRunErrors:
         assert "succeeded" not in (tmp_path / "work" / ".workflow" / "toy_b.log").read_text()
         assert statuses(workflow)["a"] == "done"
 
-    def test_failed_step_runs_again(self, tmp_path):
-        """A step that failed after a first success: its log is written again with 'failed', so it runs again next time."""
-        make_diamond(tmp_path).run()
+    def test_failed_step_without_output_runs_again(self, tmp_path):
+        """b fails before writing b.txt: it is still to do, nothing to delete."""
         with pytest.raises(ValueError, match="b failed"):
-            make_diamond(tmp_path, label_b="B", fail="b").run()
-        assert statuses(make_diamond(tmp_path))["b"] == "to redo: last run failed"
+            make_diamond(tmp_path, fail="b").run()
+        assert statuses(make_diamond(tmp_path)) == {"a": "done", "b": "to do", "c": "to do", "d": "to do"}
+        assert "first delete" not in (tmp_path / "work" / ".workflow" / "toy_b.log").read_text()
+
+    def test_failed_step_with_old_output(self, tmp_path):
+        """a runs again, then b fails: its old output is still there, so b would be 'done' next time -> its log says what to delete."""
+        make_diamond(tmp_path).run()
+        (tmp_path / "work" / "a.txt").unlink()
+        with pytest.raises(ValueError, match="b failed"):
+            make_diamond(tmp_path, fail="b").run()
+        b_txt = tmp_path / "work" / "b.txt"
+        assert (tmp_path / "work" / ".workflow" / "toy_b.log").read_text().endswith(
+            f"\n[status]\nfailed: ValueError: b failed\nto run it again, first delete: {b_txt}\n")
+        assert statuses(make_diamond(tmp_path))["b"] == "done"  # nothing is deleted by the workflow
+
+        b_txt.unlink()
+        assert statuses(make_diamond(tmp_path)) == {"a": "done", "b": "to do", "c": "to redo: b runs before", "d": "to redo: b runs before"}
 
     def test_output_not_written(self, tmp_path):
         """A step that ends 'well' without writing its output: stop, the next step would fail anyway."""
@@ -186,24 +191,26 @@ class TestCheckedSteps:
     def test_same_name_twice(self, tmp_path):
         steps = [write_step(tmp_path, "a", [], "a1.txt"), write_step(tmp_path, "a", [], "a2.txt")]
         with pytest.raises(ValueError, match="toy: 2 steps named 'a'"):
-            ToyWorkflow(tmp_path / "work", steps).status()
+            ToyWorkflow(tmp_path / "work", steps).run()
 
-    def test_same_output_twice(self, tmp_path):
-        steps = [write_step(tmp_path, "a", [], "out.txt"), write_step(tmp_path, "b", [], "out.txt")]
-        with pytest.raises(ValueError, match=r"out\.txt is written by 2 steps: 'a' and 'b'"):
-            ToyWorkflow(tmp_path / "work", steps).status()
+    def test_no_outputs(self, tmp_path):
+        """Without outputs, a step would always be 'done'."""
+        step = PythonStep(name="lazy", function=do_nothing, inputs=PathList(), outputs=PathList())
+        with pytest.raises(ValueError, match="the step 'lazy' has no outputs"):
+            ToyWorkflow(tmp_path / "work", [step]).run()
 
-    def test_dependency_after(self, tmp_path):
+    def test_wrong_order(self, tmp_path):
         """b reads a.txt, but a comes after b in steps()."""
         steps = [write_step(tmp_path, "b", ["a.txt"], "b.txt"), write_step(tmp_path, "a", [], "a.txt")]
-        with pytest.raises(ValueError, match=r"the step 'b' reads a\.txt, written by 'a' which comes after it in steps\(\): put 'a' first"):
-            ToyWorkflow(tmp_path / "work", steps).status()
+        with pytest.raises(FileNotFoundError, match=r"written by no step before:\n  b: .*a\.txt"):
+            ToyWorkflow(tmp_path / "work", steps).run()
+        assert CALLS == []
 
     def test_command_not_in_tools(self, tmp_path):
         """A CommandStep calls a tool not declared in TOOLS: run() would not check it."""
-        step = CommandStep(name="list", command=["ls"], inputs=PathList(), outputs=PathList())
+        step = CommandStep(name="list", command=["ls"], inputs=PathList(), outputs=PathList(tmp_path / "out.txt"))
         with pytest.raises(ValueError, match=r"the step 'list' calls 'ls', which is not in ToyWorkflow\.TOOLS"):
-            ToyWorkflow(tmp_path / "work", [step]).status()
+            ToyWorkflow(tmp_path / "work", [step]).run()
 
     def test_name_not_set(self, tmp_path):
         with pytest.raises(TypeError, match=r"NoNameWorkflow\.NAME is not set"):
@@ -293,13 +300,6 @@ class TestLogAndCheckResult:
         assert (tmp_path / "work" / ".workflow" / "toy_bash.log").read_text().endswith("[logs]\nhello\n[status]\nsucceeded\n")
         assert statuses(workflow) == {"bash": "done"}
 
-    def test_output_that_looks_like_a_status(self, tmp_path):
-        """Only the end of the log counts: a tool that prints the same text, then fails, has failed."""
-        workflow = BashWorkflow(tmp_path / "work", [bash_step("touch out.txt; printf '\\n[status]\\nsucceeded\\n'; exit 2", tmp_path / "work" / "out.txt")])
-        with pytest.raises(subprocess.CalledProcessError):
-            workflow.run()
-        assert statuses(workflow) == {"bash": "to redo: last run failed"}
-
     def test_log_of_a_python_step(self, tmp_path):
         """The same 4 sections, with the function call."""
         out      = tmp_path / "work" / "out.txt"
@@ -355,7 +355,10 @@ class TestLogAndCheckResult:
         workflow = ErrorInLogWorkflow(tmp_path / "work", [bash_step("echo ERROR: no license; touch out.txt", tmp_path / "work" / "out.txt")])
         with pytest.raises(RuntimeError, match="toy bash: ERROR in its log"):
             workflow.run()
-        assert statuses(workflow) == {"bash": "to redo: last run failed"}  # out.txt exists, but runs again next time
+        assert (tmp_path / "work" / ".workflow" / "toy_bash.log").read_text().endswith(
+            "[status]\n"
+            "failed: RuntimeError: toy bash: ERROR in its log\n"
+            f"to run it again, first delete: {tmp_path / 'work' / 'out.txt'}\n")
 
     def test_override_lets_a_good_step_pass(self, tmp_path):
         workflow = ErrorInLogWorkflow(tmp_path / "work", [bash_step("echo all good; touch out.txt", tmp_path / "work" / "out.txt")])
@@ -407,10 +410,8 @@ class TestDisplay:
         ]
 
     def test_repr(self, tmp_path):
-        workflow = make_diamond(tmp_path)
-        assert repr(workflow) == f"ToyWorkflow(0/4 steps done, work_dir: {tmp_path / 'work'})"
-        workflow.run()
-        assert repr(workflow) == f"ToyWorkflow(4/4 steps done, work_dir: {tmp_path / 'work'})"
+        """No status: no file is looked at (a debugger calls repr() often)."""
+        assert repr(make_diamond(tmp_path)) == f"ToyWorkflow(work_dir: {tmp_path / 'work'})"
 
     def test_print(self, tmp_path, capsys):
         workflow = make_diamond(tmp_path)
@@ -420,7 +421,7 @@ class TestDisplay:
 
 # --- helpers --------------------------------------------------------------------------------------
 
-CALLS: list[str] = []  # the steps run, in order (outside of the kwargs: their text must not change)
+CALLS: list[str] = []  # the steps run, in order
 
 
 @pytest.fixture(autouse=True)

@@ -4,7 +4,6 @@ The engine (status, logs, errors) is tested in tests/workflow: here, what is spe
 """
 import shutil
 import subprocess
-import time
 from pathlib import Path
 
 import pytest
@@ -207,44 +206,24 @@ class TestRun:
             "b1map smooth: already done: b1map_4_field_smoothed.nii",
         ]
 
-    def test_sigma_changed(self, tmp_path, fake_tools, fake_run):
-        """A new sigma: only the smooth step runs again."""
+    @pytest.mark.parametrize(("deleted", "tools"), [
+        ("b1map_4_field_smoothed.nii", ["SmoothImage"]),                                      # e.g. a new sigma
+        ("b1map_3_field_scaled.nii"  , ["ImageMath", "SmoothImage"]),                         # e.g. a new scale
+        ("b1map_2_field_resliced.nii", ["antsApplyTransforms", "ImageMath", "SmoothImage"]),  # e.g. a new interpolation
+        ("b1map_1_mag_registered.nii", ANTS_TOOLS),                                           # e.g. a new target
+    ])
+    def test_file_deleted(self, tmp_path, fake_tools, fake_run, deleted, tools):
+        """The files to delete after a change (see the class docstring): this step and the next ones run again."""
+        make_b1prep_on_disk(tmp_path).run()
+        fake_run.clear()
+        (tmp_path / "work" / deleted).unlink()
+        make_b1prep_on_disk(tmp_path).run()
+        assert [command[0] for command in fake_run] == tools
+
+    def test_sigma_changed_is_not_seen(self, tmp_path, fake_tools, fake_run):
+        """A new sigma, without deleting the file: the old result is kept."""
         make_b1prep_on_disk(tmp_path, sigma=8).run()
-        fake_run.clear()
-        b1prep = make_b1prep_on_disk(tmp_path, sigma=6)
-        assert statuses(b1prep) == {"register": "done", "reslice": "done", "scale": "done", "smooth": "to redo: command changed"}
-        b1prep.run()
-        assert [command[0] for command in fake_run] == ["SmoothImage"]
-
-    def test_scale_changed(self, tmp_path, fake_tools, fake_run):
-        """A new scale: the scale step, and the smooth step (it reads the scaled field)."""
-        make_b1prep_on_disk(tmp_path, scale=1/1000).run()
-        fake_run.clear()
-        b1prep = make_b1prep_on_disk(tmp_path, scale=1/800)
-        assert statuses(b1prep) == {"register": "done", "reslice": "done", "scale": "to redo: command changed", "smooth": "to redo: scale runs before"}
-        b1prep.run()
-        assert [command[0] for command in fake_run] == ["ImageMath", "SmoothImage"]
-
-    def test_field_changed_in_place(self, tmp_path, fake_tools, fake_run):
-        """The raw field rewritten under the same path: reslice and the next steps ; not register (it does not read the field)."""
-        make_b1prep_on_disk(tmp_path).run()
-        fake_run.clear()
-        time.sleep(0.02)  # the date of a file changes by steps of a few ms
-        (tmp_path / "data" / "dir2" / "field.nii").write_text("new field")
-        b1prep = make_b1prep_on_disk(tmp_path)
-        assert statuses(b1prep) == {"register": "done", "reslice": "to redo: input changed: field.nii",
-                                    "scale": "to redo: reslice runs before", "smooth": "to redo: scale runs before"}
-        b1prep.run()
-        assert [command[0] for command in fake_run] == ["antsApplyTransforms", "ImageMath", "SmoothImage"]
-
-    def test_target_changed(self, tmp_path, fake_tools, fake_run):
-        """Another target: every step (the target is in the command lines of register and reslice)."""
-        make_b1prep_on_disk(tmp_path).run()
-        fake_run.clear()
-        other_target = tmp_path / "data" / "dir3" / "other_target.nii"
-        other_target.touch()
-        make_b1prep_on_disk(tmp_path, target=PathList(other_target)).run()
-        assert [command[0] for command in fake_run] == ANTS_TOOLS
+        assert statuses(make_b1prep_on_disk(tmp_path, sigma=6)) == {"register": "done", "reslice": "done", "scale": "done", "smooth": "done"}
 
     def test_missing_tool_writes_nothing(self, tmp_path, monkeypatch, fake_run):
         monkeypatch.setenv("PATH", str(tmp_path))
@@ -259,16 +238,12 @@ class TestRun:
             make_b1prep(tmp_path).run()
         assert fake_run == []
 
-    def test_failed_step_runs_again(self, tmp_path, fake_tools, fake_run, monkeypatch):
-        """A command that fails: CalledProcessError, the next steps do not run, the failed step runs again next time."""
-        def fail(step: CommandStep) -> RunResult:
-            return RunResult(exit_code=1, log="error\n")
-
-        make_b1prep_on_disk(tmp_path, scale=1/1000).run()
-        monkeypatch.setattr(CommandStep, "execute", fail)
+    def test_failed_step(self, tmp_path, fake_tools, monkeypatch):
+        """A command that fails: CalledProcessError, the next steps do not run."""
+        monkeypatch.setattr(CommandStep, "execute", lambda step: RunResult(exit_code=1, log="error\n"))
         with pytest.raises(subprocess.CalledProcessError):
-            make_b1prep_on_disk(tmp_path, scale=1/800).run()
-        assert statuses(make_b1prep_on_disk(tmp_path, scale=1/800))["scale"] == "to redo: last run failed"
+            make_b1prep_on_disk(tmp_path).run()
+        assert [path.name for path in (tmp_path / "work" / ".workflow").iterdir()] == ["b1map_register.log"]
 
     def test_output_not_written_raises(self, tmp_path, fake_tools, monkeypatch):
         """A command that ends 'well' but without its output: stop, the next step would fail anyway."""
@@ -319,11 +294,8 @@ class TestDisplay:
             "    -> b1map_4_field_smoothed.nii",
         ]
 
-    def test_repr(self, tmp_path, fake_tools, fake_run):
-        b1prep = make_b1prep_on_disk(tmp_path)
-        assert repr(b1prep) == f"B1mapPreprocessing(0/4 steps done, work_dir: {tmp_path / 'work'})"
-        b1prep.run()
-        assert repr(b1prep) == f"B1mapPreprocessing(4/4 steps done, work_dir: {tmp_path / 'work'})"
+    def test_repr(self, tmp_path):
+        assert repr(make_b1prep(tmp_path)) == f"B1mapPreprocessing(work_dir: {tmp_path / 'work'})"
 
     def test_print(self, tmp_path, capsys):
         b1prep = make_b1prep(tmp_path)
