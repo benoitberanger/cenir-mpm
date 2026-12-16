@@ -138,7 +138,7 @@ B1mapPreprocessing(b1map=b1map, target=mpm_file[0:1], work_dir="/data/work")    
 B1mapPreprocessing(b1map=mpm_file, target=mpm_file, work_dir="/data/work", scale=1.0) # type: ignore[arg-type]  # a B1mapContainer, not a PathList
 check_tools(["fslmaths"])                                                              # type: ignore[arg-type]  # {package: [command, ...]}
 check_tools({"FSL": "fslmaths"})                                                       # type: ignore[dict-item] # a list, even for 1 command
-assert_type(b1prep.status()                         , list[tuple[Step, str]])
+assert_type(b1prep.steps()[0].is_done()             , bool)
 assert_type(b1prep.run()                            , None)
 b1prep.run(n_jobs=4)                                                                   # type: ignore[call-arg]  # no parallel run: one workflow per Slurm job
 

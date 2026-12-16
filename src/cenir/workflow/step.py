@@ -52,6 +52,10 @@ class Step(ABC):
         """Does the work: prints its output, writes the output files, gives back the exit code and the log.
         A failure of the tool does not raise here: the Workflow decides what is a failure (Workflow.check_result)."""
 
+    def is_done(self) -> bool:
+        """True when all its outputs exist: Workflow.run() skips it."""
+        return all(path.exists() for path in self.outputs.paths())
+
 
 ###############################################################################
 # CommandStep

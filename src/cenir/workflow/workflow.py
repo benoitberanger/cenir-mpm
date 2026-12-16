@@ -48,7 +48,7 @@ __all__ = ["Workflow"]  # public API
 class Workflow(ABC):
     """The steps of a processing, run in `work_dir`, one after the other. Subclass it: set NAME, TOOLS, write steps().
 
-    When a step runs (status(), print() shows it before running):
+    When a step runs (Step.is_done(), print() shows it before running):
       'to do'    an output is missing
       'done'     skipped: all its outputs exist
 
@@ -96,11 +96,6 @@ class Workflow(ABC):
         """MissingToolError if a tool of TOOLS is not in the PATH. run() calls it first."""
         check_tools(self.TOOLS)
 
-    def status(self) -> list[tuple[Step, str]]:
-        """Each step with what run() will do with it: 'done' (skipped) or 'to do' (see the class docstring).
-        Looks only if the outputs exist. Writes nothing."""
-        return [(step, "done" if all(path.exists() for path in step.outputs.paths()) else "to do") for step in self.steps()]
-
     @logged
     def run(self,
             log_file       : str | Path | None = None,
@@ -124,14 +119,13 @@ class Workflow(ABC):
             'FAILED' and the path of its log are shown, the error is raised at once, the next steps do not run
           - a step that ends without writing all its outputs: RuntimeError
           - a step that fails but whose outputs exist: the files to delete before the next run are shown (nothing is deleted here)"""
-        statuses = self.status()
-        labels   = [status for step, status in statuses]
-        if redo_next_steps and "to do" in labels:
-            n        = labels.index("to do")  # the first step to do: all the steps after it are to do too
-            statuses = statuses[:n] + [(step, "to do") for step, status in statuses[n:]]
+        # the steps to run
+        steps  = self.steps()
+        to_run = [step for step in steps if not step.is_done()]
+        if redo_next_steps and to_run:
+            to_run = steps[steps.index(to_run[0]):]  # the first one to run, and all the steps after it
 
-        # the steps
-        steps    = [step for step, status in statuses]
+        # check the steps and the tools
         names    = [step.name for step in steps]
         commands = [command for package_commands in self.TOOLS.values() for command in package_commands]
         for step in steps:
@@ -142,15 +136,13 @@ class Workflow(ABC):
             if isinstance(step, CommandStep) and step.command and step.command[0] not in commands:
                 raise ValueError(f"{self.NAME}: the step {step.name!r} calls {step.command[0]!r}, which is not in "
                                  f"{type(self).__name__}.TOOLS: add it (in the list of its package), so that run() checks it")
-
-        # the tools
         self.check_tools()
 
-        # the inputs
-        written: set[Path] = set()  # the outputs of the steps before
+        # check the inputs: they must exist, or be written by a step before
+        written: set[Path] = set()
         missing: list[str] = []
-        for step, status in statuses:
-            if status != "done":
+        for step in steps:
+            if step in to_run:
                 missing += [f"{step.name}: {path}" for path in step.inputs.paths() if path not in written and not path.exists()]
             written.update(step.outputs.paths())
         if missing:
@@ -159,9 +151,9 @@ class Workflow(ABC):
         # run
         print(f"{self.NAME}: work_dir is {self.work_dir[0]}", flush=True)
         width = max((len(name) for name in names), default=0)  # to align the messages
-        for step, status in statuses:
+        for step in steps:
             title = f"{self.NAME} {step.name:<{width}}"
-            if status == "done":
+            if step not in to_run:
                 print(f"{title}: already done -> {_names(step.outputs)}", flush=True)
                 continue
             print(f"{title}: running -> {_names(step.outputs)}", flush=True)
@@ -173,25 +165,25 @@ class Workflow(ABC):
                     print("[logs]")
                     result = step.execute()
                     self.check_result(step, result)  # the workflow decides if the step failed: it raises
-                    missing = [str(path) for path in step.outputs.paths() if not path.exists()]
-                    if missing:
+                    if not step.is_done():
+                        missing = [str(path) for path in step.outputs.paths() if not path.exists()]
                         raise RuntimeError(f"{self.NAME} {step.name}: ended without writing {', '.join(missing)}")
                     print("\n[status]\nsucceeded")
             except BaseException as error:  # any error, and Ctrl+C: written in the log, then raised as usual
-                advice: list[str] = []
-                if all(path.exists() for path in step.outputs.paths()):  # the next run would take this step as 'done'
-                    advice.append(f"to run it again, first delete: {', '.join(str(path) for path in step.outputs.paths())}")
-                if redo_next_steps:  # the old outputs of the next steps can still be there
-                    advice.append("next time, use run(redo_next_steps=True) again")
                 with log_to(step_log, terminal=False, append=True):
                     print(f"\n[status]\nfailed: {type(error).__name__}: {error}")
-                    for line in advice: print(line)
                 print(f"{title}: FAILED, see {step_log}", flush=True)
-                for line in advice: print(f"{title}: {line}", flush=True)
+                if step.is_done():   # it left its outputs: the next run would skip it
+                    print(f"{title}: to run it again, first delete: {', '.join(str(path) for path in step.outputs.paths())}", flush=True)
+                if redo_next_steps:  # the old outputs of the next steps can still be there
+                    print(f"{title}: next time, use run(redo_next_steps=True) again", flush=True)
                 raise
         print(f"{self.NAME}: all done", flush=True)
 
-    def check_result(self, step: Step, result: RunResult) -> None:
+    def check_result(self,
+                     step  : Step,
+                     result: RunResult,
+                     ) -> None:
         """Called by run() after each step, with its exit code and its log: raise an error to say the step failed
         (the next steps do not run). Its output is already in .workflow/<NAME>_<step>.log.
         Default: exit code not 0 -> subprocess.CalledProcessError.
@@ -215,9 +207,9 @@ class Workflow(ABC):
         """header(), then each step: what run() will do with it, its command line (or function call), its inputs, its outputs.
         print() shows it in the terminal."""
         lines = self.header()
-        for number, (step, status) in enumerate(self.status(), start=1):
+        for number, step in enumerate(self.steps(), start=1):
             lines.append("")
-            lines.append(f"[{number}] {step.name} : {status}")
+            lines.append(f"[{number}] {step.name} : {'done' if step.is_done() else 'to do'}")
             lines.append(f"    {step.description()}")
             lines.append(f"    <- {_names(step.inputs ) or '-'}")
             lines.append(f"    -> {_names(step.outputs) or '-'}")

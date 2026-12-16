@@ -52,6 +52,22 @@ class TestCommandStep:
         assert step.execute() == RunResult(exit_code=2, log="oops\n")
 
 
+# --- is_done --------------------------------------------------------------------------------------
+
+class TestIsDone:
+
+    @pytest.mark.parametrize("grouped", [False, True], ids=["flat", "in a group"])
+    def test_all_the_outputs_exist(self, tmp_path, grouped):
+        """2 outputs: done when both exist."""
+        files = [tmp_path / "out1.txt", tmp_path / "out2.txt"]
+        step  = PythonStep(name="step", function=do_nothing, inputs=PathList(), outputs=PathList([files] if grouped else files))
+        assert step.is_done() is False
+        files[0].touch()
+        assert step.is_done() is False
+        files[1].touch()
+        assert step.is_done() is True
+
+
 # --- PythonStep -----------------------------------------------------------------------------------
 
 class TestPythonStep:

@@ -1,4 +1,4 @@
-"""Workflow: when each step runs (status), logs, errors.
+"""Workflow: when each step runs (done / to do), logs, errors.
 
 Most tests use a toy workflow of PythonSteps that write small text files, no external tool. A diamond:
 
@@ -30,7 +30,7 @@ class TestStatusFirstRun:
         assert statuses(make_diamond(tmp_path)) == {"a": "to do", "b": "to do", "c": "to do", "d": "to do"}
 
     def test_nothing_written(self, tmp_path):
-        make_diamond(tmp_path).status()
+        make_diamond(tmp_path).structure()
         assert not (tmp_path / "work").exists()
 
 
@@ -198,17 +198,14 @@ class TestRunErrors:
 
     def test_failed_step_with_old_output(self, tmp_path, capsys):
         """a and b run again, then b fails: its old output is still there, so b would be 'done' next time
-        -> what to do is in its log, and shown."""
+        -> what to do is shown."""
         make_diamond(tmp_path).run()
         (tmp_path / "work" / "a.txt").unlink()
         with pytest.raises(ValueError, match="b failed"):
             make_diamond(tmp_path, fail="b").run(redo_next_steps=True)
         b_txt = tmp_path / "work" / "b.txt"
         b_log = tmp_path / "work" / ".workflow" / "toy_b.log"
-        assert b_log.read_text().endswith("\n[status]\n"
-                                          "failed: ValueError: b failed\n"
-                                          f"to run it again, first delete: {b_txt}\n"
-                                          "next time, use run(redo_next_steps=True) again\n")
+        assert b_log.read_text().endswith("\n[status]\nfailed: ValueError: b failed\n")
         assert capsys.readouterr().out.splitlines()[-3:] == [
             f"toy b: FAILED, see {b_log}",
             f"toy b: to run it again, first delete: {b_txt}",
@@ -399,10 +396,7 @@ class TestLogAndCheckResult:
         workflow = ErrorInLogWorkflow(tmp_path / "work", [bash_step("echo ERROR: no license; touch out.txt", tmp_path / "work" / "out.txt")])
         with pytest.raises(RuntimeError, match="toy bash: ERROR in its log"):
             workflow.run()
-        assert (tmp_path / "work" / ".workflow" / "toy_bash.log").read_text().endswith(
-            "[status]\n"
-            "failed: RuntimeError: toy bash: ERROR in its log\n"
-            f"to run it again, first delete: {tmp_path / 'work' / 'out.txt'}\n")
+        assert (tmp_path / "work" / ".workflow" / "toy_bash.log").read_text().endswith("[status]\nfailed: RuntimeError: toy bash: ERROR in its log\n")
 
     def test_override_lets_a_good_step_pass(self, tmp_path):
         workflow = ErrorInLogWorkflow(tmp_path / "work", [bash_step("echo all good; touch out.txt", tmp_path / "work" / "out.txt")])
@@ -534,7 +528,7 @@ class NoNameWorkflow(Workflow):
 
 def statuses(workflow: Workflow) -> dict[str, str]:
     """{step name: status}: easy to compare."""
-    return {step.name: status for step, status in workflow.status()}
+    return {step.name: "done" if step.is_done() else "to do" for step in workflow.steps()}
 
 
 def make_diamond(tmp_path: Path, work_dir: Path | None = None, label_b: str = "b", fail: str = "") -> ToyWorkflow:

@@ -384,7 +384,7 @@ def make_b1prep_on_disk(tmp_path: Path, **changes) -> B1mapPreprocessing:
 
 def statuses(workflow: Workflow) -> dict[str, str]:
     """{step name: status}: easy to compare."""
-    return {step.name: status for step, status in workflow.status()}
+    return {step.name: "done" if step.is_done() else "to do" for step in workflow.steps()}
 
 
 @pytest.fixture
