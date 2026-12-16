@@ -55,21 +55,34 @@ class TestRun:
         make_diamond(tmp_path).run()
         assert CALLS == []
         assert capsys.readouterr().out.splitlines() == [
-            "toy a: already done: a.txt",
-            "toy b: already done: b.txt",
-            "toy c: already done: c.txt",
-            "toy d: already done: d.txt",
+            f"toy: work_dir is {tmp_path / 'work'}",
+            "toy a: already done -> a.txt",
+            "toy b: already done -> b.txt",
+            "toy c: already done -> c.txt",
+            "toy d: already done -> d.txt",
+            "toy: all done",
         ]
 
-    def test_printed(self, tmp_path, capsys):
-        """For each step: why it runs, then its log."""
-        workflow = make_diamond(tmp_path)
-        workflow.run()
-        lines = capsys.readouterr().out.splitlines()
-        assert lines[0] == "toy a: to do"
-        assert lines[1] == "[command]"
-        assert lines[2] == workflow.steps()[0].description()
-        assert lines.count("succeeded") == 4
+    def test_messages(self, tmp_path, capsys):
+        """One line per step."""
+        make_diamond(tmp_path).run()
+        assert capsys.readouterr().out.splitlines() == [
+            f"toy: work_dir is {tmp_path / 'work'}",
+            "toy a: running -> a.txt",
+            "toy b: running -> b.txt",
+            "toy c: running -> c.txt",
+            "toy d: running -> d.txt",
+            "toy: all done",
+        ]
+
+    def test_messages_aligned(self, tmp_path, capsys):
+        """Step names of different lengths: the messages start in the same column."""
+        steps = [write_step(tmp_path, "register", [], "a.txt"), write_step(tmp_path, "scale", [], "b.txt")]
+        ToyWorkflow(tmp_path / "work", steps).run()
+        assert capsys.readouterr().out.splitlines()[1:3] == [
+            "toy register: running -> a.txt",
+            "toy scale   : running -> b.txt",
+        ]
 
     def test_creates_work_dir(self, tmp_path):
         make_diamond(tmp_path, work_dir=tmp_path / "deep" / "work").run()
@@ -156,15 +169,22 @@ class TestRunErrors:
         assert "succeeded" not in (tmp_path / "work" / ".workflow" / "toy_b.log").read_text()
         assert statuses(workflow)["a"] == "done"
 
-    def test_failed_step_without_output_runs_again(self, tmp_path):
+    def test_failed_step_without_output_runs_again(self, tmp_path, capsys):
         """b fails before writing b.txt: it is still to do, nothing to delete."""
         with pytest.raises(ValueError, match="b failed"):
             make_diamond(tmp_path, fail="b").run()
         assert statuses(make_diamond(tmp_path)) == {"a": "done", "b": "to do", "c": "to do", "d": "to do"}
         assert "first delete" not in (tmp_path / "work" / ".workflow" / "toy_b.log").read_text()
+        assert capsys.readouterr().out.splitlines() == [
+            f"toy: work_dir is {tmp_path / 'work'}",
+            "toy a: running -> a.txt",
+            "toy b: running -> b.txt",
+            f"toy b: FAILED, see {tmp_path / 'work' / '.workflow' / 'toy_b.log'}",
+        ]
 
-    def test_failed_step_with_old_output(self, tmp_path):
-        """a runs again, then b fails: its old output is still there, so b would be 'done' next time -> its log says what to delete."""
+    def test_failed_step_with_old_output(self, tmp_path, capsys):
+        """a runs again, then b fails: its old output is still there, so b would be 'done' next time
+        -> what to delete is in its log, and shown."""
         make_diamond(tmp_path).run()
         (tmp_path / "work" / "a.txt").unlink()
         with pytest.raises(ValueError, match="b failed"):
@@ -172,6 +192,10 @@ class TestRunErrors:
         b_txt = tmp_path / "work" / "b.txt"
         assert (tmp_path / "work" / ".workflow" / "toy_b.log").read_text().endswith(
             f"\n[status]\nfailed: ValueError: b failed\nto run it again, first delete: {b_txt}\n")
+        assert capsys.readouterr().out.splitlines()[-2:] == [
+            f"toy b: FAILED, see {tmp_path / 'work' / '.workflow' / 'toy_b.log'}",
+            f"toy b: to run it again, first delete: {b_txt}",
+        ]
         assert statuses(make_diamond(tmp_path))["b"] == "done"  # nothing is deleted by the workflow
 
         b_txt.unlink()
@@ -339,16 +363,16 @@ class TestLogAndCheckResult:
         assert read_log(tmp_path / "work" / ".workflow" / "toy_bash.log") == expected_log(step, logs="hello\n", status="succeeded")
 
     def test_run_log_file(self, tmp_path, capsys):
-        """run(log_file=...): everything the run printed, also in the file (the logs of the steps are still written)."""
+        """run(log_file=...): what the terminal shows, also in the file. The output of the step (hello) is only in its own log."""
         out      = tmp_path / "work" / "out.txt"
         step     = bash_step("echo hello; touch out.txt", out)
         BashWorkflow(tmp_path / "work", [step]).run(log_file=tmp_path / "sub1.log")
-        assert read_log(tmp_path / "sub1.log") == "toy bash: to do\n" + expected_log(step, logs="hello\n", status="succeeded")
+        assert (tmp_path / "sub1.log").read_text() == f"toy: work_dir is {tmp_path / 'work'}\ntoy bash: running -> out.txt\ntoy: all done\n"
         assert capsys.readouterr().out             == (tmp_path / "sub1.log").read_text()
-        assert (tmp_path / "work" / ".workflow" / "toy_bash.log").exists()
+        assert read_log(tmp_path / "work" / ".workflow" / "toy_bash.log") == expected_log(step, logs="hello\n", status="succeeded")
 
         BashWorkflow(tmp_path / "work", [step]).run(log_file=tmp_path / "sub1.log")  # written again
-        assert (tmp_path / "sub1.log").read_text() == "toy bash: already done: out.txt\n"
+        assert (tmp_path / "sub1.log").read_text() == f"toy: work_dir is {tmp_path / 'work'}\ntoy bash: already done -> out.txt\ntoy: all done\n"
 
     def test_override(self, tmp_path):
         """A tool that prints ERROR but exits with 0: the workflow designer catches it in check_result()."""

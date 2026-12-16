@@ -39,8 +39,9 @@ R = TypeVar("R")
 
 
 @contextlib.contextmanager
-def log_to(path  : str | Path,
-           append: bool = False,
+def log_to(path    : str | Path,
+           append  : bool = False,
+           terminal: bool = True,
            ) -> Iterator[None]:
     """Everything printed inside the `with` is shown in the terminal AND written to the file, as it comes:
     print() of Python, and the output of commands run with run_command / PathList.run / a Workflow.
@@ -50,7 +51,9 @@ def log_to(path  : str | Path,
             workflow.run()
 
     A file that exists is written again: the log of the last run only. append=True: added at its end.
-    The folder of the file is created. Can be nested: a print goes to every open log.
+    terminal=False: only written to the file, not shown in the terminal (used by Workflow.run, for the log of each step).
+    The folder of the file is created. Can be nested: a print goes to every open log
+    (with terminal=False: to this file only, not to the logs around it).
     The errors printed (stderr, e.g. Python warnings) are logged too.
     Not logged: an exception raised out of the `with` (Python shows it after), and what a program writes directly to
     the terminal without being printed by Python (a command run with subprocess, not with run_command).
@@ -58,8 +61,8 @@ def log_to(path  : str | Path,
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     with (open(path, "a" if append else "w", encoding="utf-8", buffering=1) as file,
-          contextlib.redirect_stdout(_Tee(sys.stdout, file)),
-          contextlib.redirect_stderr(_Tee(sys.stderr, file))):
+          contextlib.redirect_stdout(_Tee(sys.stdout, file) if terminal else file),
+          contextlib.redirect_stderr(_Tee(sys.stderr, file) if terminal else file)):
         yield
 
 

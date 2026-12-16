@@ -200,10 +200,12 @@ class TestRun:
         make_b1prep_on_disk(tmp_path).run()
         assert fake_run == []
         assert capsys.readouterr().out.splitlines() == [
-            "b1map register: already done: b1map_mag_to_target_0GenericAffine.mat, b1map_1_mag_registered.nii",
-            "b1map reslice: already done: b1map_2_field_resliced.nii",
-            "b1map scale: already done: b1map_3_field_scaled.nii",
-            "b1map smooth: already done: b1map_4_field_smoothed.nii",
+            f"b1map: work_dir is {tmp_path / 'work'}",
+            "b1map register: already done -> b1map_mag_to_target_0GenericAffine.mat, b1map_1_mag_registered.nii",
+            "b1map reslice : already done -> b1map_2_field_resliced.nii",
+            "b1map scale   : already done -> b1map_3_field_scaled.nii",
+            "b1map smooth  : already done -> b1map_4_field_smoothed.nii",
+            "b1map: all done",
         ]
 
     @pytest.mark.parametrize(("deleted", "tools"), [

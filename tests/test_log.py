@@ -12,6 +12,32 @@ from cenir.path    import PathList
 
 class TestLogTo:
 
+    def test_terminal_false(self, tmp_path, capsys):
+        """In the file only: print, errors (stderr), and the output of a command."""
+        with log_to(tmp_path / "a.log", terminal=False):
+            print("hello")
+            print("oops", file=sys.stderr)
+            run_command("echo hi")
+        print("after")
+        assert (tmp_path / "a.log").read_text() == "hello\noops\n$ echo hi\nhi\n"
+        assert capsys.readouterr() == ("after\n", "")
+
+    def test_terminal_false_append(self, tmp_path, capsys):
+        (tmp_path / "a.log").write_text("old\n")
+        with log_to(tmp_path / "a.log", terminal=False, append=True):
+            print("new")
+        assert (tmp_path / "a.log").read_text() == "old\nnew\n"
+        assert capsys.readouterr().out == ""
+
+    def test_terminal_false_nested(self, tmp_path):
+        """Not in the log around it either: this log has what the terminal shows."""
+        with log_to(tmp_path / "all.log"):
+            print("one")
+            with log_to(tmp_path / "two.log", terminal=False):
+                print("two")
+        assert (tmp_path / "all.log").read_text() == "one\n"
+        assert (tmp_path / "two.log").read_text() == "two\n"
+
     def test_print_in_the_terminal_and_in_the_file(self, tmp_path, capsys):
         with log_to(tmp_path / "a.log"):
             print("hello")

@@ -55,10 +55,11 @@ class Workflow(ABC):
 
     Nothing else is looked at. To run a step again, delete its outputs (or use another work_dir). Do it:
       - after changing a setting (e.g. sigma) or an input file: it is not seen, the old result is kept
-      - after a step that failed, or was stopped, but left a file: the files to delete are shown at the end of its log.
+      - after a step that failed, or was stopped, but left a file: run() shows the files to delete.
         When the job was killed (kill -9, Slurm time limit), nothing is shown: check that the last log ends with 'succeeded'
 
     When a step runs:
+      - run() shows one line: 'b1map smooth: running -> b1map_4_field_smoothed.nii'. The details are in its log
       - its log is written as it comes in work_dir/.workflow/<NAME>_<step>.log: also when it failed, or was stopped.
         It is for you: the workflow never reads it
           [command]
@@ -112,18 +113,19 @@ class Workflow(ABC):
     @logged
     def run(self, log_file: str | Path | None = None) -> None:
         """Runs the steps not done, one after the other, in the order of steps().
-        log_file: everything printed by the run is also written there. A file that exists is written again (see cenir.log).
+        Shows one line per step. The command line and the output of a step are in its log, not in the terminal.
+        log_file: what is shown in the terminal is also written there. A file that exists is written again (see cenir.log).
 
         Before running anything:
           - the steps are checked. ValueError: same name twice, a step without outputs, a command not in TOOLS
           - the tools are checked: MissingToolError
           - each input of a step that runs must exist, or be written by a step before it: FileNotFoundError
         Then, for each step:
-          - printed: 'already done', or why it runs ; then its log, as it comes
-          - its log is written in work_dir/.workflow/<NAME>_<step>.log (its last run only), in 4 sections:
-            [command], [timestamp], [logs], [status] (see the class docstring)
+          - shown: 'already done' or 'running', and its outputs
+          - its log is written as it comes in work_dir/.workflow/<NAME>_<step>.log (its last run only), in 4 sections:
+            [command], [timestamp], [logs], [status] (see the class docstring). To follow it: `tail -f`
           - check_result() decides if it failed (by default: exit code not 0 -> subprocess.CalledProcessError):
-            the error is raised at once, the next steps do not run
+            'FAILED' and the path of its log are shown, the error is raised at once, the next steps do not run
           - a step that ends without writing all its outputs: RuntimeError
           - a step that fails but whose outputs exist: the files to delete before the next run are shown (nothing is deleted here)"""
         statuses = self.status()
@@ -155,27 +157,37 @@ class Workflow(ABC):
             raise FileNotFoundError("input not found, and written by no step before:\n  " + "\n  ".join(missing))
 
         # run
+        print(f"{self.NAME}: work_dir is {self.work_dir[0]}", flush=True)
+        width = max((len(name) for name in names), default=0)  # to align the messages
         for step, status in statuses:
+            title = f"{self.NAME} {step.name:<{width}}"
             if status == "done":
-                print(f"{self.NAME} {step.name}: already done: {_names(step.outputs)}", flush=True)
+                print(f"{title}: already done -> {_names(step.outputs)}", flush=True)
                 continue
-            print(f"{self.NAME} {step.name}: {status}", flush=True)
-            with log_to(self._log_dir / f"{self.NAME}_{step.name}.log"):  # a new log, written as it comes: also there if the step fails
-                print(f"[command]\n{step.description()}\n")
-                print(f"[timestamp]\n{datetime.now().isoformat(timespec='seconds')}\n")
-                print("[logs]", flush=True)
-                try:
+            print(f"{title}: running -> {_names(step.outputs)}", flush=True)
+            step_log = self._log_dir / f"{self.NAME}_{step.name}.log"
+            try:
+                with log_to(step_log, terminal=False):  # a new log, written as it comes: also there if the step fails
+                    print(f"[command]\n{step.description()}\n")
+                    print(f"[timestamp]\n{datetime.now().isoformat(timespec='seconds')}\n")
+                    print("[logs]")
                     result = step.execute()
                     self.check_result(step, result)  # the workflow decides if the step failed: it raises
                     missing = [str(path) for path in step.outputs.paths() if not path.exists()]
                     if missing:
                         raise RuntimeError(f"{self.NAME} {step.name}: ended without writing {', '.join(missing)}")
-                except BaseException as error:  # any error, and Ctrl+C: written in the log, then raised as usual
-                    print(f"\n[status]\nfailed: {type(error).__name__}: {error}", flush=True)
-                    if all(path.exists() for path in step.outputs.paths()):  # the next run would take this step as 'done'
-                        print(f"to run it again, first delete: {', '.join(str(path) for path in step.outputs.paths())}", flush=True)
-                    raise
-                print("\n[status]\nsucceeded", flush=True)
+                    print("\n[status]\nsucceeded")
+            except BaseException as error:  # any error, and Ctrl+C: written in the log, then raised as usual
+                advice = ""
+                if all(path.exists() for path in step.outputs.paths()):  # the next run would take this step as 'done'
+                    advice = f"to run it again, first delete: {', '.join(str(path) for path in step.outputs.paths())}"
+                with log_to(step_log, terminal=False, append=True):
+                    print(f"\n[status]\nfailed: {type(error).__name__}: {error}")
+                    if advice: print(advice)
+                print(f"{title}: FAILED, see {step_log}", flush=True)
+                if advice: print(f"{title}: {advice}", flush=True)
+                raise
+        print(f"{self.NAME}: all done", flush=True)
 
     def check_result(self, step: Step, result: RunResult) -> None:
         """Called by run() after each step, with its exit code and its log: raise an error to say the step failed
