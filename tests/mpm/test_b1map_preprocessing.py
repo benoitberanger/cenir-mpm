@@ -219,8 +219,16 @@ class TestRun:
         make_b1prep_on_disk(tmp_path).run()
         fake_run.clear()
         (tmp_path / "work" / deleted).unlink()
-        make_b1prep_on_disk(tmp_path).run()
+        make_b1prep_on_disk(tmp_path).run(redo_next_steps=True)
         assert [command[0] for command in fake_run] == tools
+
+    def test_file_deleted_by_default(self, tmp_path, fake_tools, fake_run):
+        """Without redo_next_steps: only the step of the deleted file."""
+        make_b1prep_on_disk(tmp_path).run()
+        fake_run.clear()
+        (tmp_path / "work" / "b1map_3_field_scaled.nii").unlink()
+        make_b1prep_on_disk(tmp_path).run()
+        assert [command[0] for command in fake_run] == ["ImageMath"]
 
     def test_sigma_changed_is_not_seen(self, tmp_path, fake_tools, fake_run):
         """A new sigma, without deleting the file: the old result is kept."""

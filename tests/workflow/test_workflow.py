@@ -97,24 +97,38 @@ class TestRun:
 # --- what runs again ------------------------------------------------------------------------------
 
 class TestRerun:
-    """After a first complete run: a step runs again when an output is missing, and all the steps after it too."""
+    """After a first complete run: a step runs again when an output is missing (and the next ones, with redo_next_steps)."""
 
     def test_output_missing(self, tmp_path):
-        """b.txt deleted: b runs again, and all the steps after it (c too, even if it does not read b.txt). Not a."""
+        """b.txt deleted: b runs again. Only b: d.txt, made from the old b.txt, is kept."""
         make_diamond(tmp_path).run()
         (tmp_path / "work" / "b.txt").unlink()
         workflow = make_diamond(tmp_path)
-        assert statuses(workflow) == {"a": "done", "b": "to do", "c": "to redo: b runs before", "d": "to redo: b runs before"}
+        assert statuses(workflow) == {"a": "done", "b": "to do", "c": "done", "d": "done"}
         CALLS.clear()
         workflow.run()
-        assert CALLS == ["b", "c", "d"]
+        assert CALLS == ["b"]
 
-    def test_2_outputs_missing(self, tmp_path):
-        """b.txt and d.txt deleted: d is 'to do' ; c is run because of b, the first one."""
+    def test_redo_next_steps(self, tmp_path):
+        """b.txt deleted: b runs again, and all the steps after it (c too, even if it does not read b.txt). Not a."""
         make_diamond(tmp_path).run()
         (tmp_path / "work" / "b.txt").unlink()
-        (tmp_path / "work" / "d.txt").unlink()
-        assert statuses(make_diamond(tmp_path)) == {"a": "done", "b": "to do", "c": "to redo: b runs before", "d": "to do"}
+        CALLS.clear()
+        make_diamond(tmp_path, label_b="B").run(redo_next_steps=True)
+        assert CALLS == ["b", "c", "d"]
+        assert (tmp_path / "work" / "d.txt").read_text() == "d(B(a(raw)) c(a(raw)))"
+
+    def test_redo_next_steps_nothing_missing(self, tmp_path):
+        """No step to do: nothing runs."""
+        make_diamond(tmp_path).run()
+        CALLS.clear()
+        make_diamond(tmp_path).run(redo_next_steps=True)
+        assert CALLS == []
+
+    def test_redo_next_steps_first_run(self, tmp_path):
+        """Nothing done yet: each step runs once, as without the option."""
+        make_diamond(tmp_path).run(redo_next_steps=True)
+        assert CALLS == ["a", "b", "c", "d"]
 
     def test_one_of_the_outputs_missing(self, tmp_path):
         """A step that writes 2 files is done when BOTH exist, also when they are in a group."""
@@ -131,7 +145,7 @@ class TestRerun:
         assert statuses(workflow) == {"a": "done", "b": "done", "c": "done", "d": "done"}
         (tmp_path / "work" / "b.txt").unlink()
         workflow.run()
-        assert (tmp_path / "work" / "d.txt").read_text() == "d(B(a(raw)) c(a(raw)))"
+        assert (tmp_path / "work" / "b.txt").read_text() == "B(a(raw))"
 
     def test_logs_are_not_read(self, tmp_path):
         """Without its logs, a step whose outputs exist is still done."""
@@ -183,23 +197,29 @@ class TestRunErrors:
         ]
 
     def test_failed_step_with_old_output(self, tmp_path, capsys):
-        """a runs again, then b fails: its old output is still there, so b would be 'done' next time
-        -> what to delete is in its log, and shown."""
+        """a and b run again, then b fails: its old output is still there, so b would be 'done' next time
+        -> what to do is in its log, and shown."""
         make_diamond(tmp_path).run()
         (tmp_path / "work" / "a.txt").unlink()
         with pytest.raises(ValueError, match="b failed"):
-            make_diamond(tmp_path, fail="b").run()
+            make_diamond(tmp_path, fail="b").run(redo_next_steps=True)
         b_txt = tmp_path / "work" / "b.txt"
-        assert (tmp_path / "work" / ".workflow" / "toy_b.log").read_text().endswith(
-            f"\n[status]\nfailed: ValueError: b failed\nto run it again, first delete: {b_txt}\n")
-        assert capsys.readouterr().out.splitlines()[-2:] == [
-            f"toy b: FAILED, see {tmp_path / 'work' / '.workflow' / 'toy_b.log'}",
+        b_log = tmp_path / "work" / ".workflow" / "toy_b.log"
+        assert b_log.read_text().endswith("\n[status]\n"
+                                          "failed: ValueError: b failed\n"
+                                          f"to run it again, first delete: {b_txt}\n"
+                                          "next time, use run(redo_next_steps=True) again\n")
+        assert capsys.readouterr().out.splitlines()[-3:] == [
+            f"toy b: FAILED, see {b_log}",
             f"toy b: to run it again, first delete: {b_txt}",
+            "toy b: next time, use run(redo_next_steps=True) again",
         ]
-        assert statuses(make_diamond(tmp_path))["b"] == "done"  # nothing is deleted by the workflow
+        assert statuses(make_diamond(tmp_path)) == {"a": "done", "b": "done", "c": "done", "d": "done"}  # nothing is deleted by the workflow
 
         b_txt.unlink()
-        assert statuses(make_diamond(tmp_path)) == {"a": "done", "b": "to do", "c": "to redo: b runs before", "d": "to redo: b runs before"}
+        CALLS.clear()
+        make_diamond(tmp_path).run(redo_next_steps=True)
+        assert CALLS == ["b", "c", "d"]
 
     def test_output_not_written(self, tmp_path):
         """A step that ends 'well' without writing its output: stop, the next step would fail anyway."""

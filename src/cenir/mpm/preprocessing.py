@@ -53,8 +53,8 @@ class B1mapPreprocessing(Workflow):
                     no ringing on a smooth field, unlike LanczosWindowedSinc)
 
     Nothing is read or written when the object is made: print() shows the plan, run() does it.
-    run() skips the steps whose files exist in `work_dir` (see Workflow). So after a change, delete the files to make again
-    (the steps after them run too), or use another work_dir. Otherwise the old result is kept:
+    run() skips the steps whose files exist in `work_dir` (see Workflow). After a change, the old files are kept: delete the
+    first one to make again, then use run(redo_next_steps=True) to run its step AND the next ones (or use another work_dir):
       new sigma                  -> delete b1map_4_field_smoothed.nii
       new scale                  -> delete b1map_3_field_scaled.nii
       new interpolation          -> delete b1map_2_field_resliced.nii

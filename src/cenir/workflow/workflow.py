@@ -49,11 +49,11 @@ class Workflow(ABC):
     """The steps of a processing, run in `work_dir`, one after the other. Subclass it: set NAME, TOOLS, write steps().
 
     When a step runs (status(), print() shows it before running):
-      'to do'                     an output is missing
-      'to redo: a runs before'    its outputs exist, but a step before it runs: all the steps after it run too
-      'done'                      skipped: all its outputs exist
+      'to do'    an output is missing
+      'done'     skipped: all its outputs exist
 
-    Nothing else is looked at. To run a step again, delete its outputs (or use another work_dir). Do it:
+    Nothing else is looked at, each step on its own. To run a step again, delete its outputs (or use another work_dir).
+    The next steps, made from its old outputs, stay 'done': run(redo_next_steps=True) runs them too. Do it:
       - after changing a setting (e.g. sigma) or an input file: it is not seen, the old result is kept
       - after a step that failed, or was stopped, but left a file: run() shows the files to delete.
         When the job was killed (kill -9, Slurm time limit), nothing is shown: check that the last log ends with 'succeeded'
@@ -97,24 +97,20 @@ class Workflow(ABC):
         check_tools(self.TOOLS)
 
     def status(self) -> list[tuple[Step, str]]:
-        """Each step with what run() will do with it: 'done' (skipped), or why it runs (see the class docstring).
+        """Each step with what run() will do with it: 'done' (skipped) or 'to do' (see the class docstring).
         Looks only if the outputs exist. Writes nothing."""
-        statuses: list[tuple[Step, str]] = []
-        first = ""  # the name of the first step that runs: all the steps after it run too
-        for step in self.steps():
-            if   not all(path.exists() for path in step.outputs.paths()): status = "to do"
-            elif first                                                  : status = f"to redo: {first} runs before"
-            else                                                        : status = "done"
-            if status != "done" and not first:
-                first = step.name
-            statuses.append((step, status))
-        return statuses
+        return [(step, "done" if all(path.exists() for path in step.outputs.paths()) else "to do") for step in self.steps()]
 
     @logged
-    def run(self, log_file: str | Path | None = None) -> None:
+    def run(self,
+            log_file       : str | Path | None = None,
+            redo_next_steps: bool              = False,
+            ) -> None:
         """Runs the steps not done, one after the other, in the order of steps().
         Shows one line per step. The command line and the output of a step are in its log, not in the terminal.
         log_file: what is shown in the terminal is also written there. A file that exists is written again (see cenir.log).
+        redo_next_steps: True -> all the steps after the first one 'to do' run too, even if their outputs exist.
+                         E.g. after deleting the output of a step, to make it again with another setting.
 
         Before running anything:
           - the steps are checked. ValueError: same name twice, a step without outputs, a command not in TOOLS
@@ -129,6 +125,10 @@ class Workflow(ABC):
           - a step that ends without writing all its outputs: RuntimeError
           - a step that fails but whose outputs exist: the files to delete before the next run are shown (nothing is deleted here)"""
         statuses = self.status()
+        labels   = [status for step, status in statuses]
+        if redo_next_steps and "to do" in labels:
+            n        = labels.index("to do")  # the first step to do: all the steps after it are to do too
+            statuses = statuses[:n] + [(step, "to do") for step, status in statuses[n:]]
 
         # the steps
         steps    = [step for step, status in statuses]
@@ -178,14 +178,16 @@ class Workflow(ABC):
                         raise RuntimeError(f"{self.NAME} {step.name}: ended without writing {', '.join(missing)}")
                     print("\n[status]\nsucceeded")
             except BaseException as error:  # any error, and Ctrl+C: written in the log, then raised as usual
-                advice = ""
+                advice: list[str] = []
                 if all(path.exists() for path in step.outputs.paths()):  # the next run would take this step as 'done'
-                    advice = f"to run it again, first delete: {', '.join(str(path) for path in step.outputs.paths())}"
+                    advice.append(f"to run it again, first delete: {', '.join(str(path) for path in step.outputs.paths())}")
+                if redo_next_steps:  # the old outputs of the next steps can still be there
+                    advice.append("next time, use run(redo_next_steps=True) again")
                 with log_to(step_log, terminal=False, append=True):
                     print(f"\n[status]\nfailed: {type(error).__name__}: {error}")
-                    if advice: print(advice)
+                    for line in advice: print(line)
                 print(f"{title}: FAILED, see {step_log}", flush=True)
-                if advice: print(f"{title}: {advice}", flush=True)
+                for line in advice: print(f"{title}: {line}", flush=True)
                 raise
         print(f"{self.NAME}: all done", flush=True)
 
