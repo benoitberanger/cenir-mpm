@@ -30,6 +30,7 @@ from __future__ import annotations
 import os
 import subprocess
 from abc import ABC, abstractmethod
+from datetime import datetime
 from pathlib import Path
 from typing import ClassVar
 
@@ -49,7 +50,7 @@ class Workflow(ABC):
     When a step runs (status(), print() shows it before running):
       'to do'                       an output is missing
       'to redo: no log'             the outputs exist, but there is no log of how they were made (e.g. made by hand)
-      'to redo: last run failed'    the log does not end with 'succeeded': the step failed, or was stopped
+      'to redo: last run failed'    the [status] of the log is not 'succeeded': the step failed, or was stopped
       'to redo: command changed'    the step is different (e.g. another sigma, another input file)
       'to redo: input changed: x'   an input file is more recent than the log, or is missing: e.g. a new acquisition
                                     (not seen: an input replaced by an older file that keeps its date, e.g. `cp -p`)
@@ -57,9 +58,17 @@ class Workflow(ABC):
       'done'                        skipped
     When a step runs:
       - its log is written as it comes in work_dir/.workflow/<NAME>_<step>.log: also when it failed, or was stopped
-          $ SmoothImage 3 scaled.nii 8.0 smoothed.nii 1      <- the command line (or function call)
+          [command]
+          SmoothImage 3 scaled.nii 8.0 smoothed.nii 1        <- the command line (or function call)
+
+          [timestamp]
+          2026-12-16T14:15:00                                <- the start of the step
+
+          [logs]
           ...                                                <- everything it printed
-          b1map smooth: succeeded                            <- only when it succeeded
+
+          [status]
+          succeeded                                          <- or 'failed: the error'. Nothing: it was killed
       - check_result() decides if it failed, from its exit code and its log: by default, exit code not 0.
         A workflow can override it (e.g. a tool that prints ERROR but exits with 0)
     status() reads these logs: there is no other file.
@@ -129,12 +138,12 @@ class Workflow(ABC):
             log      = log_file.read_text(encoding="utf-8") if log_file.exists() else ""
             log_date = log_file.stat().st_mtime_ns          if log_file.exists() else 0
             changed  = [path for path in step.inputs.paths() if not path.exists() or path.stat().st_mtime_ns > log_date]
-            if   not all(step.outputs.exists())               : status = "to do"
-            elif not log                                      : status = "to redo: no log"
-            elif not log.endswith  (self._success_line(step)) : status = "to redo: last run failed"
-            elif not log.startswith(step.description() + "\n"): status = "to redo: command changed"
-            elif changed                                      : status = f"to redo: input changed: {changed[0].name}"
-            else                                              : status = "done"
+            if   not all(step.outputs.exists())                          : status = "to do"
+            elif not log                                                 : status = "to redo: no log"
+            elif not log.endswith  ("\n[status]\nsucceeded\n")           : status = "to redo: last run failed"
+            elif not log.startswith(f"[command]\n{step.description()}\n"): status = "to redo: command changed"
+            elif changed                                                 : status = f"to redo: input changed: {changed[0].name}"
+            else                                                         : status = "done"
             rerun = [dependency for dependency in dependencies[step.name] if statuses[dependency] != "done"]
             if rerun and (status == "done" or status.startswith("to redo: input changed")):  # its input will be written again
                 status = f"to redo: {', '.join(rerun)} run{'s' if len(rerun) == 1 else ''} before"
@@ -152,12 +161,13 @@ class Workflow(ABC):
           - the tools are checked: MissingToolError
           - every input not written by a step must exist: FileNotFoundError
         Then, for each step:
-          - printed: 'already done', or why it runs ; then its command line (or function call) and its output
-          - its log is written in work_dir/.workflow/<NAME>_<step>.log, as it comes (the log of its last run only)
+          - printed: 'already done', or why it runs ; then its log, as it comes
+          - its log is written in work_dir/.workflow/<NAME>_<step>.log (its last run only), in 4 sections:
+            [command], [timestamp], [logs], [status] (see the class docstring)
           - check_result() decides if it failed (by default: exit code not 0 -> subprocess.CalledProcessError):
             the error is raised at once, the next steps do not run
           - a step that ends without writing all its outputs: RuntimeError
-          - 'succeeded' ends its log only when it did: a failed step runs again next time"""
+          - a step whose [status] is not 'succeeded' runs again next time"""
         statuses = self.status()
         self.check_tools()
 
@@ -173,12 +183,19 @@ class Workflow(ABC):
                 continue
             print(f"{self.NAME} {step.name}: {status}", flush=True)
             with log_to(self._log_file(step)):   # a new log, written as it comes: also there if the step fails or is stopped
-                result = step.execute()
-                self.check_result(step, result)  # the workflow decides if the step failed: it raises
-                missing = [str(path) for path in step.outputs.paths() if not path.exists()]
-                if missing:
-                    raise RuntimeError(f"{self.NAME} {step.name}: ended without writing {', '.join(missing)}")
-                print(self._success_line(step), end="", flush=True)
+                print(f"[command]\n{step.description()}\n")
+                print(f"[timestamp]\n{datetime.now().isoformat()}\n")
+                print("[logs]", flush=True)
+                try:
+                    result = step.execute()
+                    self.check_result(step, result)  # the workflow decides if the step failed: it raises
+                    missing = [str(path) for path in step.outputs.paths() if not path.exists()]
+                    if missing:
+                        raise RuntimeError(f"{self.NAME} {step.name}: ended without writing {', '.join(missing)}")
+                except BaseException as error:  # any error, and Ctrl+C: written in the log, then raised as usual
+                    print(f"\n[status]\nfailed: {type(error).__name__}: {error}", flush=True)
+                    raise
+                print("\n[status]\nsucceeded", flush=True)
 
     def check_result(self, step: Step, result: RunResult) -> None:
         """Called by run() after each step, with its exit code and its log: raise an error to say the step failed
@@ -223,10 +240,6 @@ class Workflow(ABC):
     def _log_file(self, step: Step) -> Path:
         """The log of the last run of a step. run() writes it, status() reads it."""
         return self._log_dir / f"{self.NAME}_{step.name}.log"
-
-    def _success_line(self, step: Step) -> str:
-        """The last line of the log of a step that succeeded. run() writes it, status() looks for it."""
-        return f"{self.NAME} {step.name}: succeeded\n"
 
 
 ###############################################################################

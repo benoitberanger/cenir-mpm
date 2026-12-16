@@ -14,6 +14,11 @@ class TestRunCommand:
         assert run_command(["echo", "hello world"]) == RunResult(exit_code=0, log="hello world\n")
         assert capsys.readouterr().out == "$ echo 'hello world'\nhello world\n"
 
+    def test_command_not_printed(self, capsys):
+        """print_command=False: the output only."""
+        assert run_command(["echo", "hello"], print_command=False) == RunResult(exit_code=0, log="hello\n")
+        assert capsys.readouterr().out == "hello\n"
+
     def test_unpack(self):
         exit_code, log = run_command(["echo", "hello"])
         assert exit_code == 0

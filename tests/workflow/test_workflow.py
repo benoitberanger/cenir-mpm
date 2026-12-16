@@ -9,8 +9,10 @@ Most tests use a toy workflow of PythonSteps that write small text files, no ext
 `CALLS` lists the steps actually run, in order.
 """
 import os
+import re
 import subprocess
 import time
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -60,13 +62,14 @@ class TestRun:
         ]
 
     def test_printed(self, tmp_path, capsys):
-        """For each step: why it runs, then its call (or command line)."""
+        """For each step: why it runs, then its log."""
         workflow = make_diamond(tmp_path)
         workflow.run()
         lines = capsys.readouterr().out.splitlines()
         assert lines[0] == "toy a: to do"
-        assert lines[1] == workflow.steps()[0].description()
-        assert lines[2] == "toy a: succeeded"
+        assert lines[1] == "[command]"
+        assert lines[2] == workflow.steps()[0].description()
+        assert lines.count("succeeded") == 4
 
     def test_creates_work_dir(self, tmp_path):
         make_diamond(tmp_path, work_dir=tmp_path / "deep" / "work").run()
@@ -163,7 +166,7 @@ class TestRunErrors:
         assert statuses(workflow)["a"] == "done"
 
     def test_failed_step_runs_again(self, tmp_path):
-        """A step that failed after a first success: its log is written again without 'succeeded', so it runs again next time."""
+        """A step that failed after a first success: its log is written again with 'failed', so it runs again next time."""
         make_diamond(tmp_path).run()
         with pytest.raises(ValueError, match="b failed"):
             make_diamond(tmp_path, label_b="B", fail="b").run()
@@ -259,32 +262,72 @@ class TestTools:
 class TestLogAndCheckResult:
 
     def test_log_of_a_command(self, tmp_path):
-        """The command line, then what it printed, then 'succeeded'."""
+        """4 sections: the command line, when it started, what it printed, if it succeeded."""
         out      = tmp_path / "work" / "out.txt"
         step     = bash_step("echo hello; touch out.txt", out)
         BashWorkflow(tmp_path / "work", [step]).run()
-        assert (tmp_path / "work" / ".workflow" / "toy_bash.log").read_text() == f"{step.description()}\nhello\ntoy bash: succeeded\n"
+        assert read_log(tmp_path / "work" / ".workflow" / "toy_bash.log") == (
+            "[command]\n"
+            f"bash -c 'cd {tmp_path / 'work'} && echo hello; touch out.txt'\n"
+            "\n"
+            "[timestamp]\n"
+            "2026-12-16T14:15:00\n"
+            "\n"
+            "[logs]\n"
+            "hello\n"
+            "\n"
+            "[status]\n"
+            "succeeded\n")
+
+    def test_timestamp(self, tmp_path):
+        """The start of the step, e.g. 2026-12-16T14:15:00 (no fraction of a second)."""
+        before   = datetime.now().replace(microsecond=0)
+        BashWorkflow(tmp_path / "work", [bash_step("touch out.txt", tmp_path / "work" / "out.txt")]).run()
+        lines    = (tmp_path / "work" / ".workflow" / "toy_bash.log").read_text().splitlines()
+        assert before <= datetime.fromisoformat(lines[lines.index("[timestamp]") + 1]) <= datetime.now()
+
+    def test_output_without_newline_at_the_end(self, tmp_path):
+        """[status] still starts on its own line."""
+        workflow = BashWorkflow(tmp_path / "work", [bash_step("printf hello; touch out.txt", tmp_path / "work" / "out.txt")])
+        workflow.run()
+        assert (tmp_path / "work" / ".workflow" / "toy_bash.log").read_text().endswith("[logs]\nhello\n[status]\nsucceeded\n")
+        assert statuses(workflow) == {"bash": "done"}
+
+    def test_output_that_looks_like_a_status(self, tmp_path):
+        """Only the end of the log counts: a tool that prints the same text, then fails, has failed."""
+        workflow = BashWorkflow(tmp_path / "work", [bash_step("touch out.txt; printf '\\n[status]\\nsucceeded\\n'; exit 2", tmp_path / "work" / "out.txt")])
+        with pytest.raises(subprocess.CalledProcessError):
+            workflow.run()
+        assert statuses(workflow) == {"bash": "to redo: last run failed"}
 
     def test_log_of_a_python_step(self, tmp_path):
-        """The function call, then what it printed, then 'succeeded'."""
+        """The same 4 sections, with the function call."""
         out      = tmp_path / "work" / "out.txt"
         step     = PythonStep(name="hello", function=print_and_write, kwargs=dict(output=PathList(out)), inputs=PathList(), outputs=PathList(out))
         ToyWorkflow(tmp_path / "work", [step]).run()
-        assert (tmp_path / "work" / ".workflow" / "toy_hello.log").read_text() == f"{step.description()}\nhello\ntoy hello: succeeded\n"
+        assert read_log(tmp_path / "work" / ".workflow" / "toy_hello.log") == expected_log(step, logs="hello\n", status="succeeded")
 
     def test_log_written_when_the_step_fails(self, tmp_path):
-        workflow = BashWorkflow(tmp_path / "work", [bash_step("echo oops; exit 2", tmp_path / "work" / "out.txt")])
-        with pytest.raises(subprocess.CalledProcessError):
-            workflow.run()
-        assert (tmp_path / "work" / ".workflow" / "toy_bash.log").read_text().endswith("oops\n")
+        step     = bash_step("echo oops; exit 2", tmp_path / "work" / "out.txt")
+        with pytest.raises(subprocess.CalledProcessError) as error:
+            BashWorkflow(tmp_path / "work", [step]).run()
+        assert "returned non-zero exit status 2" in str(error.value)
+        assert read_log(tmp_path / "work" / ".workflow" / "toy_bash.log") == expected_log(step, logs="oops\n", status=f"failed: CalledProcessError: {error.value}")
+
+    def test_log_when_an_output_is_not_written(self, tmp_path):
+        out      = tmp_path / "work" / "out.txt"
+        step     = bash_step("echo hello", out)
+        with pytest.raises(RuntimeError, match="ended without writing"):
+            BashWorkflow(tmp_path / "work", [step]).run()
+        assert read_log(tmp_path / "work" / ".workflow" / "toy_bash.log") == expected_log(step, logs="hello\n", status=f"failed: RuntimeError: toy bash: ended without writing {out}")
 
     def test_log_written_as_it_comes(self, tmp_path):
-        """A Python step that prints, then raises: what it printed before is in its log."""
+        """A Python step that prints, then raises: what it printed before is in its log, and the error."""
         out      = tmp_path / "work" / "out.txt"
         step     = PythonStep(name="hello", function=print_and_raise, inputs=PathList(), outputs=PathList(out))
         with pytest.raises(ValueError, match="a Python error"):
             ToyWorkflow(tmp_path / "work", [step]).run()
-        assert (tmp_path / "work" / ".workflow" / "toy_hello.log").read_text() == f"{step.description()}\nhello\n"
+        assert read_log(tmp_path / "work" / ".workflow" / "toy_hello.log") == expected_log(step, logs="hello\n", status="failed: ValueError: a Python error")
 
     def test_log_of_the_last_run_only(self, tmp_path):
         """A step that runs again: its log is written again, not appended."""
@@ -293,14 +336,14 @@ class TestLogAndCheckResult:
         BashWorkflow(tmp_path / "work", [step]).run()
         out.unlink()
         BashWorkflow(tmp_path / "work", [step]).run()
-        assert (tmp_path / "work" / ".workflow" / "toy_bash.log").read_text() == f"{step.description()}\nhello\ntoy bash: succeeded\n"
+        assert read_log(tmp_path / "work" / ".workflow" / "toy_bash.log") == expected_log(step, logs="hello\n", status="succeeded")
 
     def test_run_log_file(self, tmp_path, capsys):
         """run(log_file=...): everything the run printed, also in the file (the logs of the steps are still written)."""
         out      = tmp_path / "work" / "out.txt"
         step     = bash_step("echo hello; touch out.txt", out)
         BashWorkflow(tmp_path / "work", [step]).run(log_file=tmp_path / "sub1.log")
-        assert (tmp_path / "sub1.log").read_text() == f"toy bash: to do\n{step.description()}\nhello\ntoy bash: succeeded\n"
+        assert read_log(tmp_path / "sub1.log") == "toy bash: to do\n" + expected_log(step, logs="hello\n", status="succeeded")
         assert capsys.readouterr().out             == (tmp_path / "sub1.log").read_text()
         assert (tmp_path / "work" / ".workflow" / "toy_bash.log").exists()
 
@@ -353,12 +396,12 @@ class TestDisplay:
         ]
 
     def test_structure_command_step_without_inputs(self, tmp_path):
-        """A CommandStep: its command line after `$` ; no input: '-'."""
+        """A CommandStep: its command line ; no input: '-'."""
         out      = tmp_path / "work" / "out.txt"
         workflow = TouchWorkflow(tmp_path / "work", [CommandStep(name="touch", command=["touch", str(out)], inputs=PathList(), outputs=PathList(out))])
         assert workflow.structure().splitlines()[3:] == [
             "[1] touch : to do",
-            f"    $ touch {out}",
+            f"    touch {out}",
             "    <- -",
             "    -> out.txt",
         ]
@@ -383,6 +426,16 @@ CALLS: list[str] = []  # the steps run, in order (outside of the kwargs: their t
 @pytest.fixture(autouse=True)
 def clear_calls():
     CALLS.clear()
+
+
+def read_log(path: Path) -> str:
+    """The text of a log, with a fixed date: the real one changes at each run."""
+    return re.sub(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d", "2026-12-16T14:15:00", path.read_text())
+
+
+def expected_log(step: Step, logs: str, status: str) -> str:
+    """The log of a step, as read_log() gives it."""
+    return f"[command]\n{step.description()}\n\n[timestamp]\n2026-12-16T14:15:00\n\n[logs]\n{logs}\n[status]\n{status}\n"
 
 
 class ToyWorkflow(Workflow):

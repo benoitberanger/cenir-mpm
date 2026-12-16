@@ -262,7 +262,6 @@ class TestRun:
     def test_failed_step_runs_again(self, tmp_path, fake_tools, fake_run, monkeypatch):
         """A command that fails: CalledProcessError, the next steps do not run, the failed step runs again next time."""
         def fail(step: CommandStep) -> RunResult:
-            print(step.description())
             return RunResult(exit_code=1, log="error\n")
 
         make_b1prep_on_disk(tmp_path, scale=1/1000).run()
@@ -296,7 +295,7 @@ class TestDisplay:
             "interpolation: Linear",
             "",
             "[1] register : to do",
-            f"    $ antsRegistration --dimensionality 3 --random-seed 1 --output '[{work}/b1map_mag_to_target_,{work}/b1map_1_mag_registered.nii]' "
+            f"    antsRegistration --dimensionality 3 --random-seed 1 --output '[{work}/b1map_mag_to_target_,{work}/b1map_1_mag_registered.nii]' "
             "--collapse-output-transforms 1 --interpolation Linear --winsorize-image-intensities '[0.005,0.995]' "
             "--use-histogram-matching 0 --transform 'Rigid[0.1]' --metric 'MI[/data/dir3/target.nii,/data/dir1/mag.nii,1,32,Regular,0.25]' "
             "--convergence '[500x250x100,1e-6,10]' --shrink-factors 4x2x1 --smoothing-sigmas 2x1x0vox",
@@ -304,18 +303,18 @@ class TestDisplay:
             "    -> b1map_mag_to_target_0GenericAffine.mat, b1map_1_mag_registered.nii",
             "",
             "[2] reslice : to do",
-            f"    $ antsApplyTransforms --dimensionality 3 --input /data/dir2/field.nii --reference-image /data/dir3/target.nii "
+            f"    antsApplyTransforms --dimensionality 3 --input /data/dir2/field.nii --reference-image /data/dir3/target.nii "
             f"--transform {work}/b1map_mag_to_target_0GenericAffine.mat --interpolation Linear --output {work}/b1map_2_field_resliced.nii",
             "    <- field.nii, target.nii, b1map_mag_to_target_0GenericAffine.mat",
             "    -> b1map_2_field_resliced.nii",
             "",
             "[3] scale : to do",
-            f"    $ ImageMath 3 {work}/b1map_3_field_scaled.nii m {work}/b1map_2_field_resliced.nii 0.001",
+            f"    ImageMath 3 {work}/b1map_3_field_scaled.nii m {work}/b1map_2_field_resliced.nii 0.001",
             "    <- b1map_2_field_resliced.nii",
             "    -> b1map_3_field_scaled.nii",
             "",
             "[4] smooth : to do",
-            f"    $ SmoothImage 3 {work}/b1map_3_field_scaled.nii 8.0 {work}/b1map_4_field_smoothed.nii 1",
+            f"    SmoothImage 3 {work}/b1map_3_field_scaled.nii 8.0 {work}/b1map_4_field_smoothed.nii 1",
             "    <- b1map_3_field_scaled.nii",
             "    -> b1map_4_field_smoothed.nii",
         ]
@@ -426,7 +425,6 @@ def fake_run(monkeypatch):
     def run(step: CommandStep) -> RunResult:
         command = step.command
         commands.append(command)
-        print(step.description())  # like the real one: the first line of the log
         for argument in command:  # every output of the step is an argument (antsRegistration: inside `[prefix,warped]`)
             for path in argument.strip("[]").split(","):
                 if Path(path).parent.name == "work" and path.endswith((".nii", "_")):

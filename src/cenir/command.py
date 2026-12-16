@@ -25,8 +25,9 @@ class RunResult(NamedTuple):
 
 
 @logged
-def run_command(args    : str | list[str]         ,
-                log_file: str | Path | None = None,
+def run_command(args         : str | list[str]         ,
+                log_file     : str | Path | None = None,
+                print_command: bool              = True,
                 ) -> RunResult:
     """Runs ONE command, without a shell. Gives its exit code and its log.
     `args` is either:
@@ -37,6 +38,7 @@ def run_command(args    : str | list[str]         ,
     Quote it, f"ls -l {shlex.quote(str(path))}", or give a list.
     Still no shell, even with a str: no pipes |, no *, no $VAR, no &&.
     log_file: also written there (the command line and the output). A file that exists is written again (see cenir.log).
+    print_command: False -> only the output is printed, not the command line (a Workflow shows it itself).
 
     Prints the command line first ($ ls -l /data), then the output of the command, line by line, as it comes.
     A failure (exit code not 0) does not raise: the caller decides what to do with it.
@@ -47,7 +49,8 @@ def run_command(args    : str | list[str]         ,
     A command that does not exist -> FileNotFoundError."""
     if isinstance(args, str):
         args = shlex.split(args)
-    print(f"$ {shlex.join(args)}", flush=True)
+    if print_command:
+        print(f"$ {shlex.join(args)}", flush=True)
     with subprocess.Popen(args,
                           stdout  = subprocess.PIPE,
                           stderr  = subprocess.STDOUT,   # errors with the normal output
