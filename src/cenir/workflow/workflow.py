@@ -83,17 +83,16 @@ class Workflow(ABC):
     def __init__(self, work_dir: str | os.PathLike[str] | PathList) -> None:
         if not self.NAME:
             raise TypeError(f"{type(self).__name__}.NAME is not set: it names the log files of the steps")
-        if isinstance(work_dir, PathList):  # e.g. session / "work": must be ONE dir
-            work_dir = work_dir.single("work_dir")
-        self.work_dir: PathList = PathList(Path(work_dir))
-        self._log_dir: Path     = Path(work_dir) / ".workflow"  # the logs of the steps: a hidden dir in work_dir
+        self._work_dir: Path     = PathList(work_dir).single("work_dir")  # must be ONE dir. For the code of this class
+        self.work_dir : PathList = PathList(self._work_dir)               # for the user and the subclasses: self.work_dir / "a.nii"
 
     @abstractmethod
     def steps(self) -> list[Step]:
         """The steps, in an order where each step comes after the steps it depends on. Nothing is run."""
 
     def check_tools(self) -> None:
-        """MissingToolError if a tool of TOOLS is not in the PATH. run() calls it first."""
+        """MissingToolError if a tool of TOOLS is not in the PATH. run() calls it before running anything.
+        Can be called alone, e.g. before submitting a job."""
         check_tools(self.TOOLS)
 
     @logged
@@ -149,7 +148,7 @@ class Workflow(ABC):
             raise FileNotFoundError("input not found, and written by no step before:\n  " + "\n  ".join(missing))
 
         # run
-        print(f"{self.NAME}: work_dir is {self.work_dir[0]}", flush=True)
+        print(f"{self.NAME}: work_dir is {self._work_dir}", flush=True)
         width = max((len(name) for name in names), default=0)  # to align the messages
         for step in steps:
             title = f"{self.NAME} {step.name:<{width}}"
@@ -157,7 +156,7 @@ class Workflow(ABC):
                 print(f"{title}: already done -> {_names(step.outputs)}", flush=True)
                 continue
             print(f"{title}: running -> {_names(step.outputs)}", flush=True)
-            step_log = self._log_dir / f"{self.NAME}_{step.name}.log"
+            step_log = self._work_dir / ".workflow" / f"{self.NAME}_{step.name}.log"
             try:
                 with log_to(step_log, terminal=False):  # a new log, written as it comes: also there if the step fails
                     print(f"[command]\n{step.description()}\n")
@@ -197,11 +196,11 @@ class Workflow(ABC):
             raise subprocess.CalledProcessError(result.exit_code, step.description(), output=result.log)
 
     def __repr__(self) -> str:
-        return f"{type(self).__name__}(work_dir: {self.work_dir[0]})"
+        return f"{type(self).__name__}(work_dir: {self._work_dir})"
 
     def header(self) -> list[str]:
         """The first lines of structure(): the class name and work_dir. A workflow can show more (its inputs, settings)."""
-        return [type(self).__name__, f"work_dir: {self.work_dir[0]}"]
+        return [type(self).__name__, f"work_dir: {self._work_dir}"]
 
     def structure(self) -> str:
         """header(), then each step: what run() will do with it, its command line (or function call), its inputs, its outputs.

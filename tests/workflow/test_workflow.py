@@ -271,6 +271,11 @@ class TestWorkDir:
         workflow = ToyWorkflow(kind(tmp_path / "work"), [])
         assert workflow.work_dir == [tmp_path / "work"]
 
+    def test_pathlist_with_a_group(self, tmp_path):
+        """The group is removed: work_dir is ONE path."""
+        workflow = ToyWorkflow(PathList([[tmp_path / "work"]]), [])
+        assert workflow.work_dir == [tmp_path / "work"]
+
     def test_pathlist_of_2_raises(self, tmp_path):
         with pytest.raises(ValueError, match="work_dir: expected 1 path, got 2"):
             ToyWorkflow(PathList([tmp_path / "work1", tmp_path / "work2"]), [])
@@ -287,6 +292,14 @@ class TestTools:
         workflow.run()
         assert out.exists()
         assert statuses(workflow) == {"touch": "done"}
+
+    def test_check_tools(self, tmp_path, monkeypatch):
+        """Called by the user, without run(): nothing if the tools are found, else an error."""
+        workflow = TouchWorkflow(tmp_path / "work", [])
+        workflow.check_tools()
+        monkeypatch.setenv("PATH", str(tmp_path))  # an empty dir: no tool
+        with pytest.raises(MissingToolError, match=r"coreutils \(touch\)"):
+            workflow.check_tools()
 
     def test_missing_tool_writes_nothing(self, tmp_path, monkeypatch):
         monkeypatch.setenv("PATH", str(tmp_path))  # an empty dir: no tool
