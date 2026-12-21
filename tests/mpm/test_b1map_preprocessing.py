@@ -135,12 +135,13 @@ class TestSteps:
         step = make_b1prep(tmp_path).steps()[1]
         assert shlex.split(step.command) == [
             "antsApplyTransforms",
-            "--dimensionality" , "3",
-            "--input"          , "/data/dir2/field.nii",
-            "--reference-image", "/data/dir3/target.nii",
-            "--transform"      , f"{work}/b1map_1_mag_to_target_0GenericAffine.mat",
-            "--interpolation"  , "Linear",
-            "--output"         , f"{work}/b1map_2_field_resliced.nii",
+            "--dimensionality"  , "3",
+            "--input"           , "/data/dir2/field.nii",
+            "--reference-image" , "/data/dir3/target.nii",
+            "--transform"       , f"{work}/b1map_1_mag_to_target_0GenericAffine.mat",
+            "--interpolation"   , "Linear",
+            "--output-data-type", "float",
+            "--output"          , f"{work}/b1map_2_field_resliced.nii",
         ]
         assert step.inputs               == ["/data/dir2/field.nii", "/data/dir3/target.nii", work / "b1map_1_mag_to_target_0GenericAffine.mat"]
         assert step.outputs              == [work / "b1map_2_field_resliced.nii"]
@@ -164,9 +165,10 @@ class TestSteps:
     def test_scale_from_the_sidecar(self, tmp_path):
         """No `scale`: the factor comes from the JSON sidecar of the field, see B1mapContainer.infer_scale()."""
         (tmp_path / "field.json").write_text('{"ImageComments": "flip angle map", "FlipAngle": 80}')
-        b1map = B1mapContainer(mag=PathList("/data/dir1/mag.nii"), field=PathList(tmp_path / "field.nii"))
-        step  = make_b1prep(tmp_path, b1map=b1map, scale=None).steps()[2]
-        assert shlex.split(step.command)[-1] == "0.00125"
+        b1map  = B1mapContainer(mag=PathList("/data/dir1/mag.nii"), field=PathList(tmp_path / "field.nii"))
+        b1prep = make_b1prep(tmp_path, b1map=b1map, scale=None)
+        assert shlex.split(b1prep.steps()[2].command)[-1] == "0.00125"
+        assert "scale        : 0.00125 (from the JSON sidecar)" in b1prep.header()
 
     def test_scale_given_is_used(self, tmp_path):
         """A given `scale` is used as it is, whatever the JSON sidecar says."""
@@ -289,7 +291,7 @@ class TestDisplay:
             "field        : /data/dir2/field.nii",
             "target       : /data/dir3/target.nii",
             f"work_dir     : {work}",
-            "scale        : 0.001",
+            "scale        : 0.001 (given)",
             "fwhm         : 8.0 mm",
             "interpolation: Linear",
             "",
@@ -303,7 +305,7 @@ class TestDisplay:
             "",
             "[2] reslice : to do",
             f"    antsApplyTransforms --dimensionality 3 --input /data/dir2/field.nii --reference-image /data/dir3/target.nii "
-            f"--transform {work}/b1map_1_mag_to_target_0GenericAffine.mat --interpolation Linear --output {work}/b1map_2_field_resliced.nii",
+            f"--transform {work}/b1map_1_mag_to_target_0GenericAffine.mat --interpolation Linear --output-data-type float --output {work}/b1map_2_field_resliced.nii",
             "    <- field.nii, target.nii, b1map_1_mag_to_target_0GenericAffine.mat",
             "    -> b1map_2_field_resliced.nii",
             "",

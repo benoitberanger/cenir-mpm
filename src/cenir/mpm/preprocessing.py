@@ -46,14 +46,10 @@ class B1mapPreprocessing(Workflow):
       b1map         B1mapContainer: .mag and .field, 1 file each
       target        PathList of 1 file: the image the B1 map goes onto (e.g. the 1st echo of the target contrast)
       work_dir      where the files are written (created by run())
-      scale         factor applied to the field, e.g. 1/1000 for the 3DREAM relB1 (1000 <-> B1 = 1.0)
-                    default: from the JSON sidecar of the field, see B1mapContainer.infer_scale()
-      fwhm          smoothing, gaussian FWHM in mm. The default 8.0 is the usual value, at 3T (Lutti et al. 2010, hMRI toolbox)
-                    and at 7T (Lipp et al. 2023). At 7T the B1+ field varies more: do not use a much larger value
-      interpolation of the field in step 2, an antsApplyTransforms interpolation. The default "Linear" is enough: the B1+ field
-                    varies smoothly, and it is smoothed after. On a 3DREAM (4 mm -> 1 mm, FWHM 8 mm), LanczosWindowedSinc
-                    changes the result by 0.15 % on average, and creates ringing before the smoothing.
-                    Also used in the literature, e.g. Kent et al. 2023, doi.org/10.1002/mrm.29497
+      scale         factor applied to the field, so that 1.0 means "no B1 inhomogeneity"
+                    (default: from the JSON sidecar of the field, see B1mapContainer.infer_scale())
+      fwhm          smoothing, gaussian FWHM in mm (default 8.0)
+      interpolation of the field in step 2, an antsApplyTransforms interpolation (default "Linear")
 
     Nothing is read or written when the object is made (only the JSON sidecar of the field is read, when `scale` is not given):
     print() shows the plan, run() does it.
@@ -72,12 +68,16 @@ class B1mapPreprocessing(Workflow):
                  b1map        : B1mapContainer,
                  target       : PathList,
                  work_dir     : str | os.PathLike[str],
-                 scale        : float | None = None,      # None: from the JSON sidecar of the field
+                 scale        : float | None = None,  # None: from the JSON sidecar of the field
                  fwhm         : float        = 8.0,
-                 interpolation: str          = "Linear",  # enough for a B1 map: a smooth field, smoothed again after
+                 interpolation: str          = "Linear",
                  ) -> None:
         super().__init__(work_dir)
-        if scale is None: scale = b1map.infer_scale()
+        if scale is None:
+            scale        = b1map.infer_scale()
+            scale_origin = "from the JSON sidecar"
+        else:
+            scale_origin = "given"
         if scale <= 0: raise ValueError(f"scale must be > 0, got {scale}")
         if fwhm  <= 0: raise ValueError(f"fwhm must be > 0 (mm), got {fwhm}")
 
@@ -88,6 +88,7 @@ class B1mapPreprocessing(Workflow):
 
         # settings
         self.scale        : float = float(scale)
+        self.scale_origin : str   = scale_origin  # shown by print()
         self.fwhm         : float = float(fwhm)
         self.interpolation: str   = interpolation
 
@@ -107,7 +108,10 @@ class B1mapPreprocessing(Workflow):
     def steps(self) -> list[Step]:
         """The 4 steps, in order: their command lines, inputs and outputs. Nothing is run."""
 
-        # random-seed: for reproducibility
+        # rigid                : same head, same session: it only moved
+        # MI                   : the 2 images do not have the same contrast
+        # no initial alignment : same session, the images are already almost aligned by their headers
+        # random-seed          : for reproducibility
         register = CommandStep(
             name    = "register",
             command = f"""
@@ -129,16 +133,20 @@ class B1mapPreprocessing(Workflow):
             outputs = self.transform + self.mag_registered,
         )
 
+        # interpolation    : "Linear" is enough, the B1+ field varies smoothly and is smoothed after. On a 3DREAM (4 mm -> 1 mm, FWHM 8 mm),
+        #                    LanczosWindowedSinc changes the result by 0.15 % on average. Also linear in Kent et al. 2023, doi.org/10.1002/mrm.29497
+        # output-data-type : float is enough for the file (default: double, 2 times bigger). The computation stays in double
         reslice = CommandStep(
             name    = "reslice",
             command = f"""
                 antsApplyTransforms
-                    --dimensionality  3
-                    --input           {self.field}
-                    --reference-image {self.target}
-                    --transform       {self.transform}
-                    --interpolation   {self.interpolation}
-                    --output          {self.field_resliced}
+                    --dimensionality   3
+                    --input            {self.field}
+                    --reference-image  {self.target}
+                    --transform        {self.transform}
+                    --interpolation    {self.interpolation}
+                    --output-data-type float
+                    --output           {self.field_resliced}
                 """,
             inputs  = self.field + self.target + self.transform,
             outputs = self.field_resliced,
@@ -151,6 +159,8 @@ class B1mapPreprocessing(Workflow):
             outputs = self.field_scaled,
         )
 
+        # fwhm: 8 mm is the usual value, at 3T (Lutti et al. 2010, hMRI toolbox) and at 7T (Lipp et al. 2023).
+        # At 7T the B1+ field varies more: do not use a much larger value.
         # SmoothImage needs a sigma: FWHM = 2.3548 * sigma. The last 1: sigma in mm (default 0: in voxels)
         smooth = CommandStep(
             name    = "smooth",
@@ -169,7 +179,7 @@ class B1mapPreprocessing(Workflow):
             f"field        : {self.field}",
             f"target       : {self.target}",
             f"work_dir     : {self.work_dir}",
-            f"scale        : {self.scale}",
+            f"scale        : {self.scale} ({self.scale_origin})",
             f"fwhm         : {self.fwhm} mm",
             f"interpolation: {self.interpolation}",
         ]
