@@ -101,48 +101,60 @@ class B1mapPreprocessing(Workflow):
 
     def steps(self) -> list[Step]:
         """The 4 steps, in order: their command lines, inputs and outputs. Nothing is run."""
-        return [
-            # random-seed: for reproducibility
-            CommandStep(name    = "register",
-                        command = f"""
-                            antsRegistration
-                                --dimensionality              3
-                                --random-seed                 42
-                                --output                      [{self.transform_prefix},{self.mag_registered}]
-                                --collapse-output-transforms  1
-                                --interpolation               Linear
-                                --winsorize-image-intensities [0.005,0.995]
-                                --use-histogram-matching      0
-                                --transform                   Rigid[0.1]
-                                --metric                      MI[{self.target},{self.mag},1,32,Regular,0.25]
-                                --convergence                 [500x250x100,1e-6,10]
-                                --shrink-factors              4x2x1
-                                --smoothing-sigmas            2x1x0vox
-                            """,
-                        inputs  = self.target + self.mag,
-                        outputs = self.transform + self.mag_registered),
-            CommandStep(name    = "reslice",
-                        command = f"""
-                            antsApplyTransforms
-                                --dimensionality  3
-                                --input           {self.field}
-                                --reference-image {self.target}
-                                --transform       {self.transform}
-                                --interpolation   {self.interpolation}
-                                --output          {self.field_resliced}
-                            """,
-                        inputs  = self.field + self.target + self.transform,
-                        outputs = self.field_resliced),
-            CommandStep(name    = "scale",
-                        command = f"ImageMath 3 {self.field_scaled} m {self.field_resliced} {float(self.scale)}",
-                        inputs  = self.field_resliced,
-                        outputs = self.field_scaled),
-            # the last 1: sigma in mm (default 0: in voxels)
-            CommandStep(name    = "smooth",
-                        command = f"SmoothImage 3 {self.field_scaled} {float(self.sigma)} {self.field_smoothed} 1",
-                        inputs  = self.field_scaled,
-                        outputs = self.field_smoothed),
-        ]
+        
+        # random-seed: for reproducibility
+        register = CommandStep(
+            name    = "register",
+            command = f"""
+                antsRegistration
+                    --dimensionality              3
+                    --random-seed                 42
+                    --output                      [{self.transform_prefix},{self.mag_registered}]
+                    --collapse-output-transforms  1
+                    --interpolation               Linear
+                    --winsorize-image-intensities [0.005,0.995]
+                    --use-histogram-matching      0
+                    --transform                   Rigid[0.1]
+                    --metric                      MI[{self.target},{self.mag},1,32,Regular,0.25]
+                    --convergence                 [500x250x100,1e-6,10]
+                    --shrink-factors              4x2x1
+                    --smoothing-sigmas            2x1x0vox
+                """,
+            inputs  = self.target + self.mag,
+            outputs = self.transform + self.mag_registered,
+        )
+
+        reslice = CommandStep(
+            name    = "reslice",
+            command = f"""
+                antsApplyTransforms
+                    --dimensionality  3
+                    --input           {self.field}
+                    --reference-image {self.target}
+                    --transform       {self.transform}
+                    --interpolation   {self.interpolation}
+                    --output          {self.field_resliced}
+                """,
+            inputs  = self.field + self.target + self.transform,
+            outputs = self.field_resliced,
+        )
+
+        scale = CommandStep(
+            name    = "scale",
+            command = f"ImageMath 3 {self.field_scaled} m {self.field_resliced} {float(self.scale)}",
+            inputs  = self.field_resliced,
+            outputs = self.field_scaled,
+        )
+
+        # the last 1: sigma in mm (default 0: in voxels)
+        smooth = CommandStep(
+            name    = "smooth",
+            command = f"SmoothImage 3 {self.field_scaled} {float(self.sigma)} {self.field_smoothed} 1",
+            inputs  = self.field_scaled,
+            outputs = self.field_smoothed,
+        )
+
+        return [register, reslice, scale, smooth]
 
     def header(self) -> list[str]:
         """The first lines of structure(): the inputs and the settings."""
