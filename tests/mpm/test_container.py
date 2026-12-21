@@ -468,6 +468,30 @@ class TestB1mapContainerDisplay:
         assert capsys.readouterr().out == b1map.structure() + "\n"
 
 
+class TestB1mapInferScale:
+    """The unit of the field, in the ImageComments of its JSON sidecar."""
+
+    @pytest.mark.parametrize(("sidecar", "scale"), [
+        ({"ImageComments": "Not for diagnostic use, rel. B1 [0.1 %], TraRefAmpl: 274.5V", "FlipAngle": 60}, 1/1000),  # DZNE: 3DREAM, AFI
+        ({"ImageComments": "flip angle map"                                             , "FlipAngle": 80}, 1/800 ),  # Siemens tfl_b1map
+        ({"ImageComments": "flip angle map"                                             , "FlipAngle": 60}, 1/600 ),
+    ])
+    def test_known_unit(self, tmp_path, sidecar, scale):
+        (tmp_path / "field.json").write_text(json.dumps(sidecar))
+        b1map = B1mapContainer(mag=PathList("/data/dir1/mag.nii"), field=PathList(tmp_path / "field.nii"))
+        assert b1map.infer_scale() == scale
+
+    @pytest.mark.parametrize("sidecar", [
+        {"ImageComments": "Transmitter Reference Map (Volt)", "FlipAngle": 60},  # the RefVolt map of the 3DREAM: not the field
+        {"FlipAngle": 60},                                                       # no ImageComments
+    ])
+    def test_unknown_unit_raises(self, tmp_path, sidecar):
+        (tmp_path / "field.json").write_text(json.dumps(sidecar))
+        b1map = B1mapContainer(mag=PathList("/data/dir1/mag.nii"), field=PathList(tmp_path / "field.nii"))
+        with pytest.raises(ValueError, match="unknown unit of the B1 map"):
+            b1map.infer_scale()
+
+
 class TestB1mapFromPathList:
     """from_pathlist(mag, field): exactly ONE file in each search, 2 different files. The files are not read."""
 

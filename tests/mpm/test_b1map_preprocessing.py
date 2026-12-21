@@ -161,6 +161,20 @@ class TestSteps:
         step = make_b1prep(tmp_path, scale=1/800).steps()[2]
         assert shlex.split(step.command)[-1] == "0.00125"
 
+    def test_scale_from_the_sidecar(self, tmp_path):
+        """No `scale`: the factor comes from the JSON sidecar of the field, see B1mapContainer.infer_scale()."""
+        (tmp_path / "field.json").write_text('{"ImageComments": "flip angle map", "FlipAngle": 80}')
+        b1map = B1mapContainer(mag=PathList("/data/dir1/mag.nii"), field=PathList(tmp_path / "field.nii"))
+        step  = make_b1prep(tmp_path, b1map=b1map, scale=None).steps()[2]
+        assert shlex.split(step.command)[-1] == "0.00125"
+
+    def test_scale_given_is_used(self, tmp_path):
+        """A given `scale` is used as it is, whatever the JSON sidecar says."""
+        (tmp_path / "field.json").write_text('{"ImageComments": "flip angle map", "FlipAngle": 80}')
+        b1map = B1mapContainer(mag=PathList("/data/dir1/mag.nii"), field=PathList(tmp_path / "field.nii"))
+        step  = make_b1prep(tmp_path, b1map=b1map, scale=1/1000).steps()[2]
+        assert shlex.split(step.command)[-1] == "0.001"
+
     def test_smooth(self, tmp_path):
         """SmoothImage needs a sigma: 8 mm / 2.3548 = 3.3973 mm. The last argument `1`: sigma in mm (its default is in voxels)."""
         work = tmp_path / "work"

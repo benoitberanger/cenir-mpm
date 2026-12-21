@@ -279,6 +279,21 @@ class B1mapContainer:
         """Shows structure() in the terminal: the magnitude and the field."""
         print(self.structure())
 
+    def infer_scale(self) -> float:
+        """The factor that makes 1.0 mean "no B1 inhomogeneity" in .field, from the unit written in its JSON sidecar (ImageComments):
+
+            "rel. B1 [0.1 %]"    DZNE sequences (3DREAM, AFI)      : 1000 <-> 1.0    -> 1/1000
+            "flip angle map"     Siemens tfl_b1map, unit of 0.1 deg:  800 <-> 1.0    -> 1/800 (when FlipAngle is 80)
+
+        ValueError if the unit is not one of these: it is not guessed from the values of the image."""
+        sidecar = self.field.check_single("field").with_suffix(".json")
+        with open(sidecar) as stream:
+            info = json.load(stream)
+        comments = info.get("ImageComments", "")
+        if "rel. B1 [0.1 %]" in comments: return 1 / 1000
+        if "flip angle map"  in comments: return 1 / (10 * float(info["FlipAngle"]))  # FlipAngle in degrees
+        raise ValueError(f"{self.field} : unknown unit of the B1 map, ImageComments is {comments!r}. Give the factor: scale=...")
+
     @classmethod
     def from_pathlist(cls, mag: PathList, field: PathList) -> B1mapContainer:
         r"""B1mapContainer from 2 searches: the magnitude, and the field. Exactly ONE file each.

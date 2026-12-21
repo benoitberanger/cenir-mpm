@@ -9,8 +9,7 @@ Typical use:
                                            field=session.gdir(r"b1map_3DREAM_relB1$").gfile(r"\.nii$"))
     b1prep  = B1mapPreprocessing(b1map   =b1map,
                                  target  =session.gdir(r"_mt0_.*_c9$").gfile(r"_e1\.nii$"),  # 1 file
-                                 work_dir=session / "work" / "b1map",
-                                 scale   =1/1000)
+                                 work_dir=session / "work" / "b1map")
     b1prep.print()    # the inputs, then each step: done or to do, its command line, its inputs and outputs
     b1prep.run()      # checks the tools (ANTs), then runs the steps not done yet
     b1prep.result     # PathList of 1 file: the B1 map on the target grid, ready for the fit
@@ -31,7 +30,7 @@ __all__ = ["B1mapPreprocessing"]  # public API
 class B1mapPreprocessing(Workflow):
     r"""The B1+ field of ONE B1 map, made ready for a quantitative fit: on the grid of a target image, scaled, smoothed.
 
-        b1prep = B1mapPreprocessing(b1map=b1map, target=target, work_dir=work_dir, scale=1/1000)
+        b1prep = B1mapPreprocessing(b1map=b1map, target=target, work_dir=work_dir)
         b1prep.run()
         b1prep.result     # PathList of 1 file: work_dir/b1map_4_field_smoothed.nii
 
@@ -48,6 +47,7 @@ class B1mapPreprocessing(Workflow):
       target        PathList of 1 file: the image the B1 map goes onto (e.g. the 1st echo of the target contrast)
       work_dir      where the files are written (created by run())
       scale         factor applied to the field, e.g. 1/1000 for the 3DREAM relB1 (1000 <-> B1 = 1.0)
+                    default: from the JSON sidecar of the field, see B1mapContainer.infer_scale()
       fwhm          smoothing, gaussian FWHM in mm. The default 8.0 is the usual value, at 3T (Lutti et al. 2010, hMRI toolbox)
                     and at 7T (Lipp et al. 2023). At 7T the B1+ field varies more: do not use a much larger value
       interpolation of the field in step 2, an antsApplyTransforms interpolation. The default "Linear" is enough: the B1+ field
@@ -55,7 +55,8 @@ class B1mapPreprocessing(Workflow):
                     changes the result by 0.15 % on average, and creates ringing before the smoothing.
                     Also used in the literature, e.g. Kent et al. 2023, doi.org/10.1002/mrm.29497
 
-    Nothing is read or written when the object is made: print() shows the plan, run() does it.
+    Nothing is read or written when the object is made (only the JSON sidecar of the field is read, when `scale` is not given):
+    print() shows the plan, run() does it.
     run() skips the steps whose files exist in `work_dir` (see Workflow). After a change, the old files are kept: delete the
     first one to make again, then use run(redo_next_steps=True) to run its step AND the next ones (or use another work_dir):
       new fwhm                   -> delete b1map_4_field_smoothed.nii
@@ -71,11 +72,12 @@ class B1mapPreprocessing(Workflow):
                  b1map        : B1mapContainer,
                  target       : PathList,
                  work_dir     : str | os.PathLike[str],
-                 scale        : float,
-                 fwhm         : float = 8.0,
-                 interpolation: str   = "Linear",  # enough for a B1 map: a smooth field, smoothed again after
+                 scale        : float | None = None,      # None: from the JSON sidecar of the field
+                 fwhm         : float        = 8.0,
+                 interpolation: str          = "Linear",  # enough for a B1 map: a smooth field, smoothed again after
                  ) -> None:
         super().__init__(work_dir)
+        if scale is None: scale = b1map.infer_scale()
         if scale <= 0: raise ValueError(f"scale must be > 0, got {scale}")
         if fwhm  <= 0: raise ValueError(f"fwhm must be > 0 (mm), got {fwhm}")
 
