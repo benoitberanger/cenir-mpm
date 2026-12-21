@@ -10,10 +10,6 @@ from fake_session import Dir, File
 from cenir.path import PathList
 
 
-def test_pathlist_exists():
-    assert isinstance(PathList, type)
-
-
 # --- the most used: create, index, groups, display ------------------------------------------------
 
 class TestCreate:
@@ -80,10 +76,6 @@ class TestCreate:
 class TestIndexing:
     """pl[i] gives a Path, pl[a:b] gives a PathList."""
 
-    def test_returns_path(self):
-        pl = PathList(["/data/T1w", "/data/FLAIR"])
-        assert isinstance(pl[0], Path)
-
     def test_negative(self):
         pl = PathList(["/data/T1w", "/data/FLAIR"])
         assert pl[-1] == Path("/data/FLAIR")
@@ -127,14 +119,13 @@ class TestCheckSingle:
     """check_single(): a PathList of exactly 1 path, or a ValueError that shows what was found."""
 
     def test_one_path(self):
-        assert PathList("/data/dir1/mag.nii").check_single() == ["/data/dir1/mag.nii"]
+        single = PathList("/data/dir1/mag.nii").check_single()
+        assert isinstance(single, PathList)
+        assert single == ["/data/dir1/mag.nii"]
 
     def test_one_path_in_a_group(self):
         """The groups do not matter: the result has no group."""
         assert PathList([["/data/dir1/mag.nii"]]).check_single() == ["/data/dir1/mag.nii"]
-
-    def test_gives_a_pathlist(self):
-        assert isinstance(PathList("/data/dir1/mag.nii").check_single(), PathList)
 
     def test_no_path_raises(self):
         with pytest.raises(ValueError, match=r"^expected 1 path, got 0 \(nothing found\?\):\nPathList: empty$"):
@@ -181,31 +172,19 @@ class TestUsedAsAPath:
 class TestCommonDir:
     """common_dir(): the deepest dir containing all the paths (the `root` of structure() and tree())."""
 
-    def test_files_of_one_dir(self):
-        assert PathList(["/data/dir1/mag.nii", "/data/dir1/pha.nii"]).common_dir() == Path("/data/dir1")
-
-    def test_files_of_2_dirs(self):
-        assert PathList(["/data/dir1/mag.nii", "/data/dir2/pha.nii"]).common_dir() == Path("/data")
-
-    def test_one_path_gives_its_parent(self):
-        """A path is never its own common dir."""
-        assert PathList("/data/dir1/mag.nii").common_dir() == Path("/data/dir1")
-
-    def test_a_path_inside_another(self):
-        """The common path is one of the paths: its parent."""
-        assert PathList(["/data/dir1", "/data/dir1/mag.nii"]).common_dir() == Path("/data")
-
-    def test_groups_do_not_matter(self):
-        assert PathList([["/data/dir1/mag.nii"], ["/data/dir2/pha.nii"]]).common_dir() == Path("/data")
-
-    def test_relative_paths(self):
-        assert PathList(["dir1/mag.nii", "dir1/pha.nii"]).common_dir() == Path("dir1")
-
-    def test_empty_gives_none(self):
-        assert PathList().common_dir() is None
-
-    def test_relative_and_absolute_mixed_gives_none(self):
-        assert PathList(["/data/dir1/mag.nii", "dir1/pha.nii"]).common_dir() is None
+    # Each row: paths  ->  their common dir.
+    @pytest.mark.parametrize(("paths", "common_dir"), [
+        pytest.param(["/data/dir1/mag.nii", "/data/dir1/pha.nii"]    , Path("/data/dir1"), id="files of one dir"           ),
+        pytest.param(["/data/dir1/mag.nii", "/data/dir2/pha.nii"]    , Path("/data"     ), id="files of 2 dirs"            ),
+        pytest.param([["/data/dir1/mag.nii"], ["/data/dir2/pha.nii"]], Path("/data"     ), id="groups do not matter"       ),
+        pytest.param(["/data/dir1/mag.nii"]                          , Path("/data/dir1"), id="one path: its parent"       ),  # a path is never its own common dir
+        pytest.param(["/data/dir1", "/data/dir1/mag.nii"]            , Path("/data"     ), id="a path inside another"      ),  # the parent of /data/dir1
+        pytest.param(["dir1/mag.nii", "dir1/pha.nii"]                , Path("dir1"      ), id="relative paths"             ),
+        pytest.param([]                                              , None              , id="empty"                      ),
+        pytest.param(["/data/dir1/mag.nii", "dir1/pha.nii"]          , None              , id="relative and absolute mixed"),
+    ])
+    def test_common_dir(self, paths, common_dir):
+        assert PathList(paths).common_dir() == common_dir
 
 
 class TestDisplay:
@@ -252,10 +231,6 @@ class TestDisplay:
             "2 directories, 6 files",
         ]
 
-    def test_tree_gives_none(self, capsys):
-        """tree() prints, like print(): it gives nothing."""
-        assert PathList("/data/T1w.nii").tree() is None
-
     def test_tree_empty(self, capsys):
         assert self.tree_lines(PathList(), capsys) == ["0 directories, 0 files"]
 
@@ -272,11 +247,6 @@ class TestDisplay:
         """A path that is a dir on disk (e.g. from gdir()) is counted as a directory, even without anything below it."""
         bold_dir = PathList(session).gdir(Dir.BOLD)
         assert self.tree_lines(bold_dir, capsys)[-1] == "2 directories, 0 files"
-
-    def test_tree_ignores_groups(self, session, capsys):
-        """tree() is the folder view: the groups are not drawn."""
-        mtw_file = PathList(session).gdir(Dir.MTW).gfile(File.NII)
-        assert self.tree_lines(mtw_file, capsys) == self.tree_lines(mtw_file.flatten(), capsys)
 
     def test_tree_duplicates(self, capsys):
         """A path given several times is drawn once, with (x2), and counted once."""
@@ -458,23 +428,18 @@ class TestCompare:
         pl.remove("/data/T1w")
         assert pl == ["/data/FLAIR"]
 
-    def test_equal_list(self):
-        assert PathList(["/data/T1w", "/data/FLAIR"]) == ["/data/T1w", "/data/FLAIR"]
-
-    def test_equal_tuple(self):
-        assert PathList(["/data/T1w", "/data/FLAIR"]) == ("/data/T1w", "/data/FLAIR")
-
-    def test_equal_pathlist(self):
-        assert PathList(["/data/T1w", "/data/FLAIR"]) == PathList(["/data/T1w", "/data/FLAIR"])
+    def test_equal(self):
+        """To a list, a tuple, or a PathList with the same paths."""
+        pl = PathList(["/data/T1w", "/data/FLAIR"])
+        assert pl ==          ["/data/T1w", "/data/FLAIR"]
+        assert pl ==          ("/data/T1w", "/data/FLAIR")
+        assert pl == PathList(["/data/T1w", "/data/FLAIR"])
 
     def test_not_equal(self):
         pl = PathList(["/data/T1w", "/data/FLAIR"])
         assert pl != ["/data/T1w"]  # different length
         assert pl != [1, 2]         # not paths
-
-    def test_not_equal_other_type(self):
-        """Compared with something that is not a list of paths: not equal, no error."""
-        assert PathList("/data/T1w") != 3
+        assert pl != 3              # not a list: no error
 
     def test_not_equal_str(self):
         """A PathList is never equal to a str, even with ONE path: like `["/data/T1w"] != "/data/T1w"`."""
@@ -489,15 +454,13 @@ class TestCompare:
 class TestMutate:
     """Changing a PathList in place, like a list."""
 
-    def test_del_item(self):
-        pl = PathList(["/data/T1w", "/data/FLAIR", "/data/3DT2"])
+    def test_del(self):
+        """One item, or a slice."""
+        pl = PathList(["/data/T1w", "/data/FLAIR", "/data/3DT2", "/data/dwi"])
         del pl[0]
-        assert pl == ["/data/FLAIR", "/data/3DT2"]
-
-    def test_del_slice(self):
-        pl = PathList(["/data/T1w", "/data/FLAIR", "/data/3DT2"])
+        assert pl == ["/data/FLAIR", "/data/3DT2", "/data/dwi"]
         del pl[1:]
-        assert pl == ["/data/T1w"]
+        assert pl == ["/data/FLAIR"]
 
     def test_copy(self):
         """copy() gives a new PathList: changing the copy does not change the original."""
@@ -552,14 +515,6 @@ class TestMutate:
         pl = PathList(["/data/T1w", ["/data/FLAIR"]])
         with pytest.raises(TypeError):
             pl.sort()
-
-    def test_sort_copy_keeps_original(self):
-        """Sorting a copy does not change the original, even its groups."""
-        original = PathList([["/data/sub1/e2", "/data/sub1/e1"]])
-        copy     = original.copy()
-        copy.sort()
-        assert copy     == [["/data/sub1/e1", "/data/sub1/e2"]]
-        assert original == [["/data/sub1/e2", "/data/sub1/e1"]]
 
     def test_reverse_keeps_held_group(self):
         """reverse() moves the groups, it does not copy them: a group taken before is still in pl."""

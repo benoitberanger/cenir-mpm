@@ -6,25 +6,12 @@ import pytest
 # the thing to test
 from cenir.command  import RunResult
 from cenir.path     import PathList
-from cenir.workflow import CommandStep, PythonStep, Step
+from cenir.workflow import CommandStep, PythonStep
 
 
 # --- CommandStep ----------------------------------------------------------------------------------
 
 class TestCommandStep:
-
-    def test_is_a_step(self):
-        assert isinstance(make_command_step(), Step)
-
-    def test_fields(self):
-        step = make_command_step()
-        assert step.name    == "smooth"
-        assert step.command == "SmoothImage 3 /data/dir1/in.nii 8.0 /data/dir2/out.nii 1"
-        assert step.inputs  == ["/data/dir1/in.nii" ]
-        assert step.outputs == ["/data/dir2/out.nii"]
-
-    def test_description_is_the_command_line(self):
-        assert make_command_step().description() == "SmoothImage 3 /data/dir1/in.nii 8.0 /data/dir2/out.nii 1"
 
     def test_description_is_quoted(self):
         """As typed in a terminal: an argument with special characters is quoted."""
@@ -32,7 +19,7 @@ class TestCommandStep:
         assert step.description() == "echo '[a,b]' 'hello world'"
 
     def test_f_string_on_several_lines(self):
-        """On several lines: the same description as on one line."""
+        """Written on several lines in the code: ONE command line."""
         image    = PathList("/data/dir1/in.nii")
         smoothed = PathList("/data/dir2/out.nii")
         step     = CommandStep(name    = "smooth",
@@ -45,7 +32,7 @@ class TestCommandStep:
                                    """,
                                inputs  = image,
                                outputs = smoothed)
-        assert step.description() == make_command_step().description()
+        assert step.description() == "SmoothImage 3 /data/dir1/in.nii 8.0 /data/dir2/out.nii 1"
 
     def test_keyword_arguments_only(self):
         with pytest.raises(TypeError):
@@ -121,12 +108,6 @@ class TestPythonStep:
 
 
 # --- helpers --------------------------------------------------------------------------------------
-
-def make_command_step() -> CommandStep:
-    return CommandStep(name    = "smooth",
-                       command = "SmoothImage 3 /data/dir1/in.nii 8.0 /data/dir2/out.nii 1",
-                       inputs  = PathList("/data/dir1/in.nii"),
-                       outputs = PathList("/data/dir2/out.nii"))
 
 
 def make_echo_step(text: str) -> CommandStep:

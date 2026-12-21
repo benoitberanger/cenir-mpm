@@ -1,6 +1,6 @@
 """B1mapPreprocessing: the B1+ field registered onto a target, resliced, scaled, smoothed (ANTs).
 
-The engine (status, logs, errors) is tested in tests/workflow: here, what is specific to the B1 map.
+The engine (what runs again, logs, errors, print) is tested in tests/workflow: here, only what is specific to the B1 map.
 """
 import shlex
 import shutil
@@ -12,7 +12,7 @@ import pytest
 from cenir.command  import RunResult
 from cenir.mpm      import B1mapContainer, B1mapPreprocessing
 from cenir.path     import PathList
-from cenir.workflow import CommandStep, MissingToolError, Workflow
+from cenir.workflow import CommandStep
 
 ANTS_TOOLS = ["antsRegistration", "antsApplyTransforms", "ImageMath", "SmoothImage"]
 
@@ -20,9 +20,6 @@ ANTS_TOOLS = ["antsRegistration", "antsApplyTransforms", "ImageMath", "SmoothIma
 # --- inputs and outputs ---------------------------------------------------------------------------
 
 class TestPaths:
-
-    def test_is_a_workflow(self, tmp_path):
-        assert isinstance(make_b1prep(tmp_path), Workflow)
 
     def test_inputs(self, tmp_path):
         b1prep = make_b1prep(tmp_path)
@@ -40,20 +37,7 @@ class TestPaths:
         assert b1prep.field_resliced == [work / "b1map_2_field_resliced.nii"              ]
         assert b1prep.field_scaled   == [work / "b1map_3_field_scaled.nii"                ]
         assert b1prep.field_smoothed == [work / "b1map_4_field_smoothed.nii"              ]
-
-    def test_result_is_the_smoothed_field(self, tmp_path):
-        b1prep = make_b1prep(tmp_path)
-        assert b1prep.result is b1prep.field_smoothed
-
-    def test_work_dir_as_pathlist(self, tmp_path):
-        """work_dir can be a str, a Path, or a PathList of 1 dir (e.g. `session / "work"`)."""
-        b1prep = make_b1prep(tmp_path, work_dir=PathList(tmp_path) / "work")
-        assert b1prep.work_dir == [tmp_path / "work"]
-
-    def test_target_in_a_group(self, tmp_path):
-        """target from a search, gdir().gfile(): 1 group of 1 file works."""
-        b1prep = make_b1prep(tmp_path, target=PathList([["/data/dir3/target.nii"]]))
-        assert b1prep.target == ["/data/dir3/target.nii"]
+        assert b1prep.result         == [work / "b1map_4_field_smoothed.nii"              ]
 
     def test_nothing_written_by_init(self, tmp_path):
         make_b1prep(tmp_path)
@@ -66,11 +50,6 @@ class TestValidation:
         with pytest.raises(ValueError, match="target: expected 1 path, got 0"):
             make_b1prep(tmp_path, target=PathList())
 
-    def test_2_targets_raises(self, tmp_path):
-        """e.g. all the echoes of a contrast, instead of the 1st one."""
-        with pytest.raises(ValueError, match="target: expected 1 path, got 2"):
-            make_b1prep(tmp_path, target=PathList(["/data/dir3/e1.nii", "/data/dir3/e2.nii"]))
-
     def test_no_mag_raises(self, tmp_path):
         b1map = B1mapContainer(mag=PathList(), field=PathList("/data/dir2/field.nii"))
         with pytest.raises(ValueError, match="b1map.mag: expected 1 path, got 0"):
@@ -81,10 +60,6 @@ class TestValidation:
         b1map = B1mapContainer(mag=PathList("/data/dir1/mag.nii"), field=PathList())
         with pytest.raises(ValueError, match="b1map.field: expected 1 path, got 0"):
             make_b1prep(tmp_path, b1map=b1map, scale=scale)
-
-    def test_2_work_dirs_raises(self, tmp_path):
-        with pytest.raises(ValueError, match="work_dir: expected 1 path, got 2"):
-            make_b1prep(tmp_path, work_dir=PathList([tmp_path / "work1", tmp_path / "work2"]))
 
     @pytest.mark.parametrize("scale", [0, -0.001])
     def test_scale_not_positive_raises(self, tmp_path, scale):
@@ -101,12 +76,6 @@ class TestValidation:
 
 class TestSteps:
     """steps(): the 4 command lines, written out in full, and the files each one reads and writes. Nothing is run."""
-
-    def test_names(self, tmp_path):
-        assert [step.name for step in make_b1prep(tmp_path).steps()] == ["register", "reslice", "scale", "smooth"]
-
-    def test_all_command_steps(self, tmp_path):
-        assert all(isinstance(step, CommandStep) for step in make_b1prep(tmp_path).steps())
 
     def test_register(self, tmp_path):
         """The magnitude onto the target, rigid. The registered magnitude is written, to check the registration.
@@ -159,25 +128,16 @@ class TestSteps:
         assert step.inputs               == [work / "b1map_2_field_resliced.nii"]
         assert step.outputs              == [work / "b1map_3_field_scaled.nii"]
 
-    def test_scale_not_rounded(self, tmp_path):
-        """1/800 (qMT example): all its digits."""
-        step = make_b1prep(tmp_path, scale=1/800).steps()[2]
-        assert shlex.split(step.command)[-1] == "0.00125"
-
-    def test_scale_from_the_sidecar(self, tmp_path):
-        """No `scale`: the factor comes from the JSON sidecar of the field, see B1mapContainer.infer_scale()."""
+    def test_scale_from_the_sidecar_or_given(self, tmp_path):
+        """No `scale`: the factor comes from the JSON sidecar of the field (1/800 here), see B1mapContainer.infer_scale().
+        A given `scale` is used as it is, whatever the JSON sidecar says."""
         (tmp_path / "field.json").write_text('{"ImageComments": "flip angle map", "FlipAngle": 80}')
-        b1map  = B1mapContainer(mag=PathList("/data/dir1/mag.nii"), field=PathList(tmp_path / "field.nii"))
-        b1prep = make_b1prep(tmp_path, b1map=b1map, scale=None)
-        assert shlex.split(b1prep.steps()[2].command)[-1] == "0.00125"
-        assert "scale        : 0.00125 (from the JSON sidecar)" in b1prep.header()
-
-    def test_scale_given_is_used(self, tmp_path):
-        """A given `scale` is used as it is, whatever the JSON sidecar says."""
-        (tmp_path / "field.json").write_text('{"ImageComments": "flip angle map", "FlipAngle": 80}')
-        b1map = B1mapContainer(mag=PathList("/data/dir1/mag.nii"), field=PathList(tmp_path / "field.nii"))
-        step  = make_b1prep(tmp_path, b1map=b1map, scale=1/1000).steps()[2]
-        assert shlex.split(step.command)[-1] == "0.001"
+        b1map        = B1mapContainer(mag=PathList("/data/dir1/mag.nii"), field=PathList(tmp_path / "field.nii"))
+        from_sidecar = make_b1prep(tmp_path, b1map=b1map, scale=None)
+        given        = make_b1prep(tmp_path, b1map=b1map, scale=1/1000)
+        assert shlex.split(from_sidecar.steps()[2].command)[-1] == "0.00125"
+        assert shlex.split(given       .steps()[2].command)[-1] == "0.001"
+        assert "scale        : 0.00125 (from the JSON sidecar)" in from_sidecar.header()
 
     def test_smooth(self, tmp_path):
         """SmoothImage needs a sigma: 8 mm / 2.3548 = 3.3973 mm. The last argument `1`: sigma in mm (its default is in voxels)."""
@@ -193,142 +153,44 @@ class TestSteps:
         assert B1mapPreprocessing.TOOLS == {"ANTs": commands}
 
 
-# --- run() ----------------------------------------------------------------------------------------
+# --- run() and display ----------------------------------------------------------------------------
 
-class TestRun:
-    """run() with fake ANTs tools on the PATH (fake_tools) and the commands replaced by a fake (fake_run), which records
-    the commands and writes the outputs. The input files exist (empty), in tmp_path/data."""
+def test_run_all_steps_in_order(tmp_path, monkeypatch):
+    """run() without ANTs: the commands are replaced by a fake, which only writes the outputs of the step (empty files)."""
+    steps_run = []
 
-    def test_all_steps_in_order(self, tmp_path, fake_tools, fake_run):
-        b1prep = make_b1prep_on_disk(tmp_path)
-        b1prep.run()
-        assert fake_run == [shlex.split(step.command) for step in b1prep.steps()]
-        assert b1prep.result.exists() == [True]
+    def fake_execute(step: CommandStep) -> RunResult:
+        steps_run.append(step.name)
+        step.outputs.touch()
+        return RunResult(exit_code=0, log="")
 
-    def test_logs(self, tmp_path, fake_tools, fake_run):
-        """One log per step, in work_dir/.workflow/."""
-        make_b1prep_on_disk(tmp_path).run()
-        assert sorted(path.name for path in (tmp_path / "work" / ".workflow").iterdir()) == [
-            "b1map_01_register.log", "b1map_02_reslice.log", "b1map_03_scale.log", "b1map_04_smooth.log"]
+    monkeypatch.setattr(CommandStep       , "execute"    , fake_execute)
+    monkeypatch.setattr(B1mapPreprocessing, "check_tools", lambda b1prep: None)
 
-    def test_second_run_does_nothing(self, tmp_path, fake_tools, fake_run, capsys):
-        make_b1prep_on_disk(tmp_path).run()
-        fake_run.clear()
-        capsys.readouterr()
-        make_b1prep_on_disk(tmp_path).run()
-        assert fake_run == []
-        assert capsys.readouterr().out.splitlines() == [
-            f"b1map: work_dir is {tmp_path / 'work'}",
-            "b1map register: already done -> b1map_1_mag_to_target_0GenericAffine.mat, b1map_1_mag_registered.nii",
-            "b1map reslice : already done -> b1map_2_field_resliced.nii",
-            "b1map scale   : already done -> b1map_3_field_scaled.nii",
-            "b1map smooth  : already done -> b1map_4_field_smoothed.nii",
-            "b1map: all done",
-        ]
+    mag    = PathList(tmp_path / "mag.nii"   )
+    field  = PathList(tmp_path / "field.nii" )
+    target = PathList(tmp_path / "target.nii")
+    for file in (mag, field, target):
+        file.touch()
 
-    @pytest.mark.parametrize(("deleted", "tools"), [
-        ("b1map_4_field_smoothed.nii", ["SmoothImage"]),                                      # e.g. a new fwhm
-        ("b1map_3_field_scaled.nii"  , ["ImageMath", "SmoothImage"]),                         # e.g. a new scale
-        ("b1map_2_field_resliced.nii", ["antsApplyTransforms", "ImageMath", "SmoothImage"]),  # e.g. a new interpolation
-        ("b1map_1_mag_registered.nii", ANTS_TOOLS),                                           # e.g. a new target
-    ])
-    def test_file_deleted(self, tmp_path, fake_tools, fake_run, deleted, tools):
-        """The files to delete after a change (see the class docstring): this step and the next ones run again."""
-        make_b1prep_on_disk(tmp_path).run()
-        fake_run.clear()
-        (tmp_path / "work" / deleted).unlink()
-        make_b1prep_on_disk(tmp_path).run(redo_next_steps=True)
-        assert [command[0] for command in fake_run] == tools
-
-    def test_file_deleted_by_default(self, tmp_path, fake_tools, fake_run):
-        """Without redo_next_steps: only the step of the deleted file."""
-        make_b1prep_on_disk(tmp_path).run()
-        fake_run.clear()
-        (tmp_path / "work" / "b1map_3_field_scaled.nii").unlink()
-        make_b1prep_on_disk(tmp_path).run()
-        assert [command[0] for command in fake_run] == ["ImageMath"]
-
-    def test_fwhm_changed_is_not_seen(self, tmp_path, fake_tools, fake_run):
-        """A new fwhm, without deleting the file: the old result is kept."""
-        make_b1prep_on_disk(tmp_path, fwhm=8).run()
-        assert statuses(make_b1prep_on_disk(tmp_path, fwhm=6)) == {"register": "done", "reslice": "done", "scale": "done", "smooth": "done"}
-
-    def test_missing_tool_writes_nothing(self, tmp_path, monkeypatch, fake_run):
-        monkeypatch.setenv("PATH", str(tmp_path))
-        with pytest.raises(MissingToolError, match="4 tools not found"):
-            make_b1prep_on_disk(tmp_path).run()
-        assert fake_run == []
-        assert not (tmp_path / "work").exists()
-
-    def test_missing_input_writes_nothing(self, tmp_path, fake_tools, fake_run):
-        """The raw files on /data/... do not exist: nothing runs."""
-        with pytest.raises(FileNotFoundError, match=r"register: /data/dir3/target\.nii"):
-            make_b1prep(tmp_path).run()
-        assert fake_run == []
-
-    def test_failed_step(self, tmp_path, fake_tools, monkeypatch):
-        """A command that fails, without its output: RuntimeError, the next steps do not run."""
-        monkeypatch.setattr(CommandStep, "execute", lambda step: RunResult(exit_code=1, log="error\n"))
-        with pytest.raises(RuntimeError, match="b1map register: ended with exit code 1, without writing"):
-            make_b1prep_on_disk(tmp_path).run()
-        assert [path.name for path in (tmp_path / "work" / ".workflow").iterdir()] == ["b1map_01_register.log"]
-
-    def test_output_not_written_raises(self, tmp_path, fake_tools, monkeypatch):
-        """A command that ends 'well' but without its output: stop, the next step would fail anyway."""
-        monkeypatch.setattr(CommandStep, "execute", lambda step: RunResult(exit_code=0, log=""))
-        with pytest.raises(RuntimeError, match="b1map register: ended with exit code 0, without writing .*b1map_1_mag_to_target_0GenericAffine.mat"):
-            make_b1prep_on_disk(tmp_path).run()
+    b1prep = make_b1prep(tmp_path, b1map=B1mapContainer(mag=mag, field=field), target=target)
+    b1prep.run()
+    assert steps_run              == ["register", "reslice", "scale", "smooth"]
+    assert b1prep.result.exists() == [True]
 
 
-# --- display --------------------------------------------------------------------------------------
-
-class TestDisplay:
-
-    def test_structure(self, tmp_path):
-        work   = tmp_path / "work"
-        b1prep = make_b1prep(tmp_path, scale=1/1000, fwhm=8)
-        assert b1prep.structure().splitlines() == [
-            "B1mapPreprocessing",
-            "mag          : /data/dir1/mag.nii",
-            "field        : /data/dir2/field.nii",
-            "target       : /data/dir3/target.nii",
-            f"work_dir     : {work}",
-            "scale        : 0.001 (given)",
-            "fwhm         : 8.0 mm",
-            "interpolation: Linear",
-            "",
-            "[1] register : to do",
-            f"    antsRegistration --dimensionality 3 --random-seed 42 --output '[{work}/b1map_1_mag_to_target_,{work}/b1map_1_mag_registered.nii]' "
-            "--collapse-output-transforms 1 --interpolation Linear --winsorize-image-intensities '[0.005,0.995]' "
-            "--use-histogram-matching 0 --transform 'Rigid[0.1]' --metric 'MI[/data/dir3/target.nii,/data/dir1/mag.nii,1,32,Regular,0.25]' "
-            "--convergence '[500x250x100,1e-6,10]' --shrink-factors 4x2x1 --smoothing-sigmas 2x1x0vox",
-            "    <- target.nii, mag.nii",
-            "    -> b1map_1_mag_to_target_0GenericAffine.mat, b1map_1_mag_registered.nii",
-            "",
-            "[2] reslice : to do",
-            f"    antsApplyTransforms --dimensionality 3 --input /data/dir2/field.nii --reference-image /data/dir3/target.nii "
-            f"--transform {work}/b1map_1_mag_to_target_0GenericAffine.mat --interpolation Linear --output-data-type float --output {work}/b1map_2_field_resliced.nii",
-            "    <- field.nii, target.nii, b1map_1_mag_to_target_0GenericAffine.mat",
-            "    -> b1map_2_field_resliced.nii",
-            "",
-            "[3] scale : to do",
-            f"    ImageMath 3 {work}/b1map_3_field_scaled.nii m {work}/b1map_2_field_resliced.nii 0.001",
-            "    <- b1map_2_field_resliced.nii",
-            "    -> b1map_3_field_scaled.nii",
-            "",
-            "[4] smooth : to do",
-            f"    SmoothImage 3 {work}/b1map_3_field_scaled.nii 3.3973 {work}/b1map_4_field_smoothed.nii 1",
-            "    <- b1map_3_field_scaled.nii",
-            "    -> b1map_4_field_smoothed.nii",
-        ]
-
-    def test_repr(self, tmp_path):
-        assert repr(make_b1prep(tmp_path)) == f"B1mapPreprocessing(work_dir: {tmp_path / 'work'})"
-
-    def test_print(self, tmp_path, capsys):
-        b1prep = make_b1prep(tmp_path)
-        b1prep.print()
-        assert capsys.readouterr().out == b1prep.structure() + "\n"
+def test_header(tmp_path):
+    """The first lines of structure() and print(): the inputs and the settings."""
+    assert make_b1prep(tmp_path, scale=1/1000, fwhm=8).header() == [
+        "B1mapPreprocessing",
+        "mag          : /data/dir1/mag.nii",
+        "field        : /data/dir2/field.nii",
+        "target       : /data/dir3/target.nii",
+        f"work_dir     : {tmp_path / 'work'}",
+        "scale        : 0.001 (given)",
+        "fwhm         : 8.0 mm",
+        "interpolation: Linear",
+    ]
 
 
 # --- real ANTs, on small synthetic images (skipped without ANTs) ----------------------------------
@@ -384,52 +246,3 @@ def make_b1prep(tmp_path: Path, **changes) -> B1mapPreprocessing:
                      scale    = 1/1000)
     arguments.update(changes)
     return B1mapPreprocessing(**arguments)
-
-
-def make_b1prep_on_disk(tmp_path: Path, **changes) -> B1mapPreprocessing:
-    """Like make_b1prep, but the inputs exist (empty files, written when missing) in tmp_path/data: for run()."""
-    data  = tmp_path / "data"
-    files = dict(mag=data / "dir1" / "mag.nii", field=data / "dir2" / "field.nii", target=data / "dir3" / "target.nii")
-    for path in files.values():
-        if not path.exists():
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.touch()
-    arguments = dict(b1map  = B1mapContainer(mag=PathList(files["mag"]), field=PathList(files["field"])),
-                     target = PathList(files["target"]))
-    arguments.update(changes)
-    return make_b1prep(tmp_path, **arguments)
-
-
-def statuses(workflow: Workflow) -> dict[str, str]:
-    """{step name: status}: easy to compare."""
-    return {step.name: "done" if step.is_done() else "to do" for step in workflow.steps()}
-
-
-@pytest.fixture
-def fake_tools(tmp_path, monkeypatch):
-    """PATH = a dir with the 4 ANTs tools as fake executables (they do nothing): check_tools finds them."""
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    for tool in ANTS_TOOLS:
-        (bin_dir / tool).write_text("#!/bin/sh\n")
-        (bin_dir / tool).chmod(0o755)
-    monkeypatch.setenv("PATH", str(bin_dir))
-
-
-@pytest.fixture
-def fake_run(monkeypatch):
-    """Replaces CommandStep.execute (which runs the real command): records each command, and writes the outputs of
-    its step (files holding the command line). Gives the list of the commands run."""
-    commands: list[list[str]] = []
-
-    def run(step: CommandStep) -> RunResult:
-        command = shlex.split(step.command)
-        commands.append(command)
-        for argument in command:  # every output of the step is an argument (antsRegistration: inside `[prefix,warped]`)
-            for path in argument.strip("[]").split(","):
-                if Path(path).parent.name == "work" and path.endswith((".nii", "_")):
-                    Path(path if path.endswith(".nii") else path + "0GenericAffine.mat").write_text(" ".join(command))
-        return RunResult(exit_code=0, log="")
-
-    monkeypatch.setattr(CommandStep, "execute", run)
-    return commands

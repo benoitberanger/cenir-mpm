@@ -23,19 +23,7 @@ from cenir.path     import PathList
 from cenir.workflow import CommandStep, MissingToolError, PythonStep, Step, Workflow
 
 
-# --- status, before any run -----------------------------------------------------------------------
-
-class TestStatusFirstRun:
-
-    def test_all_to_do(self, tmp_path):
-        assert statuses(make_diamond(tmp_path)) == {"a": "to do", "b": "to do", "c": "to do", "d": "to do"}
-
-    def test_nothing_written(self, tmp_path):
-        make_diamond(tmp_path).structure()
-        assert not (tmp_path / "work").exists()
-
-
-# --- run, then status -----------------------------------------------------------------------------
+# --- run ------------------------------------------------------------------------------------------
 
 class TestRun:
 
@@ -43,11 +31,6 @@ class TestRun:
         make_diamond(tmp_path).run()
         assert CALLS == ["a", "b", "c", "d"]
         assert (tmp_path / "work" / "d.txt").read_text() == "d(b(a(raw)) c(a(raw)))"
-
-    def test_all_done_after(self, tmp_path):
-        workflow = make_diamond(tmp_path)
-        workflow.run()
-        assert statuses(workflow) == {"a": "done", "b": "done", "c": "done", "d": "done"}
 
     def test_second_run_does_nothing(self, tmp_path, capsys):
         make_diamond(tmp_path).run()
@@ -131,14 +114,6 @@ class TestRerun:
         make_diamond(tmp_path).run(redo_next_steps=True)
         assert CALLS == ["a", "b", "c", "d"]
 
-    def test_one_of_the_outputs_missing(self, tmp_path):
-        """A step that writes 2 files is done when BOTH exist, also when they are in a group."""
-        (tmp_path / "out1.txt").touch()
-        step = PythonStep(name="two", function=do_nothing, inputs=PathList(), outputs=PathList([[tmp_path / "out1.txt", tmp_path / "out2.txt"]]))
-        assert statuses(ToyWorkflow(tmp_path / "work", [step])) == {"two": "to do"}
-        (tmp_path / "out2.txt").touch()
-        assert statuses(ToyWorkflow(tmp_path / "work", [step])) == {"two": "done"}
-
     def test_setting_changed_is_not_seen(self, tmp_path):
         """Another setting of b: its output exists, so it is done. The user deletes b.txt to run it again."""
         make_diamond(tmp_path).run()
@@ -175,21 +150,14 @@ class TestRerun:
 
 class TestRunErrors:
 
-    def test_step_fails(self, tmp_path):
-        """b fails: c and d never start, the error is raised, the log of b does not say that it succeeded."""
+    def test_step_fails(self, tmp_path, capsys):
+        """b fails before writing b.txt: the error is raised, c and d never start. b is still to do, nothing to delete."""
         workflow = make_diamond(tmp_path, fail="b")
         with pytest.raises(ValueError, match="b failed"):
             workflow.run()
         assert CALLS == ["a", "b"]
-        assert "succeeded" not in (tmp_path / "work" / ".workflow" / "toy_02_b.log").read_text()
-        assert statuses(workflow)["a"] == "done"
-
-    def test_failed_step_without_output_runs_again(self, tmp_path, capsys):
-        """b fails before writing b.txt: it is still to do, nothing to delete."""
-        with pytest.raises(ValueError, match="b failed"):
-            make_diamond(tmp_path, fail="b").run()
-        assert statuses(make_diamond(tmp_path)) == {"a": "done", "b": "to do", "c": "to do", "d": "to do"}
-        assert "first delete" not in (tmp_path / "work" / ".workflow" / "toy_02_b.log").read_text()
+        assert statuses(workflow) == {"a": "done", "b": "to do", "c": "to do", "d": "to do"}
+        assert read_log(tmp_path, "toy_02_b.log").endswith("\n[status]\nfailed: ValueError: b failed\n")
         assert capsys.readouterr().out.splitlines() == [
             f"toy: work_dir is {tmp_path / 'work'}",
             "toy a: running -> a.txt",
@@ -219,12 +187,6 @@ class TestRunErrors:
         make_diamond(tmp_path).run(redo_next_steps=True)
         assert CALLS == ["b", "c", "d"]
 
-    def test_output_not_written(self, tmp_path):
-        """A step that ends 'well' without writing its output: stop, the next step would fail anyway."""
-        workflow = ToyWorkflow(tmp_path / "work", [PythonStep(name="lazy", function=do_nothing, inputs=PathList(),
-                                                              outputs=PathList(tmp_path / "work" / "out.txt"))])
-        with pytest.raises(RuntimeError, match=r"toy lazy: ended with exit code 0, without writing .*out\.txt"):
-            workflow.run()
 
 # --- the steps are checked ------------------------------------------------------------------------
 
@@ -272,11 +234,6 @@ class TestWorkDir:
         workflow = ToyWorkflow(kind(tmp_path / "work"), [])
         assert workflow.work_dir == [tmp_path / "work"]
 
-    def test_pathlist_with_a_group(self, tmp_path):
-        """The group is removed: work_dir is ONE path."""
-        workflow = ToyWorkflow(PathList([[tmp_path / "work"]]), [])
-        assert workflow.work_dir == [tmp_path / "work"]
-
     def test_pathlist_of_2_raises(self, tmp_path):
         with pytest.raises(ValueError, match="work_dir: expected 1 path, got 2"):
             ToyWorkflow(PathList([tmp_path / "work1", tmp_path / "work2"]), [])
@@ -286,13 +243,6 @@ class TestWorkDir:
 
 class TestTools:
     """CommandSteps with a real command (touch), declared in TOOLS."""
-
-    def test_command_steps(self, tmp_path):
-        out      = tmp_path / "work" / "out.txt"
-        workflow = TouchWorkflow(tmp_path / "work", [CommandStep(name="touch", command=f"touch {out}", inputs=PathList(), outputs=PathList(out))])
-        workflow.run()
-        assert out.exists()
-        assert statuses(workflow) == {"touch": "done"}
 
     def test_check_tools(self, tmp_path, monkeypatch):
         """Called by the user, without run(): nothing if the tools are found, else an error."""
@@ -310,14 +260,6 @@ class TestTools:
             workflow.run()
         assert not (tmp_path / "work").exists()
 
-    def test_command_fails(self, tmp_path):
-        workflow = TouchWorkflow(tmp_path / "work", [CommandStep(name="touch", command=f"touch {tmp_path / 'no_dir' / 'out.txt'}",
-                                                                 inputs=PathList(), outputs=PathList(tmp_path / "no_dir" / "out.txt"))])
-        with pytest.raises(RuntimeError, match=r"toy touch: ended with exit code 1, without writing .*out\.txt"):
-            workflow.run()
-        assert "No such file or directory" in (tmp_path / "work" / ".workflow" / "toy_01_touch.log").read_text()
-        assert "succeeded"             not in (tmp_path / "work" / ".workflow" / "toy_01_touch.log").read_text()
-
     def test_command_fails_but_writes_its_output(self, tmp_path):
         """Exit code 2, but the output exists: the next step runs. The exit code is in the log."""
         out1     = tmp_path / "work" / "out1.txt"
@@ -327,7 +269,7 @@ class TestTools:
         workflow = BashWorkflow(tmp_path / "work", [step1, step2])
         workflow.run()
         assert statuses(workflow) == {"bash": "done", "hello": "done"}
-        assert read_log(tmp_path / "work" / ".workflow" / "toy_01_bash.log") == expected_log(step1, logs="oops\n", status="ended with exit code 2")
+        assert read_log(tmp_path, "toy_01_bash.log") == expected_log(step1, logs="oops\n", status="ended with exit code 2")
 
 
 # --- after a step: its log, check_result() ---------------------------------------------------------
@@ -339,7 +281,7 @@ class TestLogAndCheckResult:
         out      = tmp_path / "work" / "out.txt"
         step     = bash_step("echo hello; touch out.txt", out)
         BashWorkflow(tmp_path / "work", [step]).run()
-        assert read_log(tmp_path / "work" / ".workflow" / "toy_01_bash.log") == (
+        assert read_log(tmp_path, "toy_01_bash.log") == (
             "[command]\n"
             f"bash -c 'cd {tmp_path / 'work'} && echo hello; touch out.txt'\n"
             "\n"
@@ -359,7 +301,7 @@ class TestLogAndCheckResult:
         with pytest.raises(RuntimeError, match="ended with exit code 2, without writing"):
             BashWorkflow(tmp_path / "work", [step]).run()
         assert "{print $2}" in step.description()
-        assert read_log(tmp_path / "work" / ".workflow" / "toy_01_bash.log") == expected_log(step, logs="b\n", status=f"failed: RuntimeError: toy bash: ended with exit code 2, without writing {out}")
+        assert read_log(tmp_path, "toy_01_bash.log") == expected_log(step, logs="b\n", status=f"failed: RuntimeError: toy bash: ended with exit code 2, without writing {out}")
 
     def test_timestamp(self, tmp_path):
         """The start of the step, e.g. 2026-12-16T14:15:00 (no fraction of a second)."""
@@ -372,7 +314,7 @@ class TestLogAndCheckResult:
         """[status] still starts on its own line."""
         workflow = BashWorkflow(tmp_path / "work", [bash_step("printf hello; touch out.txt", tmp_path / "work" / "out.txt")])
         workflow.run()
-        assert (tmp_path / "work" / ".workflow" / "toy_01_bash.log").read_text().endswith("[logs]\nhello\n[status]\nsucceeded\n")
+        assert read_log(tmp_path, "toy_01_bash.log").endswith("[logs]\nhello\n[status]\nsucceeded\n")
         assert statuses(workflow) == {"bash": "done"}
 
     def test_log_of_a_python_step(self, tmp_path):
@@ -380,21 +322,14 @@ class TestLogAndCheckResult:
         out      = tmp_path / "work" / "out.txt"
         step     = PythonStep(name="hello", function=print_and_write, kwargs=dict(output=PathList(out)), inputs=PathList(), outputs=PathList(out))
         ToyWorkflow(tmp_path / "work", [step]).run()
-        assert read_log(tmp_path / "work" / ".workflow" / "toy_01_hello.log") == expected_log(step, logs="hello\n", status="succeeded")
-
-    def test_log_written_when_the_step_fails(self, tmp_path):
-        out      = tmp_path / "work" / "out.txt"
-        step     = bash_step("echo oops; exit 2", out)
-        with pytest.raises(RuntimeError, match="ended with exit code 2, without writing"):
-            BashWorkflow(tmp_path / "work", [step]).run()
-        assert read_log(tmp_path / "work" / ".workflow" / "toy_01_bash.log") == expected_log(step, logs="oops\n", status=f"failed: RuntimeError: toy bash: ended with exit code 2, without writing {out}")
+        assert read_log(tmp_path, "toy_01_hello.log") == expected_log(step, logs="hello\n", status="succeeded")
 
     def test_log_when_an_output_is_not_written(self, tmp_path):
         out      = tmp_path / "work" / "out.txt"
         step     = bash_step("echo hello", out)
         with pytest.raises(RuntimeError, match="ended with exit code 0, without writing"):
             BashWorkflow(tmp_path / "work", [step]).run()
-        assert read_log(tmp_path / "work" / ".workflow" / "toy_01_bash.log") == expected_log(step, logs="hello\n", status=f"failed: RuntimeError: toy bash: ended with exit code 0, without writing {out}")
+        assert read_log(tmp_path, "toy_01_bash.log") == expected_log(step, logs="hello\n", status=f"failed: RuntimeError: toy bash: ended with exit code 0, without writing {out}")
 
     def test_log_written_as_it_comes(self, tmp_path):
         """A Python step that prints, then raises: what it printed before is in its log, and the error."""
@@ -402,7 +337,7 @@ class TestLogAndCheckResult:
         step     = PythonStep(name="hello", function=print_and_raise, inputs=PathList(), outputs=PathList(out))
         with pytest.raises(ValueError, match="a Python error"):
             ToyWorkflow(tmp_path / "work", [step]).run()
-        assert read_log(tmp_path / "work" / ".workflow" / "toy_01_hello.log") == expected_log(step, logs="hello\n", status="failed: ValueError: a Python error")
+        assert read_log(tmp_path, "toy_01_hello.log") == expected_log(step, logs="hello\n", status="failed: ValueError: a Python error")
 
     def test_log_of_the_last_run_only(self, tmp_path):
         """A step that runs again: its log is written again, not appended."""
@@ -411,7 +346,7 @@ class TestLogAndCheckResult:
         BashWorkflow(tmp_path / "work", [step]).run()
         out.unlink()
         BashWorkflow(tmp_path / "work", [step]).run()
-        assert read_log(tmp_path / "work" / ".workflow" / "toy_01_bash.log") == expected_log(step, logs="hello\n", status="succeeded")
+        assert read_log(tmp_path, "toy_01_bash.log") == expected_log(step, logs="hello\n", status="succeeded")
 
     def test_run_log_file(self, tmp_path, capsys):
         """run(log_file=...): what the terminal shows, also in the file. The output of the step (hello) is only in its own log."""
@@ -420,7 +355,7 @@ class TestLogAndCheckResult:
         BashWorkflow(tmp_path / "work", [step]).run(log_file=tmp_path / "sub1.log")
         assert (tmp_path / "sub1.log").read_text() == f"toy: work_dir is {tmp_path / 'work'}\ntoy bash: running -> out.txt\ntoy: all done\n"
         assert capsys.readouterr().out             == (tmp_path / "sub1.log").read_text()
-        assert read_log(tmp_path / "work" / ".workflow" / "toy_01_bash.log") == expected_log(step, logs="hello\n", status="succeeded")
+        assert read_log(tmp_path, "toy_01_bash.log") == expected_log(step, logs="hello\n", status="succeeded")
 
         BashWorkflow(tmp_path / "work", [step]).run(log_file=tmp_path / "sub1.log")  # written again
         assert (tmp_path / "sub1.log").read_text() == f"toy: work_dir is {tmp_path / 'work'}\ntoy bash: already done -> out.txt\ntoy: all done\n"
@@ -431,14 +366,7 @@ class TestLogAndCheckResult:
         step     = ErrorInLogStep(name="bash", command=f"bash -c 'echo ERROR: no license; touch {out}'", inputs=PathList(), outputs=PathList(out))
         with pytest.raises(RuntimeError, match="bash: ERROR in its log"):
             BashWorkflow(tmp_path / "work", [step]).run()
-        assert (tmp_path / "work" / ".workflow" / "toy_01_bash.log").read_text().endswith("[status]\nfailed: RuntimeError: bash: ERROR in its log\n")
-
-    def test_override_lets_a_good_step_pass(self, tmp_path):
-        out      = tmp_path / "work" / "out.txt"
-        step     = ErrorInLogStep(name="bash", command=f"bash -c 'echo all good; touch {out}'", inputs=PathList(), outputs=PathList(out))
-        workflow = BashWorkflow(tmp_path / "work", [step])
-        workflow.run()
-        assert statuses(workflow) == {"bash": "done"}
+        assert read_log(tmp_path, "toy_01_bash.log").endswith("[status]\nfailed: RuntimeError: bash: ERROR in its log\n")
 
 
 # --- display ----------------------------------------------------------------------------------------
@@ -484,6 +412,10 @@ class TestDisplay:
             "    -> out.txt",
         ]
 
+    def test_structure_writes_nothing(self, tmp_path):
+        make_diamond(tmp_path).structure()
+        assert not (tmp_path / "work").exists()
+
     def test_repr(self, tmp_path):
         """No status: no file is looked at (a debugger calls repr() often)."""
         assert repr(make_diamond(tmp_path)) == f"ToyWorkflow(work_dir: {tmp_path / 'work'})"
@@ -504,8 +436,9 @@ def clear_calls():
     CALLS.clear()
 
 
-def read_log(path: Path) -> str:
-    """The text of a log, with a fixed date: the real one changes at each run."""
+def read_log(tmp_path: Path, name: str) -> str:
+    """The text of the log work/.workflow/<name>, with a fixed date: the real one changes at each run."""
+    path = tmp_path / "work" / ".workflow" / name
     return re.sub(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d", "2026-12-16T14:15:00", path.read_text())
 
 

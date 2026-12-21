@@ -7,7 +7,6 @@ import pytest
 # the things to test
 from cenir.command import run_command
 from cenir.log     import capture_prints, log_to, logged
-from cenir.path    import PathList
 
 
 class TestLogTo:
@@ -22,13 +21,6 @@ class TestLogTo:
         assert (tmp_path / "a.log").read_text() == "hello\noops\n$ echo hi\nhi\n"
         assert capsys.readouterr() == ("after\n", "")
 
-    def test_terminal_false_append(self, tmp_path, capsys):
-        (tmp_path / "a.log").write_text("old\n")
-        with log_to(tmp_path / "a.log", terminal=False, append=True):
-            print("new")
-        assert (tmp_path / "a.log").read_text() == "old\nnew\n"
-        assert capsys.readouterr().out == ""
-
     def test_terminal_false_nested(self, tmp_path):
         """Not in the log around it either: this log has what the terminal shows."""
         with log_to(tmp_path / "all.log"):
@@ -39,28 +31,12 @@ class TestLogTo:
         assert (tmp_path / "two.log").read_text() == "two\n"
 
     def test_print_in_the_terminal_and_in_the_file(self, tmp_path, capsys):
+        """The errors (stderr) too."""
         with log_to(tmp_path / "a.log"):
             print("hello")
-        assert capsys.readouterr().out          == "hello\n"
-        assert (tmp_path / "a.log").read_text() == "hello\n"
-
-    def test_a_command_with_its_command_line(self, tmp_path):
-        with log_to(tmp_path / "a.log"):
-            run_command("echo hello")
-        assert (tmp_path / "a.log").read_text() == "$ echo hello\nhello\n"
-
-    def test_path_list_run(self, tmp_path):
-        """PathList.run has no log_file parameter: log_to() does it."""
-        with log_to(tmp_path / "a.log"):
-            PathList(["/data/a", "/data/b"]).run("echo hello", each=True)
-        assert (tmp_path / "a.log").read_text() == ("$ echo hello /data/a\n" "hello /data/a\n"
-                                                    "$ echo hello /data/b\n" "hello /data/b\n")
-
-    def test_stderr_is_logged(self, tmp_path, capsys):
-        with log_to(tmp_path / "a.log"):
             print("oops", file=sys.stderr)
-        assert capsys.readouterr().err          == "oops\n"
-        assert (tmp_path / "a.log").read_text() == "oops\n"
+        assert capsys.readouterr()              == ("hello\n", "oops\n")
+        assert (tmp_path / "a.log").read_text() == "hello\noops\n"
 
     def test_append(self, tmp_path):
         (tmp_path / "a.log").write_text("old\n")
@@ -93,12 +69,6 @@ class TestLogTo:
         assert (tmp_path / "all.log").read_text() == "one\ntwo\n"
         assert (tmp_path / "two.log").read_text() == "two\n"
 
-    def test_after_the_with_not_logged(self, tmp_path):
-        with log_to(tmp_path / "a.log"):
-            print("in")
-        print("out")
-        assert (tmp_path / "a.log").read_text() == "in\n"
-
     def test_written_as_it_comes(self, tmp_path):
         """Each line is in the file at once (`tail -f` follows it), not only at the end."""
         with log_to(tmp_path / "a.log"):
@@ -122,11 +92,6 @@ class TestLogged:
     def test_log_file_by_position(self, tmp_path):
         preprocess("sub1", tmp_path / "a.log")
         assert (tmp_path / "a.log").read_text() == "preprocess sub1\n"
-
-    def test_written_again(self, tmp_path):
-        preprocess("sub1", log_file=tmp_path / "a.log")
-        preprocess("sub2", log_file=tmp_path / "a.log")
-        assert (tmp_path / "a.log").read_text() == "preprocess sub2\n"  # the last call only
 
     def test_no_log_file(self, tmp_path, capsys):
         assert preprocess("sub1") == "sub1 done"

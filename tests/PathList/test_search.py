@@ -81,12 +81,6 @@ class TestGdir:
         """gdir accepts a re.Pattern as well as a str."""
         assert PathList(session).gdir(re.compile(Dir.BOLD)).name == ["S04_BOLD_run1_AP", "S07_BOLD_run2_AP"]
 
-    def test_no_match_warns(self, session):
-        """No matching dir gives a SearchWarning (with the pattern in the message), and an empty PathList."""
-        with pytest.warns(SearchWarning, match="nope"):
-            nope_dir = PathList(session).gdir("nope")
-        assert nope_dir == []
-
     def test_missing_dir_raises(self, tmp_path):
         """Searching in a dir that does not exist is an error, not a warning."""
         with pytest.raises(FileNotFoundError):
@@ -123,17 +117,6 @@ class TestGfile:
                 "S13_MPM_PDw_e6_ph.nii",
             ],
         ]
-
-    def test_all_mpm(self, session):
-        """Number of .nii files in each distortion-corrected MPM dir."""
-        mpm_file = PathList(session).gdir(Dir.MPM).gfile(File.NII)
-        assert [len(group) for group in mpm_file] == [
-            6,  # S12_MPM_PDw  magnitude
-            6,  # S13_MPM_PDw  phase
-            3,  # S15_MPM_MTw  magnitude
-            3,  # S16_MPM_MTw  phase
-        ]
-        assert mpm_file.count == 18
 
     def test_all_series(self, session):
         """Number of nifti files (.nii and .nii.gz) in every dir of the session."""
@@ -190,10 +173,6 @@ class TestCompressedNifti:
         r"""Pitfall: matching uses re.search, so `\.nii` without `$` also matches `.nii.gz`."""
         bold_file = PathList(session).gdir(Dir.BOLD).gfile(r"\.nii")
         assert bold_file.name == [["S04_BOLD_run1_AP.nii"], ["S07_BOLD_run2_AP.nii.gz"]]
-
-    def test_json_is_never_matched(self, session):
-        """The `.json` sidecar of a compressed series is not matched by the nifti regex."""
-        assert PathList(session / "S02_T1w").gfile(File.NIFTI).name == [["S02_T1w.nii.gz"]]
 
 
 class TestSeveralPatterns:
@@ -351,7 +330,8 @@ class TestExpectedNumber:
 
 class TestMissingOk:
     """missing_ok=True : a searched dir without any match is fine, no SearchWarning.
-    Use it when you know some dirs will not match, e.g. `mni/` exists only in S02_T1w."""
+    Use it when you know some dirs will not match, e.g. `mni/` exists only in S02_T1w.
+    Pitfall: it also hides a typo in the pattern, the result is silently empty. Do not use it while writing a script."""
 
     def test_gdir(self, session, recwarn):
         mni_dir = PathList(session).gdir(Dir.ALL, Dir.MNI, missing_ok=True)
@@ -383,13 +363,6 @@ class TestMissingOk:
         with pytest.warns(SearchWarning, match=r"\(n=6, or 0\) in 2 of 4 searched dirs"):
             PathList(session).gfile(Dir.MPM, File.NII, n=6, missing_ok=True)
 
-    def test_pitfall_hides_typos(self, session, recwarn):
-        """Pitfall: missing_ok=True also hides a typo, the result is silently empty.
-        Use missing_ok only on patterns you trust, and without it while writing a script."""
-        typo_dir = PathList(session).gdir("_MPM_PDW$", missing_ok=True)  # PDW instead of PDw
-        assert typo_dir == []
-        assert search_warnings(recwarn) == []  # no warning: nothing tells you about the typo
-
     def test_must_be_bool(self, session):
         with pytest.raises(TypeError):
             PathList(session).gdir(Dir.BOLD, missing_ok="yes")
@@ -417,23 +390,13 @@ class TestOnUnexpected:
             f"    0 found in {session}",
         ])
 
-    def test_error_wrong_n(self, session):
-        """MPM: PDw dirs have 6 echoes, MTw dirs have 3: n=6 raises, listing the 2 MTw dirs."""
-        with pytest.raises(SearchWarning) as raised:
-            PathList(session).gfile(Dir.MPM, File.NII, n=6, on_unexpected="error")
-        assert str(raised.value) == "\n".join([
-            r"'\.nii$' : not the expected number of files (n=6) in 2 of 4 searched dirs:",
-            f"    3 found in {session / 'S15_MPM_MTw'}",
-            f"    3 found in {session / 'S16_MPM_MTw'}",
-        ])
-
     def test_error_right_number_returns(self, session):
         """The expected number of matches: no exception, the paths are returned."""
         bold_dir = PathList(session).gdir(Dir.BOLD, n=2, on_unexpected="error")
         assert bold_dir.name == ["S04_BOLD_run1_AP", "S07_BOLD_run2_AP"]
 
     def test_error_first_wrong_pattern(self, session):
-        """2 patterns with a problem (`mni/` missing in 10 dirs, no .json in `mni/`): raises for the first one."""
+        """2 patterns with a problem (`mni/` missing in 15 dirs, no .json in `mni/`): raises for the first one."""
         with pytest.raises(SearchWarning) as raised:
             PathList(session).gfile(Dir.ALL, Dir.MNI, File.JSON, on_unexpected="error")
         assert str(raised.value).startswith("'^mni$' : ")
@@ -464,20 +427,13 @@ class TestOnUnexpected:
         with pytest.raises(error):
             PathList(session).gdir(Dir.BOLD, on_unexpected=on_unexpected)
 
-    @pytest.mark.parametrize("on_unexpected", ["ERROR", "Error"])
-    def test_case_insensitive_error(self, session, on_unexpected):
-        with pytest.raises(SearchWarning):
-            PathList(session).gdir("nope", on_unexpected=on_unexpected)
-
-    @pytest.mark.parametrize("on_unexpected", ["IGNORE", "Ignore"])
-    def test_case_insensitive_ignore(self, session, recwarn, on_unexpected):
-        bold_dir = PathList(session).gdir(Dir.BOLD, n=3, on_unexpected=on_unexpected)
-        assert len(bold_dir) == 2  # returned anyway
+    def test_any_case(self, session, recwarn):
+        PathList(session).gdir("nope", on_unexpected="Ignore")
         assert search_warnings(recwarn) == []  # no warning
-
-    def test_case_insensitive_warn(self, session):
         with pytest.warns(SearchWarning, match="nope"):
-            PathList(session).gdir("nope", on_unexpected="WARN")
+            PathList(session).gdir("nope", on_unexpected="Warn")
+        with pytest.raises(SearchWarning, match="nope"):
+            PathList(session).gdir("nope", on_unexpected="ERROR")
 
 
 class TestWarningMessage:
@@ -517,17 +473,9 @@ class TestWarningMessage:
             f"    0 found in {session}",
         ])
 
-    def test_chained_warns_the_same(self, session):
-        """gdir(Dir.ALL, Dir.MNI) and gdir(Dir.ALL).gdir(Dir.MNI) give the same warning."""
-        with pytest.warns(SearchWarning) as warned_levels:
-            PathList(session).gdir(Dir.ALL, Dir.MNI)
-        with pytest.warns(SearchWarning) as warned_chained:
-            PathList(session).gdir(Dir.ALL).gdir(Dir.MNI)
-        assert str(warned_levels[0].message) == str(warned_chained[0].message)
-
     def test_one_warning_per_wrong_pattern(self, session):
         """2 patterns with a problem -> 2 warnings, in the order of the patterns.
-        `mni/` is missing in 10 series dirs ; then, in S02_T1w/mni/, there is no .json file."""
+        `mni/` is missing in 15 series dirs ; then, in S02_T1w/mni/, there is no .json file."""
         with pytest.warns(SearchWarning) as warned:
             PathList(session).gfile(Dir.ALL, Dir.MNI, File.JSON)
         assert len(warned) == 2

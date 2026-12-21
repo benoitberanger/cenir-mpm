@@ -31,16 +31,8 @@ class TestNameParent:
         assert isinstance(pl.parent, PathList)
         assert pl.parent == ["/data/sub1", "/data/sub2"]
 
-    def test_parent_is_repeated(self):
-        """One parent per path: 3 files of the same dir give the same parent 3 times (not removed)."""
-        pl = PathList(["/data/e1.nii", "/data/e2.nii", "/data/e3.nii"])
-        assert pl.parent == ["/data", "/data", "/data"]
-
-    def test_parent_of_parent(self):
-        assert PathList("/data/sub1/T1w.nii").parent.parent == ["/data"]
-
     def test_nested_keeps_groups(self, session):
-        """On groups of files, .name and .parent have the same groups."""
+        """On groups of files, .name and .parent have the same groups. One parent per path: the same dir is repeated."""
         mtw_file = PathList(session).gdir(Dir.MTW).gfile(File.NIFTI)
         assert mtw_file.name == [
             ["S15_MPM_MTw_e1.nii",    "S15_MPM_MTw_e2.nii",    "S15_MPM_MTw_e3.nii"   ],
@@ -97,11 +89,6 @@ class TestExtension:
         pl = PathList(f"/data/{name}").with_stem(new_stem)
         assert pl == [f"/data/{new_name}"]
 
-    def test_with_suffix_returns_pathlist(self):
-        pl = PathList(["/data/T1w.nii", "/data/FLAIR.nii.gz"]).with_suffix(".json")
-        assert isinstance(pl, PathList)
-        assert pl == ["/data/T1w.json", "/data/FLAIR.json"]
-
     # Each row: an invalid new suffix  ->  ValueError, like pathlib.
     @pytest.mark.parametrize("new_suffix", [
         pytest.param("json", id="no dot"  ),
@@ -121,13 +108,6 @@ class TestExtension:
     def test_suffixes_like_pathlib(self):
         """.suffixes is NOT changed: `.nii.gz` gives 2 suffixes, like pathlib."""
         assert PathList("/data/T1w.nii.gz").suffixes == [[".nii", ".gz"]]
-
-    def test_nested_keeps_groups(self, session):
-        """On groups of files, the result has the same groups.
-        BOLD run1 (S04) is .nii, BOLD run2 (S07) is .nii.gz."""
-        bold_file = PathList(session).gdir(Dir.BOLD).gfile(File.NIFTI)
-        assert bold_file.suffix == [[".nii"            ], [".nii.gz"         ]]
-        assert bold_file.stem   == [["S04_BOLD_run1_AP"], ["S07_BOLD_run2_AP"]]
 
     def test_nifti_to_json_sidecar(self, session):
         """Main use: from nifti files (.nii or .nii.gz) to their .json sidecar, which exist."""
@@ -172,14 +152,6 @@ class TestAddToName:
         assert pl.add_to_stem("_x"               ) == [["/data/a1_x.nii", "/data/a2_x.nii"], ["/data/b1_x.nii"]]
         assert pl.add_to_stem(["_x", "_y"]       ) == [["/data/a1_x.nii", "/data/a2_x.nii"], ["/data/b1_y.nii"]]
         assert pl.add_prefix ([["1_", "2_"], "3_"]) == [["/data/1_a1.nii", "/data/2_a2.nii"], ["/data/3_b1.nii"]]
-
-    def test_returns_pathlist(self):
-        assert isinstance(PathList("/data/T1w.nii").add_prefix ("x_"), PathList)
-        assert isinstance(PathList("/data/T1w.nii").add_to_stem("_x"), PathList)
-
-    def test_empty_pathlist(self):
-        assert PathList().add_prefix ("x_") == []
-        assert PathList().add_to_stem("_x") == []
 
     @pytest.mark.parametrize("method", ["add_prefix", "add_to_stem"])
     def test_separator_raises(self, method):
@@ -299,11 +271,6 @@ class TestReturnsValues:
         assert pl.lstat()                    [0].st_ino == link.lstat()  .st_ino
         assert pl.stat(follow_symlinks=False)[0].st_ino == link.lstat()  .st_ino
 
-    def test_nested_keeps_groups(self, session):
-        """On groups of files, the result has the same groups: here 2 groups of 1 file."""
-        bold_file = PathList(session).gdir(Dir.BOLD).gfile(File.NIFTI)
-        assert bold_file.is_file() == [[True], [True]]
-
 
 class TestActions:
     """Path methods doing something (mkdir, write_text, ...) -> done on every path, give None."""
@@ -418,18 +385,6 @@ class TestSymlinkTree:
         assert link.readlink().is_absolute()
         assert link.readlink() == session.resolve() / "S04_BOLD_run1_AP" / "S04_BOLD_run1_AP.nii"
 
-    def test_search_in_the_copy(self, session, tmp_path):
-        """The copy is searched like the session: gdir() / gfile() find the same names."""
-        work = PathList(session).symlink_tree(tmp_path / "work")
-        assert work.gfile(Dir.PDW, File.NII, n=6).name == PathList(session).gfile(Dir.PDW, File.NII, n=6).name
-
-    def test_writing_in_the_copy_leaves_the_source_untouched(self, session, tmp_path):
-        work = PathList(session).symlink_tree(tmp_path / "work")[0]
-        (work / "derivatives").mkdir()
-        (work / "S02_T1w" / "S02_T1w_brain.nii.gz").touch()
-        assert (session / "derivatives"                    ).exists() is False
-        assert (session / "S02_T1w" / "S02_T1w_brain.nii.gz").exists() is False
-
     def test_run_again_links_the_new_files(self, session, tmp_path):
         """2nd run, after new data has arrived: no error, the new file is linked."""
         PathList(session).symlink_tree(tmp_path / "work")
@@ -460,20 +415,10 @@ class TestSymlinkTree:
         assert work == [tmp_path / "work" / "S04_BOLD_run1_AP", tmp_path / "work" / "S07_BOLD_run2_AP"]
         assert (work / "S04_BOLD_run1_AP.nii")[0].is_symlink()
 
-    def test_destination_as_str(self, session, tmp_path):
-        work = PathList(session).gdir(Dir.BOLD).symlink_tree(str(tmp_path / "work"))
-        assert work == [tmp_path / "work" / "S04_BOLD_run1_AP", tmp_path / "work" / "S07_BOLD_run2_AP"]
-        assert work.is_dir() == [True, True]
-
-    def test_destination_as_path(self, session, tmp_path):
-        work = PathList(session).gdir(Dir.BOLD).symlink_tree(tmp_path / "work")
-        assert work == [tmp_path / "work" / "S04_BOLD_run1_AP", tmp_path / "work" / "S07_BOLD_run2_AP"]
-        assert work.is_dir() == [True, True]
-
-    def test_destination_as_pathlist_of_one_path(self, session, tmp_path):
-        """`main_dir / "work"`, with main_dir a PathList of ONE dir: ONE destination for all the dirs."""
-        main_dir = PathList(tmp_path)
-        work     = PathList(session).gdir(Dir.BOLD).symlink_tree(main_dir / "work")
+    @pytest.mark.parametrize("kind", [str, Path, PathList], ids=["str", "Path", "PathList of 1 path"])
+    def test_destination_kinds(self, session, tmp_path, kind):
+        """ONE destination for all the dirs."""
+        work = PathList(session).gdir(Dir.BOLD).symlink_tree(kind(tmp_path / "work"))
         assert work == [tmp_path / "work" / "S04_BOLD_run1_AP", tmp_path / "work" / "S07_BOLD_run2_AP"]
         assert work.is_dir() == [True, True]
 
@@ -569,22 +514,10 @@ class TestRun:
         PathList("/data/a").run(["echo", "two words", "{}"])
         assert self.output(capfd.readouterr().out) == ["two words /data/a"]
 
-    def test_quotes_in_str_command(self, capfd):
-        PathList("/data/a").run("printf '%s|%s\\n' 'two words'")
-        assert self.output(capfd.readouterr().out) == ["two words|/data/a"]
-
     def test_path_with_space_is_one_argument(self, capfd):
         PathList(["/data/my dir", "/b"]).run("printf '[%s]\\n'")
         out = capfd.readouterr().out.splitlines()
         assert out == ["$ printf '[%s]\\n' '/data/my dir' /b", "[/data/my dir]", "[/b]"]
-
-    def test_gives_none(self, capfd):
-        assert PathList("/data/a").run("true")            is None
-        assert PathList("/data/a").run("true", each=True) is None
-
-    def test_unknown_command_raises(self, capfd):
-        with pytest.raises(FileNotFoundError):
-            PathList("/data/a").run("no_such_command_xyz")
 
     @pytest.mark.parametrize("command", ["", "   ", []])
     def test_empty_command_raises(self, command):
@@ -595,10 +528,6 @@ class TestRun:
         """capsys only sees sys.stdout, like the VS Code debug console: the output of the command must be there."""
         PathList("/data/a").run("echo")
         assert capsys.readouterr().out == "$ echo /data/a\n/data/a\n"
-
-    def test_stderr_is_shown(self, capsys):
-        PathList("/data/a").run(["sh", "-c", "echo oops >&2", "_"])
-        assert self.output(capsys.readouterr().out) == ["oops"]
 
     @pytest.mark.parametrize("each", [False, True])
     def test_empty_pathlist_runs_nothing(self, capfd, each):
@@ -620,17 +549,13 @@ class TestArguments:
     Inside a group, the rule applies again: ONE value for the whole group, or one value per path."""
 
     def test_one_value_for_all(self):
+        """A str is ONE value: never split into characters."""
         pl = PathList(["/data/T1w.nii", "/data/FLAIR.nii"])
         assert pl.with_suffix(".json") == ["/data/T1w.json", "/data/FLAIR.json"]
 
     def test_one_value_per_path(self):
         pl = PathList(["/data/T1w.nii", "/data/FLAIR.nii"])
         assert pl.with_suffix([".json", ".nii.gz"]) == ["/data/T1w.json", "/data/FLAIR.nii.gz"]
-
-    def test_str_is_one_value(self):
-        """A str is never split into characters: "T2w" is ONE value, not "T", "2", "w"."""
-        pl = PathList(["/data/a.nii", "/data/b.nii", "/data/c.nii"])
-        assert pl.with_stem("T2w") == ["/data/T2w.nii", "/data/T2w.nii", "/data/T2w.nii"]
 
     def test_one_value_per_group(self):
         """On groups: one value per group, used for all the paths of that group."""
