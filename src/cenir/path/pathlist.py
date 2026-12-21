@@ -702,8 +702,9 @@ class PathList(MutableSequence[Item]):
         return f"{type(self).__name__}({helpers.as_strings(self)!r})"
 
     def __str__(self) -> str:
-        """The paths, with a space between them (groups removed): to write a command as an f-string, f"ls -l {files}"."""
-        return " ".join(str(path) for path in self.paths())
+        """The paths, with a space between them (groups removed): to write a command as an f-string, f"ls -l {files}".
+        A path with a space is quoted, '/data/my dir/mag.nii': it stays ONE argument. For the path itself: files[0]."""
+        return shlex.join(str(path) for path in self.paths())
 
     # --- List behaviour: MutableSequence methods, and str -> Path conversion for lookups ----------
 

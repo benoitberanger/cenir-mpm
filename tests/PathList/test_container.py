@@ -1,4 +1,5 @@
 """PathList as a container: a list of Path (creation, conversion, comparison, indexing, groups, display)."""
+import shlex
 from pathlib import Path
 
 import pytest
@@ -196,6 +197,17 @@ class TestDisplay:
     def test_str(self, paths, text):
         """The text in an f-string: the paths, with a space between them."""
         assert f"{PathList(paths)}" == text
+
+    def test_str_with_a_space(self):
+        """In an f-string command, each path stays in ONE argument, even inside a word."""
+        mag    = PathList("/data/my dir/mag.nii")
+        target = PathList("/data/dir1/target.nii")
+        assert f"{mag}" == "'/data/my dir/mag.nii'"
+        assert shlex.split(f"tool --input {mag} --metric MI[{target},{mag},1]") == [
+            "tool",
+            "--input" , "/data/my dir/mag.nii",
+            "--metric", "MI[/data/dir1/target.nii,/data/my dir/mag.nii,1]",
+        ]
 
     def test_tree(self, session, capsys):
         """tree() prints all paths like the `tree` command, from their common parent dir, with its summary line."""

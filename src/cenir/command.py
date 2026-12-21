@@ -34,8 +34,8 @@ def run_command(args         : str | list[str]         ,
         a list, each item is ONE argument     : ["ls", "-l", "/data"]
         one command line, a str or an f-string: "ls -l /data", f"ls -l {data_dir}"
                                                 split like a shell does, quotes respected: "echo 'a b'" -> 2 arguments
-    Careful with an f-string: a value with spaces (the path /data/my dir) is split into 2 arguments.
-    Quote it, f"ls -l {shlex.quote(str(path))}", or give a list.
+    Careful with a str or a Path in an f-string: with spaces (/data/my dir), it is split into 2 arguments.
+    Quote it, f"ls -l {shlex.quote(str(path))}", or give a list. A PathList does it itself: f"ls -l {files}".
     Still no shell, even with a str: no pipes |, no *, no $VAR, no &&.
     log_file: also written there (the command line and the output). A file that exists is written again (see cenir.log).
     print_command: False -> only the output is printed, not the command line (a Workflow shows it itself).
