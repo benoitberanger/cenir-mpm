@@ -114,7 +114,7 @@ class TestSteps:
         assert shlex.split(step.command) == [
             "antsRegistration",
             "--dimensionality"             , "3",
-            "--random-seed"                , "1",
+            "--random-seed"                , "42",
             "--output"                     , f"[{work}/b1map_mag_to_target_,{work}/b1map_1_mag_registered.nii]",
             "--collapse-output-transforms" , "1",
             "--interpolation"              , "Linear",
@@ -280,7 +280,7 @@ class TestDisplay:
             "interpolation: Linear",
             "",
             "[1] register : to do",
-            f"    antsRegistration --dimensionality 3 --random-seed 1 --output '[{work}/b1map_mag_to_target_,{work}/b1map_1_mag_registered.nii]' "
+            f"    antsRegistration --dimensionality 3 --random-seed 42 --output '[{work}/b1map_mag_to_target_,{work}/b1map_1_mag_registered.nii]' "
             "--collapse-output-transforms 1 --interpolation Linear --winsorize-image-intensities '[0.005,0.995]' "
             "--use-histogram-matching 0 --transform 'Rigid[0.1]' --metric 'MI[/data/dir3/target.nii,/data/dir1/mag.nii,1,32,Regular,0.25]' "
             "--convergence '[500x250x100,1e-6,10]' --shrink-factors 4x2x1 --smoothing-sigmas 2x1x0vox",

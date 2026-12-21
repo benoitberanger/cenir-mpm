@@ -102,7 +102,7 @@ class B1mapPreprocessing(Workflow):
     def steps(self) -> list[Step]:
         """The 4 steps, in order: their command lines, inputs and outputs. Nothing is run."""
         return [
-            # random-seed: for reproduciblility
+            # random-seed: for reproducibility
             CommandStep(name    = "register",
                         command = f"""
                             antsRegistration
