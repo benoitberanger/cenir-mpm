@@ -85,11 +85,10 @@ class Workflow(ABC):
     NAME : ClassVar[str]                  = ""  # e.g. "b1map": the start of the log files, and of the printed lines
     TOOLS: ClassVar[dict[str, list[str]]] = {}  # the commands of the CommandSteps: {package: [command, ...]}, checked by run()
 
-    def __init__(self, work_dir: str | os.PathLike[str] | PathList) -> None:
+    def __init__(self, work_dir: str | os.PathLike[str]) -> None:
         if not self.NAME:
             raise TypeError(f"{type(self).__name__}.NAME is not set: it names the log files of the steps")
-        self._work_dir: Path     = PathList(work_dir).single("work_dir")  # must be ONE dir. For the code of this class
-        self.work_dir : PathList = PathList(self._work_dir)               # for the user and the subclasses: self.work_dir / "a.nii"
+        self.work_dir: PathList = PathList(work_dir).check_single("work_dir")  # must be ONE dir
 
     @abstractmethod
     def steps(self) -> list[Step]:
@@ -102,8 +101,8 @@ class Workflow(ABC):
 
     @logged
     def run(self,
-            log_file       : str | Path | None = None,
-            redo_next_steps: bool              = False,
+            log_file       : str | os.PathLike[str] | None = None,
+            redo_next_steps: bool                          = False,
             ) -> None:
         """Runs the steps 'to do', in the order of steps(). Shows one line per step, the details are in its log (see Workflow).
 
@@ -146,7 +145,7 @@ class Workflow(ABC):
             raise FileNotFoundError("input not found, and written by no step before:\n  " + "\n  ".join(missing))
 
         # run
-        print(f"{self.NAME}: work_dir is {self._work_dir}", flush=True)
+        print(f"{self.NAME}: work_dir is {self.work_dir}", flush=True)
         width = max((len(name) for name in names), default=0)  # to align the messages
         for step in steps:
             title = f"{self.NAME} {step.name:<{width}}"
@@ -154,7 +153,7 @@ class Workflow(ABC):
                 print(f"{title}: already done -> {_names(step.outputs)}", flush=True)
                 continue
             print(f"{title}: running -> {_names(step.outputs)}", flush=True)
-            step_log = self._work_dir / ".workflow" / f"{self.NAME}_{step.name}.log"
+            step_log = self.work_dir / ".workflow" / f"{self.NAME}_{step.name}.log"
             try:
                 with log_to(step_log, terminal=False):  # a new log, written as it comes: also there if the step fails
                     print(LOG_START.format(command=step.description(), timestamp=datetime.now().isoformat(timespec="seconds")), end="")
@@ -177,11 +176,11 @@ class Workflow(ABC):
         print(f"{self.NAME}: all done", flush=True)
 
     def __repr__(self) -> str:
-        return f"{type(self).__name__}(work_dir: {self._work_dir})"
+        return f"{type(self).__name__}(work_dir: {self.work_dir})"
 
     def header(self) -> list[str]:
         """The first lines of structure(): the class name and work_dir. A workflow can show more (its inputs, settings)."""
-        return [type(self).__name__, f"work_dir: {self._work_dir}"]
+        return [type(self).__name__, f"work_dir: {self.work_dir}"]
 
     def structure(self) -> str:
         """header(), then each step: what run() will do with it, its command line (or function call), its inputs, its outputs.

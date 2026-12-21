@@ -27,6 +27,7 @@ import contextlib
 import functools
 import inspect
 import io
+import os
 import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -39,7 +40,7 @@ R = TypeVar("R")
 
 
 @contextlib.contextmanager
-def log_to(path    : str | Path,
+def log_to(path    : str | os.PathLike[str],
            append  : bool = False,
            terminal: bool = True,
            ) -> Iterator[None]:

@@ -34,7 +34,7 @@ __all__ = ["PathList", "Item"]  # public API ; the rest is internal
 
 T = TypeVar("T")  # placeholder for "any type", used by OneOrEach below
 
-PathInput: TypeAlias = Union[str, os.PathLike[str], "PathList", Iterable[Any]]  # one path, or several (nested = groups)
+PathInput: TypeAlias = Union[str, os.PathLike[str], Iterable[Any]]              # one path, or several (nested = groups)
 Item     : TypeAlias = Union[Path, "PathList"]                                  # an item of a PathList: a path, or a group
 Regex    : TypeAlias = Union[str, re.Pattern[str]]                              # a regex, as str or compiled
 Pattern  : TypeAlias = Union[Regex, Iterable[Regex]]                            # a regex, or several: matched with OR
@@ -318,15 +318,17 @@ class PathList(MutableSequence[Item]):
                       symlink_to()  hardlink_to()  rename()  replace()  (rename/replace give the new paths)
                       symlink_tree()                                   (not in Path: copy of a dir tree, one link per file)
                       run()                                            (not in Path: a Linux command on all the paths)
-      show, count     print()  structure()  tree()  count  flatten()  paths()  single()  common_dir()  len()
+      show, count     print()  structure()  tree()  count  flatten()  paths()  check_single()  common_dir()  len()
       list            append()  insert()  extend()  pop()  remove()  clear()  reverse()  sort()  copy()  index()
                       +  +=  ==  in  pl[i]  pl[i:j]  del pl[i]
 
     Differences with a Path:
       - even with ONE path, the result is a list:  PathList("/data/T1w.nii").name  ->  ['T1w.nii']
         For ONE Path, take an item: pl[0].name  ->  'T1w.nii'
-      - a PathList is not a path: open(pl), Path(pl), nibabel.load(pl) fail.
-        Give them one path, pl[0], or loop: `for path in pl: ...`
+      - open(pl), Path(pl), nibabel.load(pl) work with ONE path only, else TypeError.
+        With several paths, give them one, pl[0], or loop: `for path in pl: ...`
+      - Path("/data") / pl gives a Path when pl has ONE path (Python does it, not PathList).
+        To always have a PathList: PathList("/data") / pl
       - no open(), cwd(), home():  use pl[0].open(), Path.cwd(), Path.home()
       - .glob() .rglob() .iterdir() give the paths sorted, one group per path (Path gives them in any order)
       - .parent gives one parent per path: files of the same folder give the same folder several times
@@ -493,7 +495,7 @@ class PathList(MutableSequence[Item]):
         return helpers.apply_path(self, lambda path, text: path.with_name(helpers.stem(path) + text + helpers.suffix(path)), text)
 
     # Not in Path: copy a dir tree, with one symlink per file -> PathList of the new dirs
-    def symlink_tree(self, destination: str | os.PathLike[str] | PathList) -> Self:
+    def symlink_tree(self, destination: str | os.PathLike[str]) -> Self:
         """Copies every dir in `destination` (ONE dir for all), with all its subdirs, but with a symlink instead of each file.
         A working copy of the data: write your new dirs and files in it, the original data is never copied nor touched.
         Gives the new dirs: `destination / name of the dir`, with the same groups.
@@ -517,7 +519,7 @@ class PathList(MutableSequence[Item]):
         - several destinations -> ValueError ; a destination inside the dir it copies -> ValueError
         - a file instead of a dir -> NotADirectoryError
         - NB: writing INTO a linked file writes into the original. Write new files, next to the links."""
-        parent    = PathList(destination).single("symlink_tree() destination")  # str / Path / PathList of ONE path
+        parent    = Path(PathList(destination).check_single("symlink_tree() destination"))  # a Path: parent / path.name must be ONE path
         new_root  = helpers.apply_path(self, lambda path: parent / path.name)
         times     = Counter(new_root.flatten())  # how many times each new dir is given
         repeated  = [str(path) for path, n in times.items() if n > 1]
@@ -634,11 +636,11 @@ class PathList(MutableSequence[Item]):
         Path.stat() ...). flatten() gives the same paths as a PathList."""
         return helpers.flatten(self)
 
-    def single(self, name: str = "") -> Path:
-        r"""The single path of the PathList (groups do not matter), e.g. the result of a search that must find exactly 1 file.
+    def check_single(self, name: str = "") -> Self:
+        r"""Checks that there is exactly 1 path (groups do not matter), and gives a PathList of this path, without group.
         ValueError for 0 or several paths, with what was found. `name`: put at the start of the message, to say which one.
 
-            target = session.gdir(r"_mt0_.*_c9$").gfile(r"_e1\.nii$").single("target")
+            target = session.gdir(r"_mt0_.*_c9$").gfile(r"_e1\.nii$").check_single("target")
             # ValueError: target: expected 1 path, got 0 (nothing found?):
             # PathList: empty
         """
@@ -647,7 +649,7 @@ class PathList(MutableSequence[Item]):
             start = f"{name}: " if name else ""
             hint  = "nothing found?" if len(paths) == 0 else "search too broad?"
             raise ValueError(f"{start}expected 1 path, got {len(paths)} ({hint}):\n{self.structure()}")
-        return paths[0]
+        return type(self)(paths[0])
 
     def common_dir(self) -> Path | None:
         """The deepest dir that contains all the paths (groups do not matter): the `root` shown by structure() and tree().
@@ -705,6 +707,13 @@ class PathList(MutableSequence[Item]):
         """The paths, with a space between them (groups removed): to write a command as an f-string, f"ls -l {files}".
         A path with a space is quoted, '/data/my dir/mag.nii': it stays ONE argument. For the path itself: files[0]."""
         return shlex.join(str(path) for path in self.paths())
+
+    def __fspath__(self) -> str:
+        """With 1 path, a PathList can be used as a path: open(files), Path(files), nibabel.load(files).
+        TypeError for 0 or several paths (a TypeError, so that Path / PathList of several names still gives a PathList)."""
+        if self.count != 1:
+            raise TypeError(f"a PathList can be used as a path only with 1 path, got {self.count}")
+        return str(self.paths()[0])  # not str(self): no quotes here
 
     # --- List behaviour: MutableSequence methods, and str -> Path conversion for lookups ----------
 

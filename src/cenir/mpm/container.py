@@ -118,8 +118,9 @@ class MagPhaseContainer(Generic[T]):
         magnitudes: list[tuple[float, Path]] = []
         phases    : list[tuple[float, Path]] = []
         for path in paths:
-            sidecar    = PathList(path).with_suffix(".json").single()  # dcm2niix JSON sidecar ; PathList: `.nii.gz` is ONE extension
-            info       = json.loads(sidecar.read_text())
+            sidecar = PathList(path).with_suffix(".json")  # dcm2niix JSON sidecar ; PathList: `.nii.gz` is ONE extension
+            with open(sidecar) as stream:
+                info = json.load(stream)
             image_type = info["ImageType"][2]  # 'M' magnitude, 'P' phase: ImageType = ["ORIGINAL", "PRIMARY", "M", "ND"]
             echo_time  = info["EchoTime"]      # seconds
             if   image_type == "M": magnitudes.append((echo_time, path))
@@ -295,14 +296,14 @@ class B1mapContainer:
           - `mag` and `field` are the same file"""
 
         # exactly ONE file in each search
-        mag_path   = mag  .single("mag"  )
-        field_path = field.single("field")
+        mag   = mag  .check_single("mag"  )
+        field = field.check_single("field")
 
         # 2 different files
-        if mag_path == field_path:
-            raise ValueError(f"mag and field are the same file: {mag_path}")
+        if mag == field:
+            raise ValueError(f"mag and field are the same file: {mag}")
 
-        return B1mapContainer(mag=PathList(mag_path), field=PathList(field_path))
+        return B1mapContainer(mag=mag, field=field)
 
 
 ###############################################################################

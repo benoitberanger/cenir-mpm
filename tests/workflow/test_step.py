@@ -141,7 +141,7 @@ def make_python_step(output: PathList) -> PythonStep:
 
 
 def write_text(output: PathList, text: str, repeat: int = 1) -> None:
-    Path(output[0]).write_text(text * repeat)
+    Path(output).write_text(text * repeat)
 
 
 def do_nothing() -> None:

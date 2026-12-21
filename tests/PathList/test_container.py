@@ -123,33 +123,59 @@ class TestNesting:
         assert PathList().paths() == []
 
 
-class TestSingle:
-    """single(): the single path of a PathList, or a ValueError that shows what was found."""
+class TestCheckSingle:
+    """check_single(): a PathList of exactly 1 path, or a ValueError that shows what was found."""
 
     def test_one_path(self):
-        assert PathList("/data/dir1/mag.nii").single() == Path("/data/dir1/mag.nii")
+        assert PathList("/data/dir1/mag.nii").check_single() == ["/data/dir1/mag.nii"]
 
     def test_one_path_in_a_group(self):
-        """The groups do not matter."""
-        assert PathList([["/data/dir1/mag.nii"]]).single() == Path("/data/dir1/mag.nii")
+        """The groups do not matter: the result has no group."""
+        assert PathList([["/data/dir1/mag.nii"]]).check_single() == ["/data/dir1/mag.nii"]
 
-    def test_gives_a_path(self):
-        assert isinstance(PathList("/data/dir1/mag.nii").single(), Path)
+    def test_gives_a_pathlist(self):
+        assert isinstance(PathList("/data/dir1/mag.nii").check_single(), PathList)
 
     def test_no_path_raises(self):
         with pytest.raises(ValueError, match=r"^expected 1 path, got 0 \(nothing found\?\):\nPathList: empty$"):
-            PathList().single()
+            PathList().check_single()
 
     def test_2_paths_raises(self):
         """The message lists the paths found."""
         with pytest.raises(ValueError, match=r"^expected 1 path, got 2 \(search too broad\?\):") as error:
-            PathList(["/data/dir1/mag.nii", "/data/dir2/mag.nii"]).single()
+            PathList(["/data/dir1/mag.nii", "/data/dir2/mag.nii"]).check_single()
         assert "dir1" in str(error.value)
         assert "dir2" in str(error.value)
 
     def test_name_starts_the_message(self):
         with pytest.raises(ValueError, match=r"^target: expected 1 path, got 0"):
-            PathList().single("target")
+            PathList().check_single("target")
+
+
+class TestUsedAsAPath:
+    """A PathList of 1 path works where a path is expected (os.PathLike)."""
+
+    def test_open_and_path(self, tmp_path):
+        """Also with a space in the path: no quotes, unlike in an f-string."""
+        file = tmp_path / "my file.txt"
+        file.write_text("hello")
+        with open(PathList(file)) as stream:
+            assert stream.read() == "hello"
+        assert Path(PathList(file)) == file
+
+    @pytest.mark.parametrize("paths", [[], ["/data/dir1/mag.nii", "/data/dir2/mag.nii"]], ids=["0 path", "2 paths"])
+    def test_not_1_path_raises(self, paths):
+        with pytest.raises(TypeError, match=f"only with 1 path, got {len(paths)}"):
+            open(PathList(paths))
+
+    def test_path_slash_pathlist(self):
+        """1 name: Python gives a Path. Several names: a PathList."""
+        one_name  = Path("/data") / PathList("dir1")
+        two_names = Path("/data") / PathList(["dir1", "dir2"])
+        assert isinstance(one_name , Path    )
+        assert isinstance(two_names, PathList)
+        assert one_name  == Path("/data/dir1")
+        assert two_names == ["/data/dir1", "/data/dir2"]
 
 
 class TestCommonDir:

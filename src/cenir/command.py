@@ -8,9 +8,9 @@ Used by PathList.run and CommandStep.
 
 from __future__ import annotations
 
+import os
 import shlex
 import subprocess
-from pathlib import Path
 from typing import NamedTuple
 
 from cenir.log import logged
@@ -25,9 +25,9 @@ class RunResult(NamedTuple):
 
 
 @logged
-def run_command(args         : str | list[str]         ,
-                log_file     : str | Path | None = None,
-                print_command: bool              = True,
+def run_command(args         : str | list[str]                     ,
+                log_file     : str | os.PathLike[str] | None = None,
+                print_command: bool                          = True,
                 ) -> RunResult:
     """Runs ONE command, without a shell. Gives its exit code and its log.
     `args` is either:

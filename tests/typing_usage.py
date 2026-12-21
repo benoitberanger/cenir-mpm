@@ -34,10 +34,10 @@ assert_type(mpm_file.parents              , PathList)
 assert_type(mpm_dir.glob("*.nii")         , PathList)
 assert_type(mpm_dir / "anat"              , PathList)
 assert_type("/data" / PathList("sub1")    , PathList)
-assert_type(Path("/data") / PathList("sub1"), PathList)
+assert_type(Path("/data") / PathList("sub1"), Path)  # 1 name: Python gives a Path, not a PathList
 assert_type(mpm_file.flatten()            , PathList)
 assert_type(mpm_file.paths()              , list[Path])
-assert_type(mpm_file.single()             , Path)
+assert_type(mpm_file.check_single()       , PathList)
 assert_type(mpm_file.common_dir()         , Path | None)
 assert_type(mpm_file[0:2]                 , PathList)
 
@@ -170,6 +170,7 @@ assert_type(run_command(["ls"]).log                 , str)
 assert_type(run_command("ls -l")                    , RunResult)
 assert_type(run_command("ls", log_file="/work/a.log") , RunResult)
 assert_type(mean.run(log_file="/work/a.log")        , None)
+assert_type(mean.run(log_file=session / "a.log")    , None)  # a PathList too
 with log_to("/work/a.log"):
     pass
 run_command("ls", log_file=3)                                                          # type: ignore[arg-type]  # a path, not an int

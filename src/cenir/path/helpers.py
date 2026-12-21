@@ -35,16 +35,20 @@ P = TypeVar("P", bound="PathList")  # a PathList, or a subclass of it: the resul
 def to_item(like: PathList, item: Any) -> Item:
     """str / PathLike -> Path ; other iterable (a PathList too: it is copied) -> nested PathList.
     The groups are of the same type as `like` (the PathList receiving the item)."""
-    if isinstance(item, Path)              : return item
-    if isinstance(item, (str, os.PathLike)): return Path(item)
-    if isinstance(item, Iterable)          : return type(like)(item)  # a new PathList: a group is never shared by 2 PathLists
+    if isinstance(item, Path)    : return item
+    if _is_one_path(item)        : return Path(item)
+    if isinstance(item, Iterable): return type(like)(item)  # a new PathList: a group is never shared by 2 PathLists
     raise TypeError(f"PathList items must be str, PathLike or iterable of them, not {type(item).__name__}")
 
 def to_items(like: PathList, items: Any) -> list[Item]:
     """A single str / PathLike counts as ONE path (never iterated character by character)."""
-    if isinstance(items, (str, os.PathLike)):
+    if _is_one_path(items):
         return [to_item(like, items)]
     return [to_item(like, item) for item in items]
+
+def _is_one_path(value: Any) -> bool:
+    """A str or a PathLike, e.g. a Path. Not a PathList: it is a PathLike too, but Iterable."""
+    return isinstance(value, str) or (isinstance(value, os.PathLike) and not isinstance(value, Iterable))
 
 
 # --- Search: gdir() / gfile() ---------------------------------------------------------------------
@@ -222,8 +226,8 @@ def _split(value: Any, n: int) -> list[Any]:
     return values
 
 def _is_one_value(value: Any) -> bool:
-    """str / bytes / PathLike are iterable, but count as ONE value (never split into characters)."""
-    return isinstance(value, (str, bytes, bytearray, os.PathLike)) or not isinstance(value, Iterable)
+    """str / bytes are iterable, but count as ONE value (never split into characters)."""
+    return isinstance(value, (str, bytes, bytearray)) or not isinstance(value, Iterable)
 
 
 # --- .nii.gz is ONE extension: .suffix .stem .with_suffix() .with_stem() .add_to_stem() ------------

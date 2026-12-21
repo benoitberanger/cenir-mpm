@@ -67,7 +67,7 @@ class B1mapPreprocessing(Workflow):
     def __init__(self,
                  b1map        : B1mapContainer,
                  target       : PathList,
-                 work_dir     : str | os.PathLike[str] | PathList,
+                 work_dir     : str | os.PathLike[str],
                  scale        : float,
                  sigma        : float = 8.0,
                  interpolation: str   = "Linear",
@@ -77,9 +77,9 @@ class B1mapPreprocessing(Workflow):
         if sigma <= 0: raise ValueError(f"sigma must be > 0 (mm), got {sigma}")
 
         # inputs: ONE file each
-        self.mag   : PathList = PathList(b1map.mag  .single("b1map.mag"  ))
-        self.field : PathList = PathList(b1map.field.single("b1map.field"))
-        self.target: PathList = PathList(target     .single("target"     ))
+        self.mag   : PathList = b1map.mag  .check_single("b1map.mag"  )
+        self.field : PathList = b1map.field.check_single("b1map.field")
+        self.target: PathList = target     .check_single("target"     )
 
         # settings
         self.scale        : float = scale

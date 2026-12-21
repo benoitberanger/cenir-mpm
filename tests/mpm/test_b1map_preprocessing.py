@@ -343,14 +343,14 @@ def test_real_ants(tmp_path):
     b1prep = B1mapPreprocessing(b1map=b1map, target=PathList(tmp_path / "target.nii"), work_dir=tmp_path / "work", scale=1/1000, sigma=4)
     b1prep.run()
 
-    result = nib.load(b1prep.result[0])
+    result = nib.load(b1prep.result)
     assert result.shape == target_data.shape
     np.testing.assert_allclose(result.affine, target_affine)
     center = np.asarray(result.dataobj)[16:32, 16:32, 12:28]
     np.testing.assert_allclose(center, 1.0, atol=0.01)
 
     # the 4 mm shift is corrected. Only resliced (no registration): correlation ~0.80, head overlap ~0.78 ; registered: ~0.96 and ~0.95
-    registered = np.asarray(nib.load(b1prep.mag_registered[0]).dataobj).ravel()
+    registered = np.asarray(nib.load(b1prep.mag_registered).dataobj).ravel()
     head       = target_data.ravel() > 500
     assert np.corrcoef(registered, target_data.ravel())[0, 1] > 0.9
     assert np.mean(registered[head] > 500)                    > 0.9  # the head of the magnitude is on the head of the target

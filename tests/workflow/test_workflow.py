@@ -549,7 +549,7 @@ def bash_step(script: str, output: Path) -> CommandStep:
 
 def print_and_write(output: PathList) -> None:
     print("hello")
-    Path(output[0]).write_text("hello")
+    Path(output).write_text("hello")
 
 
 def print_and_raise() -> None:
@@ -596,7 +596,7 @@ def wrap_inputs(name: str, label: str, inputs: PathList, output: PathList, fail:
     if fail:
         raise ValueError(f"{name} failed")
     texts = " ".join(Path(path).read_text() for path in inputs.flatten())
-    Path(output[0]).write_text(f"{label}({texts})")
+    Path(output).write_text(f"{label}({texts})")
 
 
 def do_nothing() -> None:
