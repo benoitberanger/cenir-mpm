@@ -47,7 +47,7 @@ class TestCommandStep:
         assert result.log == "hello world\n"
 
     def test_execute_failure_gives_the_exit_code(self):
-        """A failure does not raise here: the Workflow decides (Workflow.check_result)."""
+        """A failure does not raise here: check_result() decides."""
         step = CommandStep(name="step", command=["bash", "-c", "echo oops; exit 2"], inputs=PathList(), outputs=PathList())
         assert step.execute() == RunResult(exit_code=2, log="oops\n")
 

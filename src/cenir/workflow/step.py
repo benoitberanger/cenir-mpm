@@ -13,7 +13,7 @@ read (inputs) and the files they write (outputs).
                 outputs  = PathList(work / "4D.nii"))
 
 A step whose outputs all exist is done: it does not run again (see Workflow).
-execute() gives back the exit code and the log (RunResult): the Workflow decides if it is a failure (check_result).
+execute() gives back the exit code and the log (RunResult): check_result() decides if it is a failure.
 """
 
 from __future__ import annotations
@@ -50,7 +50,17 @@ class Step(ABC):
     @abstractmethod
     def execute(self) -> RunResult:
         """Does the work: prints its output, writes the output files, gives back the exit code and the log.
-        A failure of the tool does not raise here: the Workflow decides what is a failure (Workflow.check_result)."""
+        A failure of the tool does not raise here: check_result() decides what is a failure."""
+
+    @abstractmethod
+    def check_result(self, result: RunResult) -> None:
+        """Decides if the step failed, from its exit code and its log: raise an error to say so, the next steps do not run.
+        Called by Workflow.run() after execute(). In all cases, run() stops if an output is not written.
+
+        e.g. in a subclass:
+            def check_result(self, result: RunResult) -> None:
+                if result.exit_code != 0:
+                    raise RuntimeError(f"{self.name}: exit code {result.exit_code}")"""
 
     def is_done(self) -> bool:
         """True when all its outputs exist: Workflow.run() skips it."""
@@ -74,6 +84,17 @@ class CommandStep(Step):
         """Runs the command: prints its output (stdout and stderr) as it comes (see run_command).
         Gives its exit code and its log, even when it failed (exit code not 0)."""
         return run_command(self.command, print_command=False)  # the Workflow shows it
+
+    def check_result(self, result: RunResult) -> None:
+        """Default: nothing is checked, even if the exit code is not 0.
+
+        Override it in a subclass to be stricter:
+            class SmoothStep(CommandStep):
+                def check_result(self, result: RunResult) -> None:
+                    if result.exit_code != 0:
+                        raise RuntimeError(f"{self.name}: exit code {result.exit_code}")
+                    if "ERROR" in result.log:  # a tool that prints ERROR but exits with 0
+                        raise RuntimeError(f"{self.name}: ERROR in its log")"""
 
 
 ###############################################################################
@@ -101,3 +122,11 @@ class PythonStep(Step):
             self.function(**self.kwargs)
         return RunResult(exit_code=0, log=captured.getvalue())
 
+    def check_result(self, result: RunResult) -> None:
+        """Default: nothing is checked. A function that fails raises its own error, in execute(). The exit code is always 0.
+
+        Override it in a subclass, e.g. for a function that prints a warning:
+            class StackStep(PythonStep):
+                def check_result(self, result: RunResult) -> None:
+                    if "WARNING" in result.log:
+                        raise RuntimeError(f"{self.name}: WARNING in its log")"""

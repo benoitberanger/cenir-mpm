@@ -146,17 +146,17 @@ b1prep.run(n_jobs=4)                                                            
 # --- cenir.workflow: a workflow of its own ----------------------------------------------------------
 def write_mean(images: PathList, output: PathList) -> None: ...
 
+class MaskStep(CommandStep):
+    def check_result(self, result: RunResult) -> None:
+        if "ERROR" in result.log:
+            raise RuntimeError(f"{self.name}: ERROR in its log")
+
 class MeanWorkflow(Workflow):
     NAME  = "mean"
     TOOLS = {"FSL": ["fslmaths"]}
 
-    def check_result(self, step: Step, result: RunResult) -> None:
-        super().check_result(step, result)
-        if "ERROR" in result.log:
-            raise RuntimeError(f"{step.name}: ERROR in its log")
-
     def steps(self) -> list[Step]:
-        return [CommandStep(name="mask", command=["fslmaths", "in.nii", "-bin", "mask.nii"], inputs=PathList("in.nii"), outputs=PathList("mask.nii")),
+        return [MaskStep   (name="mask", command=["fslmaths", "in.nii", "-bin", "mask.nii"], inputs=PathList("in.nii"), outputs=PathList("mask.nii")),
                 PythonStep (name="mean", function=write_mean, kwargs=dict(images=mpm_file, output=PathList("mean.nii")),
                             inputs=mpm_file, outputs=PathList("mean.nii"))]
 

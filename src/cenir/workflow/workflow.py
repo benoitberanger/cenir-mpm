@@ -29,15 +29,13 @@ No parallel run inside a workflow: to process many subjects at the same time, ru
 from __future__ import annotations
 
 import os
-import subprocess
 from abc import ABC, abstractmethod
 from datetime import datetime
 from pathlib import Path
 from typing import ClassVar
 
-from cenir.command import RunResult
-from cenir.log     import log_to, logged
-from cenir.path    import PathList
+from cenir.log  import log_to, logged
+from cenir.path import PathList
 
 from .step  import CommandStep, Step
 from .tools import check_tools
@@ -80,7 +78,7 @@ class Workflow(ABC):
         ...                                                <- everything it printed
 
         [status]
-        succeeded                                          <- or 'failed: the error'. Nothing: it was killed
+        succeeded                                          <- or 'ended with exit code 2' (outputs written), or 'failed: the error'. Nothing: it was killed
     It is for you: the workflow never reads it.
     """
 
@@ -116,7 +114,7 @@ class Workflow(ABC):
           ValueError         same name twice, a step without outputs, a command not in TOOLS
           MissingToolError   a tool of TOOLS is not in the PATH
           FileNotFoundError  an input does not exist, and no step before writes it
-        A step that fails stops the run: see check_result(). RuntimeError if it ends without writing all its outputs.
+        A step that fails stops the run: see Step.check_result(). RuntimeError if it ends without writing all its outputs.
         If a failed step left its outputs, the files to delete are shown: nothing is deleted here."""
         # the steps to run
         steps  = self.steps()
@@ -161,11 +159,12 @@ class Workflow(ABC):
                 with log_to(step_log, terminal=False):  # a new log, written as it comes: also there if the step fails
                     print(LOG_START.format(command=step.description(), timestamp=datetime.now().isoformat(timespec="seconds")), end="")
                     result = step.execute()
-                    self.check_result(step, result)  # the workflow decides if the step failed: it raises
+                    step.check_result(result)  # the step decides if it failed: it raises
                     if not step.is_done():
                         missing = [str(path) for path in step.outputs.paths() if not path.exists()]
-                        raise RuntimeError(f"{self.NAME} {step.name}: ended without writing {', '.join(missing)}")
-                    print(LOG_END.format(status="succeeded"), end="")
+                        raise RuntimeError(f"{self.NAME} {step.name}: ended with exit code {result.exit_code}, without writing {', '.join(missing)}")
+                    status = "succeeded" if result.exit_code == 0 else f"ended with exit code {result.exit_code}"
+                    print(LOG_END.format(status=status), end="")
             except BaseException as error:  # any error, and Ctrl+C: written in the log, then raised as usual
                 with log_to(step_log, terminal=False, append=True):
                     print(LOG_END.format(status=f"failed: {type(error).__name__}: {error}"), end="")
@@ -176,21 +175,6 @@ class Workflow(ABC):
                     print(f"{title}: next time, use run(redo_next_steps=True) again", flush=True)
                 raise
         print(f"{self.NAME}: all done", flush=True)
-
-    def check_result(self,
-                     step  : Step,
-                     result: RunResult,
-                     ) -> None:
-        """Decides if a step failed, from its exit code and its log: raise an error to say so, the next steps do not run.
-        Default: exit code not 0 -> subprocess.CalledProcessError.
-
-        Override it in a workflow, e.g. for a tool that prints ERROR but exits with 0:
-            def check_result(self, step: Step, result: RunResult) -> None:
-                super().check_result(step, result)  # exit code not 0: still an error
-                if "ERROR" in result.log:
-                    raise RuntimeError(f"{self.NAME} {step.name}: ERROR in its log")"""
-        if result.exit_code != 0:
-            raise subprocess.CalledProcessError(result.exit_code, step.description(), output=result.log)
 
     def __repr__(self) -> str:
         return f"{type(self).__name__}(work_dir: {self._work_dir})"

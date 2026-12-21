@@ -3,7 +3,6 @@
 The engine (status, logs, errors) is tested in tests/workflow: here, what is specific to the B1 map.
 """
 import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -249,16 +248,16 @@ class TestRun:
         assert fake_run == []
 
     def test_failed_step(self, tmp_path, fake_tools, monkeypatch):
-        """A command that fails: CalledProcessError, the next steps do not run."""
+        """A command that fails, without its output: RuntimeError, the next steps do not run."""
         monkeypatch.setattr(CommandStep, "execute", lambda step: RunResult(exit_code=1, log="error\n"))
-        with pytest.raises(subprocess.CalledProcessError):
+        with pytest.raises(RuntimeError, match="b1map register: ended with exit code 1, without writing"):
             make_b1prep_on_disk(tmp_path).run()
         assert [path.name for path in (tmp_path / "work" / ".workflow").iterdir()] == ["b1map_register.log"]
 
     def test_output_not_written_raises(self, tmp_path, fake_tools, monkeypatch):
         """A command that ends 'well' but without its output: stop, the next step would fail anyway."""
         monkeypatch.setattr(CommandStep, "execute", lambda step: RunResult(exit_code=0, log=""))
-        with pytest.raises(RuntimeError, match="b1map register: ended without writing .*b1map_mag_to_target_0GenericAffine.mat"):
+        with pytest.raises(RuntimeError, match="b1map register: ended with exit code 0, without writing .*b1map_mag_to_target_0GenericAffine.mat"):
             make_b1prep_on_disk(tmp_path).run()
 
 

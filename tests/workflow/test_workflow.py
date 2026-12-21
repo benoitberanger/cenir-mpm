@@ -11,7 +11,6 @@ Most tests use a toy workflow of PythonSteps that write small text files, no ext
 import os
 import re
 import shutil
-import subprocess
 from datetime import datetime
 from pathlib import Path
 
@@ -222,7 +221,7 @@ class TestRunErrors:
         """A step that ends 'well' without writing its output: stop, the next step would fail anyway."""
         workflow = ToyWorkflow(tmp_path / "work", [PythonStep(name="lazy", function=do_nothing, inputs=PathList(),
                                                               outputs=PathList(tmp_path / "work" / "out.txt"))])
-        with pytest.raises(RuntimeError, match=r"toy lazy: ended without writing .*out\.txt"):
+        with pytest.raises(RuntimeError, match=r"toy lazy: ended with exit code 0, without writing .*out\.txt"):
             workflow.run()
 
 # --- the steps are checked ------------------------------------------------------------------------
@@ -312,10 +311,21 @@ class TestTools:
     def test_command_fails(self, tmp_path):
         workflow = TouchWorkflow(tmp_path / "work", [CommandStep(name="touch", command=["touch", str(tmp_path / "no_dir" / "out.txt")],
                                                                  inputs=PathList(), outputs=PathList(tmp_path / "no_dir" / "out.txt"))])
-        with pytest.raises(subprocess.CalledProcessError) as error:
+        with pytest.raises(RuntimeError, match=r"toy touch: ended with exit code 1, without writing .*out\.txt"):
             workflow.run()
-        assert "No such file or directory" in error.value.output  # the error carries the log
-        assert "succeeded" not in (tmp_path / "work" / ".workflow" / "toy_touch.log").read_text()
+        assert "No such file or directory" in (tmp_path / "work" / ".workflow" / "toy_touch.log").read_text()
+        assert "succeeded"             not in (tmp_path / "work" / ".workflow" / "toy_touch.log").read_text()
+
+    def test_command_fails_but_writes_its_output(self, tmp_path):
+        """Exit code 2, but the output exists: the next step runs. The exit code is in the log."""
+        out1     = tmp_path / "work" / "out1.txt"
+        out2     = tmp_path / "work" / "out2.txt"
+        step1    = bash_step("echo oops; touch out1.txt; exit 2", out1)
+        step2    = PythonStep(name="hello", function=print_and_write, kwargs=dict(output=PathList(out2)), inputs=PathList(out1), outputs=PathList(out2))
+        workflow = BashWorkflow(tmp_path / "work", [step1, step2])
+        workflow.run()
+        assert statuses(workflow) == {"bash": "done", "hello": "done"}
+        assert read_log(tmp_path / "work" / ".workflow" / "toy_bash.log") == expected_log(step1, logs="oops\n", status="ended with exit code 2")
 
 
 # --- after a step: its log, check_result() ---------------------------------------------------------
@@ -341,12 +351,13 @@ class TestLogAndCheckResult:
             "succeeded\n")
 
     def test_command_with_braces(self, tmp_path):
-        """{ and } in a command (e.g. awk) are written as they are, in [command] and in the error of [status]."""
-        step     = bash_step("echo 'a b' | awk '{print $2}'; exit 2", tmp_path / "work" / "out.txt")
-        with pytest.raises(subprocess.CalledProcessError) as error:
+        """{ and } in a command (e.g. awk) are written as they are in [command]."""
+        out      = tmp_path / "work" / "out.txt"
+        step     = bash_step("echo 'a b' | awk '{print $2}'; exit 2", out)
+        with pytest.raises(RuntimeError, match="ended with exit code 2, without writing"):
             BashWorkflow(tmp_path / "work", [step]).run()
         assert "{print $2}" in step.description()
-        assert read_log(tmp_path / "work" / ".workflow" / "toy_bash.log") == expected_log(step, logs="b\n", status=f"failed: CalledProcessError: {error.value}")
+        assert read_log(tmp_path / "work" / ".workflow" / "toy_bash.log") == expected_log(step, logs="b\n", status=f"failed: RuntimeError: toy bash: ended with exit code 2, without writing {out}")
 
     def test_timestamp(self, tmp_path):
         """The start of the step, e.g. 2026-12-16T14:15:00 (no fraction of a second)."""
@@ -370,18 +381,18 @@ class TestLogAndCheckResult:
         assert read_log(tmp_path / "work" / ".workflow" / "toy_hello.log") == expected_log(step, logs="hello\n", status="succeeded")
 
     def test_log_written_when_the_step_fails(self, tmp_path):
-        step     = bash_step("echo oops; exit 2", tmp_path / "work" / "out.txt")
-        with pytest.raises(subprocess.CalledProcessError) as error:
+        out      = tmp_path / "work" / "out.txt"
+        step     = bash_step("echo oops; exit 2", out)
+        with pytest.raises(RuntimeError, match="ended with exit code 2, without writing"):
             BashWorkflow(tmp_path / "work", [step]).run()
-        assert "returned non-zero exit status 2" in str(error.value)
-        assert read_log(tmp_path / "work" / ".workflow" / "toy_bash.log") == expected_log(step, logs="oops\n", status=f"failed: CalledProcessError: {error.value}")
+        assert read_log(tmp_path / "work" / ".workflow" / "toy_bash.log") == expected_log(step, logs="oops\n", status=f"failed: RuntimeError: toy bash: ended with exit code 2, without writing {out}")
 
     def test_log_when_an_output_is_not_written(self, tmp_path):
         out      = tmp_path / "work" / "out.txt"
         step     = bash_step("echo hello", out)
-        with pytest.raises(RuntimeError, match="ended without writing"):
+        with pytest.raises(RuntimeError, match="ended with exit code 0, without writing"):
             BashWorkflow(tmp_path / "work", [step]).run()
-        assert read_log(tmp_path / "work" / ".workflow" / "toy_bash.log") == expected_log(step, logs="hello\n", status=f"failed: RuntimeError: toy bash: ended without writing {out}")
+        assert read_log(tmp_path / "work" / ".workflow" / "toy_bash.log") == expected_log(step, logs="hello\n", status=f"failed: RuntimeError: toy bash: ended with exit code 0, without writing {out}")
 
     def test_log_written_as_it_comes(self, tmp_path):
         """A Python step that prints, then raises: what it printed before is in its log, and the error."""
@@ -413,14 +424,17 @@ class TestLogAndCheckResult:
         assert (tmp_path / "sub1.log").read_text() == f"toy: work_dir is {tmp_path / 'work'}\ntoy bash: already done -> out.txt\ntoy: all done\n"
 
     def test_override(self, tmp_path):
-        """A tool that prints ERROR but exits with 0: the workflow designer catches it in check_result()."""
-        workflow = ErrorInLogWorkflow(tmp_path / "work", [bash_step("echo ERROR: no license; touch out.txt", tmp_path / "work" / "out.txt")])
-        with pytest.raises(RuntimeError, match="toy bash: ERROR in its log"):
-            workflow.run()
-        assert (tmp_path / "work" / ".workflow" / "toy_bash.log").read_text().endswith("[status]\nfailed: RuntimeError: toy bash: ERROR in its log\n")
+        """A tool that prints ERROR but exits with 0: the step catches it in check_result()."""
+        out      = tmp_path / "work" / "out.txt"
+        step     = ErrorInLogStep(name="bash", command=["bash", "-c", f"echo ERROR: no license; touch {out}"], inputs=PathList(), outputs=PathList(out))
+        with pytest.raises(RuntimeError, match="bash: ERROR in its log"):
+            BashWorkflow(tmp_path / "work", [step]).run()
+        assert (tmp_path / "work" / ".workflow" / "toy_bash.log").read_text().endswith("[status]\nfailed: RuntimeError: bash: ERROR in its log\n")
 
     def test_override_lets_a_good_step_pass(self, tmp_path):
-        workflow = ErrorInLogWorkflow(tmp_path / "work", [bash_step("echo all good; touch out.txt", tmp_path / "work" / "out.txt")])
+        out      = tmp_path / "work" / "out.txt"
+        step     = ErrorInLogStep(name="bash", command=["bash", "-c", f"echo all good; touch {out}"], inputs=PathList(), outputs=PathList(out))
+        workflow = BashWorkflow(tmp_path / "work", [step])
         workflow.run()
         assert statuses(workflow) == {"bash": "done"}
 
@@ -518,13 +532,12 @@ class BashWorkflow(ToyWorkflow):
     TOOLS = {"bash": ["bash"]}
 
 
-class ErrorInLogWorkflow(BashWorkflow):
+class ErrorInLogStep(CommandStep):
     """check_result() overridden: ERROR in the log is a failure, even with exit code 0."""
 
-    def check_result(self, step: Step, result: RunResult) -> None:
-        super().check_result(step, result)
+    def check_result(self, result: RunResult) -> None:
         if "ERROR" in result.log:
-            raise RuntimeError(f"{self.NAME} {step.name}: ERROR in its log")
+            raise RuntimeError(f"{self.name}: ERROR in its log")
 
 
 def bash_step(script: str, output: Path) -> CommandStep:
