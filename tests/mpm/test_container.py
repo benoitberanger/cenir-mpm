@@ -337,7 +337,7 @@ class TestMultiContrastContainer:
         with pytest.raises(KeyError):
             files[ClassicMPMContrast.t1w]
 
-    def test_value_must_be_contrastmp(self):
+    def test_value_must_be_a_magphasecontainer(self):
         files = MultiContrastContainer(FakeContrast)
         with pytest.raises(TypeError, match="must be a MagPhaseContainer"):
             files["pdw"] = PathList("/data/e1.nii")

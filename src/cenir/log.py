@@ -81,7 +81,7 @@ def logged(function: Callable[P, R]) -> Callable[P, R]:
     A function without a `log_file` parameter -> TypeError, when it is decorated."""
     signature = inspect.signature(function)
     if "log_file" not in signature.parameters:
-        raise TypeError(f"@logged {function.__qualname__}: it needs a parameter `log_file: str | Path | None = None`")
+        raise TypeError(f"@logged {function.__qualname__}: it needs a parameter `log_file: str | os.PathLike[str] | None = None`")
 
     @functools.wraps(function)
     def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:

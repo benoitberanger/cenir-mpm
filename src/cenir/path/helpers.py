@@ -54,12 +54,12 @@ def _is_one_path(value: Any) -> bool:
 # --- Search: gdir() / gfile() ---------------------------------------------------------------------
 
 def search_levels(pathlist     : P,
-                   patterns     : tuple[Pattern, ...],
-                   n            : int | None,
-                   missing_ok   : bool,
-                   on_unexpected: OnUnexpected,
-                   last_is_file : bool,
-                   ) -> P:
+                  patterns     : tuple[Pattern, ...],
+                  n            : int | None,
+                  missing_ok   : bool,
+                  on_unexpected: OnUnexpected,
+                  last_is_file : bool,
+                  ) -> P:
     """gdir() / gfile(): one search per pattern, each one inside the dirs found by the previous one."""
     # the arguments ; on_unexpected in lower case: "Error" -> "error"
     check_int_or_none("n", n)
@@ -187,10 +187,10 @@ class _SearchLevel:
 #   or an Iterable with one value per path.
 
 def apply(pathlist: PathList,
-           func    : Callable[..., Any],
-           *args   : Any,
-           **kwargs: Any,
-           ) -> list[Any]:
+          func    : Callable[..., Any],
+          *args   : Any,
+          **kwargs: Any,
+          ) -> list[Any]:
     """func(path, *args, **kwargs) for every path, keeping the groups as nested lists."""
     n            = len(pathlist)
     split_args   = [_split(value, n) for value in args]
@@ -209,10 +209,10 @@ def apply(pathlist: PathList,
     return results
 
 def apply_path(pathlist: P,
-                func    : Callable[..., Any],
-                *args   : Any,
-                **kwargs: Any,
-                ) -> P:
+               func    : Callable[..., Any],
+               *args   : Any,
+               **kwargs: Any,
+               ) -> P:
     """Same as apply(), for a `func` that gives a Path (or a list of paths, which becomes a group)."""
     return type(pathlist)(apply(pathlist, func, *args, **kwargs))
 
@@ -232,12 +232,12 @@ def _is_one_value(value: Any) -> bool:
 
 # --- .nii.gz is ONE extension: .suffix .stem .with_suffix() .with_stem() .add_to_stem() ------------
 
-NIFTI_GZ = ".nii.gz"
+_NIFTI_GZ = ".nii.gz"
 
 def suffix(path: Path) -> str:
     """Like Path.suffix, but `.nii.gz` is ONE extension: `T1w.nii.gz` -> `.nii.gz` (Path gives `.gz`)."""
-    if path.name.endswith(NIFTI_GZ) and path.name != NIFTI_GZ:
-        return NIFTI_GZ
+    if path.name.endswith(_NIFTI_GZ) and path.name != _NIFTI_GZ:
+        return _NIFTI_GZ
     return path.suffix
 
 def stem(path: Path) -> str:
@@ -285,7 +285,7 @@ def _link(target: Path, link: Path) -> None:
 
 # --- run(): a Linux command on the paths ------------------------------------------------------------
 
-PATH_PLACEHOLDER = "{}"  # where the path goes in the command, like `find -exec`
+_PATH_PLACEHOLDER = "{}"  # where the path goes in the command, like `find -exec`
 
 def with_paths(args: list[str], paths: list[Path]) -> list[str]:
     """The command with the paths in it, each path as ONE argument:
@@ -293,19 +293,19 @@ def with_paths(args: list[str], paths: list[Path]) -> list[str]:
       `{}` inside a word          ->  needs ONE path, else ValueError          cp {} {}.bak ->  cp <p1> <p1>.bak
       no `{}` at all              ->  all the paths, added at the end         ls -l        ->  ls -l <p1> <p2>"""
     path_strings    = [str(path) for path in paths]
-    has_placeholder = any(PATH_PLACEHOLDER in arg for arg in args)
+    has_placeholder = any(_PATH_PLACEHOLDER in arg for arg in args)
     if not has_placeholder:
         return [*args, *path_strings]
 
     path_args: list[str] = []
     for arg in args:
-        if arg == PATH_PLACEHOLDER:
+        if arg == _PATH_PLACEHOLDER:
             path_args.extend(path_strings)
-        elif PATH_PLACEHOLDER in arg:
+        elif _PATH_PLACEHOLDER in arg:
             if len(path_strings) != 1:
-                raise ValueError(f"{arg!r}: {PATH_PLACEHOLDER} inside a word needs ONE path, got {len(path_strings)}: "
+                raise ValueError(f"{arg!r}: {_PATH_PLACEHOLDER} inside a word needs ONE path, got {len(path_strings)}: "
                                  f"use each=True (one call per path)")
-            path_args.append(arg.replace(PATH_PLACEHOLDER, path_strings[0]))
+            path_args.append(arg.replace(_PATH_PLACEHOLDER, path_strings[0]))
         else:
             path_args.append(arg)
     return path_args
@@ -350,7 +350,7 @@ def _plural(n: int, word: str, plural: str | None = None) -> str:
 
 # tree(): the folder view, groups removed, like the `tree` command
 
-Tree: TypeAlias = dict[str, "Tree"]  # {name: {child name: {...}}}
+_Tree: TypeAlias = dict[str, "_Tree"]  # {name: {child name: {...}}}
 
 def tree(flat_paths: list[Path], max_items: int | None) -> str:
     """`tree`-like view of `flat_paths` (all the paths, groups removed), from their common parent directory,
@@ -372,7 +372,7 @@ def _one_tree(flat_paths: list[Path], max_items: int | None) -> tuple[str, int, 
     assert root is not None  # at least one path, all absolute or all relative: there is a common root
     times = Counter(flat_paths)
 
-    nodes: Tree = {}
+    nodes: _Tree = {}
     for path in flat_paths:
         node = nodes
         for part in path.relative_to(root).parts:
@@ -380,7 +380,7 @@ def _one_tree(flat_paths: list[Path], max_items: int | None) -> tuple[str, int, 
 
     lines = [str(root)]
 
-    def walk(node: Tree, directory: Path, prefix: str) -> None:
+    def walk(node: _Tree, directory: Path, prefix: str) -> None:
         entries = list(node.items())
         shown   = entries if max_items is None else entries[:max_items]
         hidden  = len(entries) - len(shown)
@@ -395,7 +395,7 @@ def _one_tree(flat_paths: list[Path], max_items: int | None) -> tuple[str, int, 
     n_dirs, n_files = _count_entries(nodes, root)
     return "\n".join(lines), n_dirs, n_files
 
-def _count_entries(node: Tree, directory: Path) -> tuple[int, int]:
+def _count_entries(node: _Tree, directory: Path) -> tuple[int, int]:
     """(number of directories, number of files) below `directory`, the hidden entries (max_items) counted too.
     An entry with children is a directory ; a leaf (a path of the PathList) is a directory if it is one on disk
     (e.g. the results of gdir()), otherwise a file (a path that does not exist counts as a file)."""
@@ -475,7 +475,7 @@ def as_strings(pathlist: PathList) -> list[Any]:
 #                                  <the doc of Path.exists>
 #   NB: only help() sees it. An IDE reads the source code, and shows the signature only.
 
-GIVES_GROUPS = {"parents", "glob", "rglob", "iterdir"}  # Path gives several paths -> one group per path
+_GIVES_GROUPS = {"parents", "glob", "rglob", "iterdir"}  # Path gives several paths -> one group per path
 
 def _gives(name: str, annotation: str) -> str:
     """What the PathList method `name` gives, from its return annotation (a str: `from __future__ import annotations`)."""
@@ -483,7 +483,7 @@ def _gives(name: str, annotation: str) -> str:
         return "Gives None: the action is done on every path."
     if annotation == "Self" and name == "parents":
         return "Gives a PathList: one group of paths per path (closest parent first)."
-    if annotation == "Self" and name in GIVES_GROUPS:
+    if annotation == "Self" and name in _GIVES_GROUPS:
         return "Gives a PathList: one group of paths per path (sorted)."
     if annotation == "Self":
         return "Gives a PathList: one path per path, with the same groups."

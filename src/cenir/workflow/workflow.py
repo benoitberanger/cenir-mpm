@@ -7,7 +7,7 @@ A workflow is a subclass: it gives its NAME, the TOOLS its commands need, and it
         NAME  = "smooth"
         TOOLS = {"ANTs": ["SmoothImage"]}
 
-        def __init__(self, image: PathList, work_dir: PathList, sigma: float) -> None:
+        def __init__(self, image: PathList, work_dir: str | os.PathLike[str], sigma: float) -> None:
             super().__init__(work_dir)
             self.image  = image
             self.sigma  = sigma
@@ -41,21 +41,6 @@ from .step  import CommandStep, Step
 from .tools import check_tools
 
 __all__ = ["Workflow"]  # public API
-
-# the log file of a step
-LOG_TEMPLATE = """\
-[command]
-{command}
-
-[timestamp]
-{timestamp}
-
-[logs]
-{logs}
-[status]
-{status}
-"""
-LOG_START, LOG_END = LOG_TEMPLATE.split("{logs}")  # the output of the step is written between them, as it comes
 
 
 class Workflow(ABC):
@@ -157,17 +142,17 @@ class Workflow(ABC):
             step_log = self.work_dir / ".workflow" / f"{self.NAME}_{number:02}_{step.name}.log"
             try:
                 with log_to(step_log, terminal=False):  # a new log, written as it comes: also there if the step fails
-                    print(LOG_START.format(command=step.description(), timestamp=datetime.now().isoformat(timespec="seconds")), end="")
+                    print(_LOG_START.format(command=step.description(), timestamp=datetime.now().isoformat(timespec="seconds")), end="")
                     result = step.execute()
                     step.check_result(result)  # the step decides if it failed: it raises
                     if not step.is_done():
                         missing = [str(path) for path in step.outputs.paths() if not path.exists()]
                         raise RuntimeError(f"{self.NAME} {step.name}: ended with exit code {result.exit_code}, without writing {', '.join(missing)}")
                     status = "succeeded" if result.exit_code == 0 else f"ended with exit code {result.exit_code}"
-                    print(LOG_END.format(status=status), end="")
+                    print(_LOG_END.format(status=status), end="")
             except BaseException as error:  # any error, and Ctrl+C: written in the log, then raised as usual
                 with log_to(step_log, terminal=False, append=True):
-                    print(LOG_END.format(status=f"failed: {type(error).__name__}: {error}"), end="")
+                    print(_LOG_END.format(status=f"failed: {type(error).__name__}: {error}"), end="")
                 print(f"{title}: FAILED, see {step_log}", flush=True)
                 if step.is_done():   # it left its outputs: the next run would skip it
                     print(f"{title}: to run it again, first delete: {', '.join(str(path) for path in step.outputs.paths())}", flush=True)
@@ -203,6 +188,22 @@ class Workflow(ABC):
 ###############################################################################
 # internals
 ###############################################################################
+
+# the log file of a step
+_LOG_TEMPLATE = """\
+[command]
+{command}
+
+[timestamp]
+{timestamp}
+
+[logs]
+{logs}
+[status]
+{status}
+"""
+_LOG_START, _LOG_END = _LOG_TEMPLATE.split("{logs}")  # the output of the step is written between them, as it comes
+
 
 def _names(pathlist: PathList) -> str:
     """The file names, groups removed, e.g. 'b1map_3_field_scaled.nii, b1map_4_field_smoothed.nii' ; '' for none."""

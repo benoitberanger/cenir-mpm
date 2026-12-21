@@ -9,9 +9,10 @@ from pathlib import Path
 import pytest
 
 # the thing to test
+from cenir.command  import RunResult
 from cenir.mpm      import B1mapContainer, B1mapPreprocessing
 from cenir.path     import PathList
-from cenir.workflow import CommandStep, MissingToolError, RunResult, Workflow
+from cenir.workflow import CommandStep, MissingToolError, Workflow
 
 ANTS_TOOLS = ["antsRegistration", "antsApplyTransforms", "ImageMath", "SmoothImage"]
 
@@ -75,10 +76,11 @@ class TestValidation:
         with pytest.raises(ValueError, match="b1map.mag: expected 1 path, got 0"):
             make_b1prep(tmp_path, b1map=b1map)
 
-    def test_no_field_raises(self, tmp_path):
+    @pytest.mark.parametrize("scale", [1/1000, None])  # None: from the JSON sidecar of the field
+    def test_no_field_raises(self, tmp_path, scale):
         b1map = B1mapContainer(mag=PathList("/data/dir1/mag.nii"), field=PathList())
         with pytest.raises(ValueError, match="b1map.field: expected 1 path, got 0"):
-            make_b1prep(tmp_path, b1map=b1map)
+            make_b1prep(tmp_path, b1map=b1map, scale=scale)
 
     def test_2_work_dirs_raises(self, tmp_path):
         with pytest.raises(ValueError, match="work_dir: expected 1 path, got 2"):

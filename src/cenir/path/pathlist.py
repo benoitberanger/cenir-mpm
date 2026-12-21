@@ -180,9 +180,13 @@ class PathList(MutableSequence[Item]):
         <BLANKLINE>
         2 directories, 3 files
 
-      print(echo) shows the PathList as a list ; echo.print() its groups ; echo.tree() its folders.
+      repr(echo) shows the PathList as a list ; echo.print() its groups ; echo.tree() its folders.
       A long PathList: echo.print(max_items=3), echo.tree(max_items=3) show at most 3 items per group / per dir.
       (a doctest writes <BLANKLINE> for an empty line: the terminal shows an empty line)
+
+      In a command, an f-string gives the paths with a space between (a path with a space is quoted), like print(echo):
+        >>> f"ls -l {PathList(['/data/T1w.nii', '/data/my dir/T1w.nii'])}"
+        "ls -l /data/T1w.nii '/data/my dir/T1w.nii'"
 
     6. Search folders with gdir(), and files with gfile(), by regex (see gdir() for a regex reminder)
       With this sub1 folder (each .nii has its .json sidecar, but S13_MPM_PDw_e6_ph.json is missing):
@@ -284,7 +288,7 @@ class PathList(MutableSequence[Item]):
         e1.nii e1_ph.nii
         e2.nii e2_ph.nii
 
-      Give ONE path to a tool that does not know PathList (nibabel, subprocess, ...):
+      Several files, one by one, for a tool that takes ONE path (nibabel, ...):
         for path in pdw_file.flatten():
             image = nibabel.load(path)
 

@@ -12,9 +12,9 @@ from pathlib import Path
 from typing import Any, assert_type
 
 from cenir.mpm      import B1mapContainer, B1mapPreprocessing, JSPqMTContrast, MagPhaseContainer, MultiContrastContainer
-from cenir.command  import run_command
+from cenir.command  import RunResult, run_command
 from cenir.log      import log_to
-from cenir.workflow import CommandStep, PythonStep, RunResult, Step, Workflow, check_tools
+from cenir.workflow import CommandStep, PythonStep, Step, Workflow, check_tools
 from cenir.path     import Item, PathList
 
 session  = PathList("/data/session")
@@ -141,7 +141,6 @@ B1mapPreprocessing(b1map=mpm_file, target=mpm_file, work_dir="/data/work", scale
 check_tools(["fslmaths"])                                                              # type: ignore[arg-type]  # {package: [command, ...]}
 check_tools({"FSL": "fslmaths"})                                                       # type: ignore[dict-item] # a list, even for 1 command
 assert_type(b1prep.steps()[0].is_done()             , bool)
-assert_type(b1prep.run()                            , None)
 b1prep.run(n_jobs=4)                                                                   # type: ignore[call-arg]  # no parallel run: one workflow per Slurm job
 
 

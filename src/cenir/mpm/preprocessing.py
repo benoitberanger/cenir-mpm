@@ -73,13 +73,6 @@ class B1mapPreprocessing(Workflow):
                  interpolation: str          = "Linear",
                  ) -> None:
         super().__init__(work_dir)
-        if scale is None:
-            scale        = b1map.infer_scale()
-            scale_origin = "from the JSON sidecar"
-        else:
-            scale_origin = "given"
-        if scale <= 0: raise ValueError(f"scale must be > 0, got {scale}")
-        if fwhm  <= 0: raise ValueError(f"fwhm must be > 0 (mm), got {fwhm}")
 
         # inputs: ONE file each
         self.mag   : PathList = b1map.mag  .check_single("b1map.mag"  )
@@ -87,6 +80,13 @@ class B1mapPreprocessing(Workflow):
         self.target: PathList = target     .check_single("target"     )
 
         # settings
+        if scale is None:
+            scale        = b1map.infer_scale()
+            scale_origin = "from the JSON sidecar"
+        else:
+            scale_origin = "given"
+        if scale <= 0: raise ValueError(f"scale must be > 0, got {scale}")
+        if fwhm  <= 0: raise ValueError(f"fwhm must be > 0 (mm), got {fwhm}")
         self.scale        : float = float(scale)
         self.scale_origin : str   = scale_origin  # shown by print()
         self.fwhm         : float = float(fwhm)

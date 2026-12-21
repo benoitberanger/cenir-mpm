@@ -238,8 +238,9 @@ class B1mapContainer:
     Siemens (and dcm2niix) write them as 2 series, e.g. S36_b1map_3DREAM (magnitude) and S38_b1map_3DREAM_relB1 (field).
         b1map = B1mapContainer.from_pathlist(mag  =session.gdir(r"b1map_3DREAM$"      ).gfile(r"\.nii$"),
                                              field=session.gdir(r"b1map_3DREAM_relB1$").gfile(r"\.nii$"))
-        b1map.mag       # PathList of 1 file: the magnitude, anatomical, to register to the MPM dataset
-        b1map.field     # PathList of 1 file: the B1+ field, moved with the transform of the magnitude
+        b1map.mag            # PathList of 1 file: the magnitude, anatomical, to register to the MPM dataset
+        b1map.field          # PathList of 1 file: the B1+ field, moved with the transform of the magnitude
+        b1map.infer_scale()  # the factor to apply to the field, from its JSON sidecar, e.g. 1/1000
 
     The processing (register .mag, apply it to .field, reslice, scale, smooth) is not done here.
     """

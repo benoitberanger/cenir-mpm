@@ -1,11 +1,12 @@
-"""CommandStep and PythonStep: their description (first line of the log, compared at the next run) and their execution."""
+"""CommandStep and PythonStep: their description (the [command] of the log), if they are done, and their execution."""
 from pathlib import Path
 
 import pytest
 
 # the thing to test
+from cenir.command  import RunResult
 from cenir.path     import PathList
-from cenir.workflow import CommandStep, PythonStep, RunResult, Step
+from cenir.workflow import CommandStep, PythonStep, Step
 
 
 # --- CommandStep ----------------------------------------------------------------------------------

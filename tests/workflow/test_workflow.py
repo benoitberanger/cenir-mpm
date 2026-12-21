@@ -18,8 +18,9 @@ from pathlib import Path
 import pytest
 
 # the thing to test
+from cenir.command  import RunResult
 from cenir.path     import PathList
-from cenir.workflow import CommandStep, MissingToolError, PythonStep, RunResult, Step, Workflow
+from cenir.workflow import CommandStep, MissingToolError, PythonStep, Step, Workflow
 
 
 # --- status, before any run -----------------------------------------------------------------------
