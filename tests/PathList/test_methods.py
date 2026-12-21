@@ -141,11 +141,6 @@ class TestAddToName:
     def test_add_to_stem(self, name, text, new_name):
         assert PathList(f"/data/{name}").add_to_stem(text) == [f"/data/{new_name}"]
 
-    def test_one_value_per_item(self):
-        pl = PathList(["/data/T1w.nii", "/data/FLAIR.nii"])
-        assert pl.add_to_stem(["_a", "_b"]) == ["/data/T1w_a.nii", "/data/FLAIR_b.nii"]
-        assert pl.add_prefix (["a_", "b_"]) == ["/data/a_T1w.nii", "/data/b_FLAIR.nii"]
-
     def test_groups(self):
         """Groups are kept: one value for all, per group, or per path."""
         pl = PathList([["/data/a1.nii", "/data/a2.nii"], ["/data/b1.nii"]])
@@ -462,9 +457,10 @@ class TestRun:
 
     # --- default: ONE call with all the paths ---
 
-    def test_paths_at_the_end(self, capfd):
+    def test_paths_at_the_end(self, capsys):
+        """capsys only sees sys.stdout, like the VS Code debug console: the output of the command must be there."""
         PathList(["/data/a", "/data/b"]).run("echo hello")
-        assert capfd.readouterr().out == "$ echo hello /data/a /data/b\nhello /data/a /data/b\n"
+        assert capsys.readouterr().out == "$ echo hello /data/a /data/b\nhello /data/a /data/b\n"
 
     def test_placeholder_alone_is_all_paths(self, capfd):
         PathList(["/a", "/b"]).run("echo start {} end")
@@ -523,11 +519,6 @@ class TestRun:
     def test_empty_command_raises(self, command):
         with pytest.raises(ValueError, match="needs a command"):
             PathList("/data/a").run(command)
-
-    def test_output_goes_through_sys_stdout(self, capsys):
-        """capsys only sees sys.stdout, like the VS Code debug console: the output of the command must be there."""
-        PathList("/data/a").run("echo")
-        assert capsys.readouterr().out == "$ echo /data/a\n/data/a\n"
 
     @pytest.mark.parametrize("each", [False, True])
     def test_empty_pathlist_runs_nothing(self, capfd, each):

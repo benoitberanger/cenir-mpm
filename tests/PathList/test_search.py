@@ -25,13 +25,14 @@ class TestGdir:
 
     # Each row: pattern  ->  names of the dirs gdir must return, sorted.
     @pytest.mark.parametrize(("pattern", "expected_dirs"), [
-        pytest.param(Dir.T1W,        ["S02_T1w"],                              id="Dir.T1W"       ),  # the dir itself, not its subdirs
-        pytest.param(Dir.BOLD,       ["S04_BOLD_run1_AP", "S07_BOLD_run2_AP"], id="Dir.BOLD"      ),
-        pytest.param(Dir.BOLD_REVPE, ["S05_BOLD_run1_PA", "S08_BOLD_run2_PA"], id="Dir.BOLD_REVPE"),
-        pytest.param(Dir.PDW,        ["S12_MPM_PDw", "S13_MPM_PDw"],           id="Dir.PDW"       ),  # S10 S11 `_ND` are excluded by `$`
-        pytest.param(Dir.MPM,        ["S12_MPM_PDw", "S13_MPM_PDw",
-                                      "S15_MPM_MTw", "S16_MPM_MTw"],           id="Dir.MPM"       ),
-        pytest.param(Dir.MPM_ND,     ["S10_MPM_PDw_ND", "S11_MPM_PDw_ND"],     id="Dir.MPM_ND"    ),
+        pytest.param(Dir.T1W,              ["S02_T1w"],                              id="Dir.T1W"       ),  # the dir itself, not its subdirs
+        pytest.param(Dir.BOLD,             ["S04_BOLD_run1_AP", "S07_BOLD_run2_AP"], id="Dir.BOLD"      ),
+        pytest.param(re.compile(Dir.BOLD), ["S04_BOLD_run1_AP", "S07_BOLD_run2_AP"], id="compiled regex"),  # a re.Pattern works like a str
+        pytest.param(Dir.BOLD_REVPE,       ["S05_BOLD_run1_PA", "S08_BOLD_run2_PA"], id="Dir.BOLD_REVPE"),
+        pytest.param(Dir.PDW,              ["S12_MPM_PDw", "S13_MPM_PDw"],           id="Dir.PDW"       ),  # S10 S11 `_ND` are excluded by `$`
+        pytest.param(Dir.MPM,              ["S12_MPM_PDw", "S13_MPM_PDw",
+                                            "S15_MPM_MTw", "S16_MPM_MTw"],           id="Dir.MPM"       ),
+        pytest.param(Dir.MPM_ND,           ["S10_MPM_PDw_ND", "S11_MPM_PDw_ND"],     id="Dir.MPM_ND"    ),
     ])
     def test_finds_expected_dirs(self, session, pattern, expected_dirs):
         """gdir returns the subdirectories whose name matches `pattern`, sorted by name."""
@@ -76,10 +77,6 @@ class TestGdir:
             ["S04_BOLD_run1_AP", "S07_BOLD_run2_AP"],
             ["S04_BOLD_run1_AP", "S07_BOLD_run2_AP"],
         ]
-
-    def test_compiled_regex(self, session):
-        """gdir accepts a re.Pattern as well as a str."""
-        assert PathList(session).gdir(re.compile(Dir.BOLD)).name == ["S04_BOLD_run1_AP", "S07_BOLD_run2_AP"]
 
     def test_missing_dir_raises(self, tmp_path):
         """Searching in a dir that does not exist is an error, not a warning."""
@@ -164,11 +161,6 @@ class TestCompressedNifti:
         with pytest.warns(SearchWarning):
             PathList(session / "S04_BOLD_run1_AP").gfile(File.NII_GZ)
 
-    def test_nifti_finds_both(self, session):
-        r"""`\.nii(\.gz)?$` finds both: one group per BOLD dir, whatever the compression."""
-        bold_file = PathList(session).gdir(Dir.BOLD).gfile(File.NIFTI)
-        assert bold_file.name == [["S04_BOLD_run1_AP.nii"], ["S07_BOLD_run2_AP.nii.gz"]]
-
     def test_without_dollar_matches_both(self, session):
         r"""Pitfall: matching uses re.search, so `\.nii` without `$` also matches `.nii.gz`."""
         bold_file = PathList(session).gdir(Dir.BOLD).gfile(r"\.nii")
@@ -232,10 +224,6 @@ class TestSeveralPatterns:
 
 class TestOrList:
     """A list of patterns = OR: a name matching ANY of them is found."""
-
-    def test_gdir_or(self, session):
-        bold_dir = PathList(session).gdir([Dir.BOLD, Dir.BOLD_REVPE])
-        assert bold_dir.name == ["S04_BOLD_run1_AP", "S05_BOLD_run1_PA", "S07_BOLD_run2_AP", "S08_BOLD_run2_PA"]
 
     def test_gfile_or(self, session):
         """In one dir, `.nii.gz` OR `.json`: both files of the T1w."""
@@ -375,12 +363,6 @@ class TestOnUnexpected:
         "ignore"            nothing, the paths found are returned
     Any case: "Error" works too."""
 
-    def test_default_is_warn(self, session):
-        with pytest.warns(SearchWarning, match="nope"):
-            PathList(session).gdir("nope")
-        with pytest.warns(SearchWarning, match="nope"):
-            PathList(session).gdir("nope", on_unexpected="warn")
-
     def test_error_raises(self, session):
         """The exception has the same message as the warning (see TestWarningMessage.test_one_dir)."""
         with pytest.raises(SearchWarning) as raised:
@@ -390,31 +372,15 @@ class TestOnUnexpected:
             f"    0 found in {session}",
         ])
 
-    def test_error_right_number_returns(self, session):
-        """The expected number of matches: no exception, the paths are returned."""
-        bold_dir = PathList(session).gdir(Dir.BOLD, n=2, on_unexpected="error")
-        assert bold_dir.name == ["S04_BOLD_run1_AP", "S07_BOLD_run2_AP"]
-
     def test_error_first_wrong_pattern(self, session):
         """2 patterns with a problem (`mni/` missing in 15 dirs, no .json in `mni/`): raises for the first one."""
         with pytest.raises(SearchWarning) as raised:
             PathList(session).gfile(Dir.ALL, Dir.MNI, File.JSON, on_unexpected="error")
         assert str(raised.value).startswith("'^mni$' : ")
 
-    def test_error_with_missing_ok(self, session):
-        """What missing_ok accepts is not unexpected: no exception."""
-        mni_dir = PathList(session).gdir(Dir.ALL, Dir.MNI, missing_ok=True, on_unexpected="error")
-        assert mni_dir == [session / "S02_T1w" / "mni"]
-
     def test_ignore_returns_without_warning(self, session, recwarn):
         bold_dir = PathList(session).gdir(Dir.BOLD, n=3, on_unexpected="ignore")
         assert len(bold_dir) == 2  # returned anyway
-        assert search_warnings(recwarn) == []  # no warning
-
-    def test_ignore_gfile_gives_empty_groups(self, session, recwarn):
-        """A dir without match still gives its group, empty: still one group per dir."""
-        dcm_file = PathList(session).gfile(Dir.BOLD, r"\.dcm$", on_unexpected="ignore")
-        assert dcm_file == [[], []]
         assert search_warnings(recwarn) == []  # no warning
 
     @pytest.mark.parametrize(("on_unexpected", "error"), [

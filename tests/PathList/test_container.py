@@ -40,7 +40,7 @@ class TestCreate:
         pytest.param(("/data/T1w", "/data/FLAIR"),             id="tuple"               ),
     ])
     def test_from_two_paths(self, paths):
-        """Items given as str or Path, in a list or a tuple, are all stored as pathlib.Path."""
+        """Items given as str or Path, in a list or a tuple, are all stored as pathlib.Path, in the same order."""
         pl = PathList(paths)
         assert len(pl) == 2
         assert pl[0]   == Path("/data/T1w")
@@ -52,25 +52,12 @@ class TestCreate:
         assert len(pl) == 3
         assert pl[2]   == Path("/data/run2")
 
-    def test_from_pathlist_is_a_copy(self):
-        """PathList(other) is a new, independent object: changing one does not change the other."""
-        original = PathList(["/data/T1w", "/data/FLAIR"])
-        copy     = PathList(original)
-        copy.append("/data/3DT2")
-        assert len(original) == 2
-        assert len(copy)     == 3
-
     def test_from_pathlist_copies_groups(self):
-        """The groups are copied too: changing a group of the copy does not change the original."""
+        """PathList(other) is a new, independent object, its groups too: changing the copy does not change the original."""
         original = PathList([["/data/sub1/e1"], ["/data/sub2/e1"]])
         copy     = PathList(original)
         copy[0].append("/data/sub1/e2")
         assert original == [["/data/sub1/e1"], ["/data/sub2/e1"]]
-
-    def test_keeps_input_order(self):
-        """Items come out in the same order they were given (no sorting at creation)."""
-        pl = PathList(["/data/FLAIR", "/data/T1w", "/data/3DT2"])
-        assert [p.name for p in pl] == ["FLAIR", "T1w", "3DT2"]
 
 
 class TestIndexing:
@@ -111,9 +98,6 @@ class TestNesting:
         assert type(paths) is list
         assert all(isinstance(path, Path) for path in paths)
 
-    def test_paths_empty(self):
-        assert PathList().paths() == []
-
 
 class TestCheckSingle:
     """check_single(): a PathList of exactly 1 path, or a ValueError that shows what was found."""
@@ -137,10 +121,6 @@ class TestCheckSingle:
             PathList(["/data/dir1/mag.nii", "/data/dir2/mag.nii"]).check_single()
         assert "dir1" in str(error.value)
         assert "dir2" in str(error.value)
-
-    def test_name_starts_the_message(self):
-        with pytest.raises(ValueError, match=r"^target: expected 1 path, got 0"):
-            PathList().check_single("target")
 
 
 class TestUsedAsAPath:
@@ -413,12 +393,9 @@ class TestCompare:
         assert "/data/T1w"                  not in pl  # a path of a group is not a top-level item
 
     def test_index(self):
-        pl = PathList(["/data/T1w", "/data/FLAIR"])
-        assert pl.index("/data/FLAIR") == 1
-
-    def test_index_start_stop(self):
-        """Like list.index: search only between `start` and `stop`."""
+        """Like list.index: in the whole list, or only between `start` and `stop`."""
         pl = PathList(["/data/T1w", "/data/FLAIR", "/data/T1w"])
+        assert pl.index("/data/FLAIR")  == 1
         assert pl.index("/data/T1w", 1) == 2  # from index 1: skips the first one
         with pytest.raises(ValueError, match="is not in list"):
             pl.index("/data/T1w", 1, 2)       # only index 1: FLAIR

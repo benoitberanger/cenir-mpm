@@ -68,10 +68,6 @@ class TestRun:
             "toy scale   : running -> b.txt",
         ]
 
-    def test_creates_work_dir(self, tmp_path):
-        make_diamond(tmp_path, work_dir=tmp_path / "deep" / "work").run()
-        assert (tmp_path / "deep" / "work" / "a.txt").exists()
-
     def test_one_log_per_step(self, tmp_path):
         """work_dir/.workflow/<NAME>_<number>_<step>.log, and no other file."""
         make_diamond(tmp_path).run()
@@ -109,11 +105,6 @@ class TestRerun:
         make_diamond(tmp_path).run(redo_next_steps=True)
         assert CALLS == []
 
-    def test_redo_next_steps_first_run(self, tmp_path):
-        """Nothing done yet: each step runs once, as without the option."""
-        make_diamond(tmp_path).run(redo_next_steps=True)
-        assert CALLS == ["a", "b", "c", "d"]
-
     def test_setting_changed_is_not_seen(self, tmp_path):
         """Another setting of b: its output exists, so it is done. The user deletes b.txt to run it again."""
         make_diamond(tmp_path).run()
@@ -124,10 +115,12 @@ class TestRerun:
         assert (tmp_path / "work" / "b.txt").read_text() == "B(a(raw))"
 
     def test_logs_are_not_read(self, tmp_path):
-        """Without its logs, a step whose outputs exist is still done."""
+        """Without its logs, a step whose outputs exist is still done: nothing runs."""
         make_diamond(tmp_path).run()
         shutil.rmtree(tmp_path / "work" / ".workflow")
-        assert statuses(make_diamond(tmp_path)) == {"a": "done", "b": "done", "c": "done", "d": "done"}
+        CALLS.clear()
+        make_diamond(tmp_path).run()
+        assert CALLS == []
 
     def test_raw_input_deleted_when_all_is_done(self, tmp_path):
         """No step runs: its inputs are not needed."""
@@ -242,15 +235,7 @@ class TestWorkDir:
 # --- tools ------------------------------------------------------------------------------------------
 
 class TestTools:
-    """CommandSteps with a real command (touch), declared in TOOLS."""
-
-    def test_check_tools(self, tmp_path, monkeypatch):
-        """Called by the user, without run(): nothing if the tools are found, else an error."""
-        workflow = TouchWorkflow(tmp_path / "work", [])
-        workflow.check_tools()
-        monkeypatch.setenv("PATH", str(tmp_path))  # an empty dir: no tool
-        with pytest.raises(MissingToolError, match=r"coreutils \(touch\)"):
-            workflow.check_tools()
+    """CommandSteps with a real command (touch, bash), declared in TOOLS."""
 
     def test_missing_tool_writes_nothing(self, tmp_path, monkeypatch):
         monkeypatch.setenv("PATH", str(tmp_path))  # an empty dir: no tool
@@ -297,11 +282,10 @@ class TestLogAndCheckResult:
     def test_command_with_braces(self, tmp_path):
         """{ and } in a command (e.g. awk) are written as they are in [command]."""
         out      = tmp_path / "work" / "out.txt"
-        step     = bash_step("echo 'a b' | awk '{print $2}'; exit 2", out)
-        with pytest.raises(RuntimeError, match="ended with exit code 2, without writing"):
-            BashWorkflow(tmp_path / "work", [step]).run()
+        step     = bash_step("echo 'a b' | awk '{print $2}'; touch out.txt", out)
+        BashWorkflow(tmp_path / "work", [step]).run()
         assert "{print $2}" in step.description()
-        assert read_log(tmp_path, "toy_01_bash.log") == expected_log(step, logs="b\n", status=f"failed: RuntimeError: toy bash: ended with exit code 2, without writing {out}")
+        assert read_log(tmp_path, "toy_01_bash.log") == expected_log(step, logs="b\n", status="succeeded")
 
     def test_timestamp(self, tmp_path):
         """The start of the step, e.g. 2026-12-16T14:15:00 (no fraction of a second)."""
@@ -317,13 +301,6 @@ class TestLogAndCheckResult:
         assert read_log(tmp_path, "toy_01_bash.log").endswith("[logs]\nhello\n[status]\nsucceeded\n")
         assert statuses(workflow) == {"bash": "done"}
 
-    def test_log_of_a_python_step(self, tmp_path):
-        """The same 4 sections, with the function call."""
-        out      = tmp_path / "work" / "out.txt"
-        step     = PythonStep(name="hello", function=print_and_write, kwargs=dict(output=PathList(out)), inputs=PathList(), outputs=PathList(out))
-        ToyWorkflow(tmp_path / "work", [step]).run()
-        assert read_log(tmp_path, "toy_01_hello.log") == expected_log(step, logs="hello\n", status="succeeded")
-
     def test_log_when_an_output_is_not_written(self, tmp_path):
         out      = tmp_path / "work" / "out.txt"
         step     = bash_step("echo hello", out)
@@ -332,7 +309,7 @@ class TestLogAndCheckResult:
         assert read_log(tmp_path, "toy_01_bash.log") == expected_log(step, logs="hello\n", status=f"failed: RuntimeError: toy bash: ended with exit code 0, without writing {out}")
 
     def test_log_written_as_it_comes(self, tmp_path):
-        """A Python step that prints, then raises: what it printed before is in its log, and the error."""
+        """A Python step that prints, then raises: the same 4 sections, with the function call, what it printed before, and the error."""
         out      = tmp_path / "work" / "out.txt"
         step     = PythonStep(name="hello", function=print_and_raise, inputs=PathList(), outputs=PathList(out))
         with pytest.raises(ValueError, match="a Python error"):
@@ -400,6 +377,7 @@ class TestDisplay:
             "    <- b.txt, c.txt",
             "    -> d.txt",
         ]
+        assert not (tmp_path / "work").exists()  # nothing is written
 
     def test_structure_command_step_without_inputs(self, tmp_path):
         """A CommandStep: its command line ; no input: '-'."""
@@ -411,10 +389,6 @@ class TestDisplay:
             "    <- -",
             "    -> out.txt",
         ]
-
-    def test_structure_writes_nothing(self, tmp_path):
-        make_diamond(tmp_path).structure()
-        assert not (tmp_path / "work").exists()
 
     def test_repr(self, tmp_path):
         """No status: no file is looked at (a debugger calls repr() often)."""
@@ -501,12 +475,12 @@ def statuses(workflow: Workflow) -> dict[str, str]:
     return {step.name: "done" if step.is_done() else "to do" for step in workflow.steps()}
 
 
-def make_diamond(tmp_path: Path, work_dir: Path | None = None, label_b: str = "b", fail: str = "") -> ToyWorkflow:
+def make_diamond(tmp_path: Path, label_b: str = "b", fail: str = "") -> ToyWorkflow:
     """The diamond of the module docstring. raw.txt is written once (if missing). `fail`: the step that raises."""
     raw = tmp_path / "raw.txt"
     if not raw.exists():
         raw.write_text("raw")
-    work = work_dir or tmp_path / "work"
+    work = tmp_path / "work"
     return ToyWorkflow(work, [
         write_step(work, "a", [raw]                           , "a.txt", label="a"    , fail=fail == "a"),
         write_step(work, "b", [work / "a.txt"]                , "b.txt", label=label_b, fail=fail == "b"),

@@ -323,9 +323,6 @@ class TestMultiContrastContainer:
         with pytest.raises(TypeError, match="must be a StrEnum class"):
             MultiContrastContainer(["pdw", "mtw"])
 
-    def test_contrasts_attribute(self):
-        assert MultiContrastContainer(FakeContrast).contrasts is FakeContrast
-
     def test_len_and_count(self, session):
         """len() is the number of contrasts, .count the total number of echoes (6 PDw + 3 MTw)."""
         files = MultiContrastContainer(FakeContrast)

@@ -51,14 +51,10 @@ class TestLogTo:
         assert (tmp_path / "a.log").read_text() == "new\n"
 
     def test_the_folder_is_created(self, tmp_path):
-        with log_to(tmp_path / "logs" / "sub1" / "a.log"):
+        """Here the path is given as a str."""
+        with log_to(f"{tmp_path}/logs/sub1/a.log"):
             print("hello")
         assert (tmp_path / "logs" / "sub1" / "a.log").read_text() == "hello\n"
-
-    def test_a_str_path(self, tmp_path):
-        with log_to(str(tmp_path / "a.log")):
-            print("hello")
-        assert (tmp_path / "a.log").read_text() == "hello\n"
 
     def test_nested(self, tmp_path):
         """A print goes to every open log."""
@@ -115,16 +111,9 @@ class TestCapturePrints:
         with capture_prints() as captured:
             print("hello")
             print("oops", file=sys.stderr)
+        print("after")
         assert captured.getvalue() == "hello\noops\n"
-        screen = capsys.readouterr()
-        assert screen.out == "hello\n"
-        assert screen.err == "oops\n"
-
-    def test_after_the_with_not_kept(self):
-        with capture_prints() as captured:
-            print("in")
-        print("out")
-        assert captured.getvalue() == "in\n"
+        assert capsys.readouterr() == ("hello\nafter\n", "oops\n")
 
 
 # --- helpers --------------------------------------------------------------------------------------

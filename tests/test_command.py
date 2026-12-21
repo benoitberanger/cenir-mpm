@@ -19,16 +19,11 @@ class TestRunCommand:
         assert run_command(["echo", "hello"], print_command=False) == RunResult(exit_code=0, log="hello\n")
         assert capsys.readouterr().out == "hello\n"
 
-    def test_unpack(self):
-        exit_code, log = run_command(["echo", "hello"])
-        assert exit_code == 0
-        assert log       == "hello\n"
-
     def test_failure_gives_the_exit_code(self, capsys):
         """A failure is not an error here: the caller decides (PathList.run ignores it, Workflow.run writes it in the log)."""
-        result = run_command(["bash", "-c", "echo hello; echo oops >&2; exit 3"])
-        assert result.exit_code == 3
-        assert result.log       == "hello\noops\n"  # stderr with the normal output, in order
+        exit_code, log = run_command(["bash", "-c", "echo hello; echo oops >&2; exit 3"])
+        assert exit_code == 3
+        assert log       == "hello\noops\n"  # stderr with the normal output, in order
         assert capsys.readouterr().out.endswith("oops\n")
 
     def test_command_not_found(self):
