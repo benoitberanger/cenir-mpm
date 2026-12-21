@@ -34,11 +34,11 @@ class TestPaths:
         """Every output is in work_dir, the numbers give the order of the steps."""
         b1prep = make_b1prep(tmp_path)
         work   = tmp_path / "work"
-        assert b1prep.transform      == [work / "b1map_mag_to_target_0GenericAffine.mat"]
-        assert b1prep.mag_registered == [work / "b1map_1_mag_registered.nii"            ]
-        assert b1prep.field_resliced == [work / "b1map_2_field_resliced.nii"            ]
-        assert b1prep.field_scaled   == [work / "b1map_3_field_scaled.nii"              ]
-        assert b1prep.field_smoothed == [work / "b1map_4_field_smoothed.nii"            ]
+        assert b1prep.transform      == [work / "b1map_1_mag_to_target_0GenericAffine.mat"]
+        assert b1prep.mag_registered == [work / "b1map_1_mag_registered.nii"              ]
+        assert b1prep.field_resliced == [work / "b1map_2_field_resliced.nii"              ]
+        assert b1prep.field_scaled   == [work / "b1map_3_field_scaled.nii"                ]
+        assert b1prep.field_smoothed == [work / "b1map_4_field_smoothed.nii"              ]
 
     def test_result_is_the_smoothed_field(self, tmp_path):
         b1prep = make_b1prep(tmp_path)
@@ -115,7 +115,7 @@ class TestSteps:
             "antsRegistration",
             "--dimensionality"             , "3",
             "--random-seed"                , "42",
-            "--output"                     , f"[{work}/b1map_mag_to_target_,{work}/b1map_1_mag_registered.nii]",
+            "--output"                     , f"[{work}/b1map_1_mag_to_target_,{work}/b1map_1_mag_registered.nii]",
             "--collapse-output-transforms" , "1",
             "--interpolation"              , "Linear",
             "--winsorize-image-intensities", "[0.005,0.995]",
@@ -127,7 +127,7 @@ class TestSteps:
             "--smoothing-sigmas"           , "2x1x0vox",
         ]
         assert step.inputs               == ["/data/dir3/target.nii", "/data/dir1/mag.nii"]
-        assert step.outputs              == [work / "b1map_mag_to_target_0GenericAffine.mat", work / "b1map_1_mag_registered.nii"]
+        assert step.outputs              == [work / "b1map_1_mag_to_target_0GenericAffine.mat", work / "b1map_1_mag_registered.nii"]
 
     def test_reslice(self, tmp_path):
         """The field, moved with the transform of the magnitude, onto the grid of the target."""
@@ -138,11 +138,11 @@ class TestSteps:
             "--dimensionality" , "3",
             "--input"          , "/data/dir2/field.nii",
             "--reference-image", "/data/dir3/target.nii",
-            "--transform"      , f"{work}/b1map_mag_to_target_0GenericAffine.mat",
+            "--transform"      , f"{work}/b1map_1_mag_to_target_0GenericAffine.mat",
             "--interpolation"  , "Linear",
             "--output"         , f"{work}/b1map_2_field_resliced.nii",
         ]
-        assert step.inputs               == ["/data/dir2/field.nii", "/data/dir3/target.nii", work / "b1map_mag_to_target_0GenericAffine.mat"]
+        assert step.inputs               == ["/data/dir2/field.nii", "/data/dir3/target.nii", work / "b1map_1_mag_to_target_0GenericAffine.mat"]
         assert step.outputs              == [work / "b1map_2_field_resliced.nii"]
 
     def test_reslice_interpolation(self, tmp_path):
@@ -201,7 +201,7 @@ class TestRun:
         assert fake_run == []
         assert capsys.readouterr().out.splitlines() == [
             f"b1map: work_dir is {tmp_path / 'work'}",
-            "b1map register: already done -> b1map_mag_to_target_0GenericAffine.mat, b1map_1_mag_registered.nii",
+            "b1map register: already done -> b1map_1_mag_to_target_0GenericAffine.mat, b1map_1_mag_registered.nii",
             "b1map reslice : already done -> b1map_2_field_resliced.nii",
             "b1map scale   : already done -> b1map_3_field_scaled.nii",
             "b1map smooth  : already done -> b1map_4_field_smoothed.nii",
@@ -258,7 +258,7 @@ class TestRun:
     def test_output_not_written_raises(self, tmp_path, fake_tools, monkeypatch):
         """A command that ends 'well' but without its output: stop, the next step would fail anyway."""
         monkeypatch.setattr(CommandStep, "execute", lambda step: RunResult(exit_code=0, log=""))
-        with pytest.raises(RuntimeError, match="b1map register: ended with exit code 0, without writing .*b1map_mag_to_target_0GenericAffine.mat"):
+        with pytest.raises(RuntimeError, match="b1map register: ended with exit code 0, without writing .*b1map_1_mag_to_target_0GenericAffine.mat"):
             make_b1prep_on_disk(tmp_path).run()
 
 
@@ -280,17 +280,17 @@ class TestDisplay:
             "interpolation: Linear",
             "",
             "[1] register : to do",
-            f"    antsRegistration --dimensionality 3 --random-seed 42 --output '[{work}/b1map_mag_to_target_,{work}/b1map_1_mag_registered.nii]' "
+            f"    antsRegistration --dimensionality 3 --random-seed 42 --output '[{work}/b1map_1_mag_to_target_,{work}/b1map_1_mag_registered.nii]' "
             "--collapse-output-transforms 1 --interpolation Linear --winsorize-image-intensities '[0.005,0.995]' "
             "--use-histogram-matching 0 --transform 'Rigid[0.1]' --metric 'MI[/data/dir3/target.nii,/data/dir1/mag.nii,1,32,Regular,0.25]' "
             "--convergence '[500x250x100,1e-6,10]' --shrink-factors 4x2x1 --smoothing-sigmas 2x1x0vox",
             "    <- target.nii, mag.nii",
-            "    -> b1map_mag_to_target_0GenericAffine.mat, b1map_1_mag_registered.nii",
+            "    -> b1map_1_mag_to_target_0GenericAffine.mat, b1map_1_mag_registered.nii",
             "",
             "[2] reslice : to do",
             f"    antsApplyTransforms --dimensionality 3 --input /data/dir2/field.nii --reference-image /data/dir3/target.nii "
-            f"--transform {work}/b1map_mag_to_target_0GenericAffine.mat --interpolation Linear --output {work}/b1map_2_field_resliced.nii",
-            "    <- field.nii, target.nii, b1map_mag_to_target_0GenericAffine.mat",
+            f"--transform {work}/b1map_1_mag_to_target_0GenericAffine.mat --interpolation Linear --output {work}/b1map_2_field_resliced.nii",
+            "    <- field.nii, target.nii, b1map_1_mag_to_target_0GenericAffine.mat",
             "    -> b1map_2_field_resliced.nii",
             "",
             "[3] scale : to do",

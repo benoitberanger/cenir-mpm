@@ -87,8 +87,8 @@ class B1mapPreprocessing(Workflow):
         self.interpolation: str   = interpolation
 
         # outputs, in work_dir (the numbers give the order of the steps)
-        self.transform_prefix: PathList = self.work_dir / "b1map_mag_to_target_"  # antsRegistration adds `0GenericAffine.mat`
-        self.transform       : PathList = self.work_dir / "b1map_mag_to_target_0GenericAffine.mat"
+        self.transform_prefix: PathList = self.work_dir / "b1map_1_mag_to_target_"  # antsRegistration adds `0GenericAffine.mat`
+        self.transform       : PathList = self.work_dir / "b1map_1_mag_to_target_0GenericAffine.mat"
         self.mag_registered  : PathList = self.work_dir / "b1map_1_mag_registered.nii"
         self.field_resliced  : PathList = self.work_dir / "b1map_2_field_resliced.nii"
         self.field_scaled    : PathList = self.work_dir / "b1map_3_field_scaled.nii"
@@ -148,10 +148,10 @@ class B1mapPreprocessing(Workflow):
         """The first lines of structure(): the inputs and the settings."""
         return [
             "B1mapPreprocessing",
-            f"mag          : {self.mag     [0]}",
-            f"field        : {self.field   [0]}",
-            f"target       : {self.target  [0]}",
-            f"work_dir     : {self.work_dir[0]}",
+            f"mag          : {self.mag}",
+            f"field        : {self.field}",
+            f"target       : {self.target}",
+            f"work_dir     : {self.work_dir}",
             f"scale        : {self.scale}",
             f"sigma        : {self.sigma} mm",
             f"interpolation: {self.interpolation}",
