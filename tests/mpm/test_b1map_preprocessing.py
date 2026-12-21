@@ -276,7 +276,7 @@ class TestDisplay:
             "target       : /data/dir3/target.nii",
             f"work_dir     : {work}",
             "scale        : 0.001",
-            "sigma        : 8 mm",
+            "sigma        : 8.0 mm",
             "interpolation: Linear",
             "",
             "[1] register : to do",

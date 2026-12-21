@@ -82,8 +82,8 @@ class B1mapPreprocessing(Workflow):
         self.target: PathList = target     .check_single("target"     )
 
         # settings
-        self.scale        : float = scale
-        self.sigma        : float = sigma
+        self.scale        : float = float(scale)
+        self.sigma        : float = float(sigma)
         self.interpolation: str   = interpolation
 
         # outputs, in work_dir (the numbers give the order of the steps)
@@ -141,7 +141,7 @@ class B1mapPreprocessing(Workflow):
 
         scale = CommandStep(
             name    = "scale",
-            command = f"ImageMath 3 {self.field_scaled} m {self.field_resliced} {float(self.scale)}",
+            command = f"ImageMath 3 {self.field_scaled} m {self.field_resliced} {self.scale}",
             inputs  = self.field_resliced,
             outputs = self.field_scaled,
         )
@@ -149,7 +149,7 @@ class B1mapPreprocessing(Workflow):
         # the last 1: sigma in mm (default 0: in voxels)
         smooth = CommandStep(
             name    = "smooth",
-            command = f"SmoothImage 3 {self.field_scaled} {float(self.sigma)} {self.field_smoothed} 1",
+            command = f"SmoothImage 3 {self.field_scaled} {self.sigma} {self.field_smoothed} 1",
             inputs  = self.field_scaled,
             outputs = self.field_smoothed,
         )
