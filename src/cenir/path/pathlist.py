@@ -701,6 +701,10 @@ class PathList(MutableSequence[Item]):
     def __repr__(self) -> str:
         return f"{type(self).__name__}({helpers.as_strings(self)!r})"
 
+    def __str__(self) -> str:
+        """The paths, with a space between them (groups removed): to write a command as an f-string, f"ls -l {files}"."""
+        return " ".join(str(path) for path in self.paths())
+
     # --- List behaviour: MutableSequence methods, and str -> Path conversion for lookups ----------
 
     @overload

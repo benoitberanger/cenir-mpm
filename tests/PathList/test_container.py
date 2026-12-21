@@ -187,6 +187,16 @@ class TestDisplay:
     def test_repr(self):
         assert repr(PathList(["/data/T1w", ["/data/FLAIR"]])) == "PathList(['/data/T1w', ['/data/FLAIR']])"
 
+    @pytest.mark.parametrize(("paths", "text"), [
+        ("/data/dir1/mag.nii"                                              , "/data/dir1/mag.nii"),
+        (["/data/dir1/e1.nii", "/data/dir1/e2.nii"]                        , "/data/dir1/e1.nii /data/dir1/e2.nii"),
+        ([["/data/dir1/e1.nii", "/data/dir1/e2.nii"], "/data/dir2/mag.nii"], "/data/dir1/e1.nii /data/dir1/e2.nii /data/dir2/mag.nii"),
+        ([]                                                                , ""),
+    ], ids=["1 path", "several", "with a group", "empty"])
+    def test_str(self, paths, text):
+        """The text in an f-string: the paths, with a space between them."""
+        assert f"{PathList(paths)}" == text
+
     def test_tree(self, session, capsys):
         """tree() prints all paths like the `tree` command, from their common parent dir, with its summary line."""
         mtw_file = PathList(session).gdir(Dir.MTW).gfile(File.NII)

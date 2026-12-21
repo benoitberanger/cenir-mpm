@@ -15,7 +15,7 @@ A workflow is a subclass: it gives its NAME, the TOOLS its commands need, and it
 
         def steps(self) -> list[Step]:
             return [CommandStep(name    = "smooth",
-                                command = ["SmoothImage", "3", str(self.image[0]), str(self.sigma), str(self.result[0]), "1"],
+                                command = f"SmoothImage 3 {self.image} {self.sigma} {self.result} 1",
                                 inputs  = self.image,
                                 outputs = self.result)]
 
@@ -130,8 +130,8 @@ class Workflow(ABC):
                 raise ValueError(f"{self.NAME}: 2 steps named {step.name!r}")  # they would write the same log
             if not step.outputs.paths():
                 raise ValueError(f"{self.NAME}: the step {step.name!r} has no outputs: it would always be 'done', so never run")
-            if isinstance(step, CommandStep) and step.command and step.command[0] not in commands:
-                raise ValueError(f"{self.NAME}: the step {step.name!r} calls {step.command[0]!r}, which is not in "
+            if isinstance(step, CommandStep) and step.command.split()[0] not in commands:
+                raise ValueError(f"{self.NAME}: the step {step.name!r} calls {step.command.split()[0]!r}, which is not in "
                                  f"{type(self).__name__}.TOOLS: add it (in the list of its package), so that run() checks it")
         self.check_tools()
 

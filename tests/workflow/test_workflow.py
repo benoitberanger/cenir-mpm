@@ -10,6 +10,7 @@ Most tests use a toy workflow of PythonSteps that write small text files, no ext
 """
 import os
 import re
+import shlex
 import shutil
 from datetime import datetime
 from pathlib import Path
@@ -248,7 +249,7 @@ class TestCheckedSteps:
 
     def test_command_not_in_tools(self, tmp_path):
         """A CommandStep calls a tool not declared in TOOLS: run() would not check it."""
-        step = CommandStep(name="list", command=["ls"], inputs=PathList(), outputs=PathList(tmp_path / "out.txt"))
+        step = CommandStep(name="list", command="ls", inputs=PathList(), outputs=PathList(tmp_path / "out.txt"))
         with pytest.raises(ValueError, match=r"the step 'list' calls 'ls', which is not in ToyWorkflow\.TOOLS"):
             ToyWorkflow(tmp_path / "work", [step]).run()
 
@@ -287,7 +288,7 @@ class TestTools:
 
     def test_command_steps(self, tmp_path):
         out      = tmp_path / "work" / "out.txt"
-        workflow = TouchWorkflow(tmp_path / "work", [CommandStep(name="touch", command=["touch", str(out)], inputs=PathList(), outputs=PathList(out))])
+        workflow = TouchWorkflow(tmp_path / "work", [CommandStep(name="touch", command=f"touch {out}", inputs=PathList(), outputs=PathList(out))])
         workflow.run()
         assert out.exists()
         assert statuses(workflow) == {"touch": "done"}
@@ -303,13 +304,13 @@ class TestTools:
     def test_missing_tool_writes_nothing(self, tmp_path, monkeypatch):
         monkeypatch.setenv("PATH", str(tmp_path))  # an empty dir: no tool
         out      = tmp_path / "work" / "out.txt"
-        workflow = TouchWorkflow(tmp_path / "work", [CommandStep(name="touch", command=["touch", str(out)], inputs=PathList(), outputs=PathList(out))])
+        workflow = TouchWorkflow(tmp_path / "work", [CommandStep(name="touch", command=f"touch {out}", inputs=PathList(), outputs=PathList(out))])
         with pytest.raises(MissingToolError, match=r"coreutils \(touch\)"):
             workflow.run()
         assert not (tmp_path / "work").exists()
 
     def test_command_fails(self, tmp_path):
-        workflow = TouchWorkflow(tmp_path / "work", [CommandStep(name="touch", command=["touch", str(tmp_path / "no_dir" / "out.txt")],
+        workflow = TouchWorkflow(tmp_path / "work", [CommandStep(name="touch", command=f"touch {tmp_path / 'no_dir' / 'out.txt'}",
                                                                  inputs=PathList(), outputs=PathList(tmp_path / "no_dir" / "out.txt"))])
         with pytest.raises(RuntimeError, match=r"toy touch: ended with exit code 1, without writing .*out\.txt"):
             workflow.run()
@@ -426,14 +427,14 @@ class TestLogAndCheckResult:
     def test_override(self, tmp_path):
         """A tool that prints ERROR but exits with 0: the step catches it in check_result()."""
         out      = tmp_path / "work" / "out.txt"
-        step     = ErrorInLogStep(name="bash", command=["bash", "-c", f"echo ERROR: no license; touch {out}"], inputs=PathList(), outputs=PathList(out))
+        step     = ErrorInLogStep(name="bash", command=f"bash -c 'echo ERROR: no license; touch {out}'", inputs=PathList(), outputs=PathList(out))
         with pytest.raises(RuntimeError, match="bash: ERROR in its log"):
             BashWorkflow(tmp_path / "work", [step]).run()
         assert (tmp_path / "work" / ".workflow" / "toy_bash.log").read_text().endswith("[status]\nfailed: RuntimeError: bash: ERROR in its log\n")
 
     def test_override_lets_a_good_step_pass(self, tmp_path):
         out      = tmp_path / "work" / "out.txt"
-        step     = ErrorInLogStep(name="bash", command=["bash", "-c", f"echo all good; touch {out}"], inputs=PathList(), outputs=PathList(out))
+        step     = ErrorInLogStep(name="bash", command=f"bash -c 'echo all good; touch {out}'", inputs=PathList(), outputs=PathList(out))
         workflow = BashWorkflow(tmp_path / "work", [step])
         workflow.run()
         assert statuses(workflow) == {"bash": "done"}
@@ -474,7 +475,7 @@ class TestDisplay:
     def test_structure_command_step_without_inputs(self, tmp_path):
         """A CommandStep: its command line ; no input: '-'."""
         out      = tmp_path / "work" / "out.txt"
-        workflow = TouchWorkflow(tmp_path / "work", [CommandStep(name="touch", command=["touch", str(out)], inputs=PathList(), outputs=PathList(out))])
+        workflow = TouchWorkflow(tmp_path / "work", [CommandStep(name="touch", command=f"touch {out}", inputs=PathList(), outputs=PathList(out))])
         assert workflow.structure().splitlines()[3:] == [
             "[1] touch : to do",
             f"    touch {out}",
@@ -542,7 +543,8 @@ class ErrorInLogStep(CommandStep):
 
 def bash_step(script: str, output: Path) -> CommandStep:
     """A CommandStep named 'bash' that runs `script` in the dir of `output` (`touch out.txt` writes it)."""
-    return CommandStep(name="bash", command=["bash", "-c", f"cd {output.parent} && {script}"], inputs=PathList(), outputs=PathList(output))
+    script = shlex.quote(f"cd {output.parent} && {script}")  # ONE argument of bash
+    return CommandStep(name="bash", command=f"bash -c {script}", inputs=PathList(), outputs=PathList(output))
 
 
 def print_and_write(output: PathList) -> None:

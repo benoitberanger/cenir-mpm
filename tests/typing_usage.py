@@ -156,7 +156,7 @@ class MeanWorkflow(Workflow):
     TOOLS = {"FSL": ["fslmaths"]}
 
     def steps(self) -> list[Step]:
-        return [MaskStep   (name="mask", command=["fslmaths", "in.nii", "-bin", "mask.nii"], inputs=PathList("in.nii"), outputs=PathList("mask.nii")),
+        return [MaskStep   (name="mask", command="fslmaths in.nii -bin mask.nii", inputs=PathList("in.nii"), outputs=PathList("mask.nii")),
                 PythonStep (name="mean", function=write_mean, kwargs=dict(images=mpm_file, output=PathList("mean.nii")),
                             inputs=mpm_file, outputs=PathList("mean.nii"))]
 

@@ -2,7 +2,7 @@
 read (inputs) and the files they write (outputs).
 
     CommandStep(name    = "smooth",
-                command = ["SmoothImage", "3", "/work/scaled.nii", "8.0", "/work/smoothed.nii", "1"],
+                command = "SmoothImage 3 /work/scaled.nii 8.0 /work/smoothed.nii 1",  # or an f-string: f"SmoothImage 3 {scaled} ..."
                 inputs  = PathList("/work/scaled.nii"),
                 outputs = PathList("/work/smoothed.nii"))
 
@@ -73,12 +73,12 @@ class Step(ABC):
 
 @dataclass(kw_only=True)
 class CommandStep(Step):
-    """ONE command line, run without a shell (no pipe `|`, no `>`, no `*`): each item of `command` is ONE argument."""
-    command: list[str]
+    """ONE command line, run without a shell (no pipe `|`, no `>`, no `*`), written on one or several lines."""
+    command: str  # e.g. f"SmoothImage 3 {scaled} {sigma} {smoothed} 1"
 
     def description(self) -> str:
-        """The command line as typed in a terminal (quoted where needed)."""
-        return shlex.join(self.command)
+        """The command line on ONE line, as typed in a terminal (quoted where needed)."""
+        return shlex.join(shlex.split(self.command))
 
     def execute(self) -> RunResult:
         """Runs the command: prints its output (stdout and stderr) as it comes (see run_command).

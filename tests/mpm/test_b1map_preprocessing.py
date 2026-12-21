@@ -2,6 +2,7 @@
 
 The engine (status, logs, errors) is tested in tests/workflow: here, what is specific to the B1 map.
 """
+import shlex
 import shutil
 from pathlib import Path
 
@@ -110,7 +111,7 @@ class TestSteps:
         A fixed random seed: without it, 2 runs on the same data differ by ~0.3 mm (random sampling of the metric)."""
         work = tmp_path / "work"
         step = make_b1prep(tmp_path).steps()[0]
-        assert step.command == [
+        assert shlex.split(step.command) == [
             "antsRegistration",
             "--dimensionality"             , "3",
             "--random-seed"                , "1",
@@ -125,14 +126,14 @@ class TestSteps:
             "--shrink-factors"             , "4x2x1",
             "--smoothing-sigmas"           , "2x1x0vox",
         ]
-        assert step.inputs  == ["/data/dir3/target.nii", "/data/dir1/mag.nii"]
-        assert step.outputs == [work / "b1map_mag_to_target_0GenericAffine.mat", work / "b1map_1_mag_registered.nii"]
+        assert step.inputs               == ["/data/dir3/target.nii", "/data/dir1/mag.nii"]
+        assert step.outputs              == [work / "b1map_mag_to_target_0GenericAffine.mat", work / "b1map_1_mag_registered.nii"]
 
     def test_reslice(self, tmp_path):
         """The field, moved with the transform of the magnitude, onto the grid of the target."""
         work = tmp_path / "work"
         step = make_b1prep(tmp_path).steps()[1]
-        assert step.command == [
+        assert shlex.split(step.command) == [
             "antsApplyTransforms",
             "--dimensionality" , "3",
             "--input"          , "/data/dir2/field.nii",
@@ -141,36 +142,36 @@ class TestSteps:
             "--interpolation"  , "Linear",
             "--output"         , f"{work}/b1map_2_field_resliced.nii",
         ]
-        assert step.inputs  == ["/data/dir2/field.nii", "/data/dir3/target.nii", work / "b1map_mag_to_target_0GenericAffine.mat"]
-        assert step.outputs == [work / "b1map_2_field_resliced.nii"]
+        assert step.inputs               == ["/data/dir2/field.nii", "/data/dir3/target.nii", work / "b1map_mag_to_target_0GenericAffine.mat"]
+        assert step.outputs              == [work / "b1map_2_field_resliced.nii"]
 
     def test_reslice_interpolation(self, tmp_path):
         step = make_b1prep(tmp_path, interpolation="LanczosWindowedSinc").steps()[1]
-        assert step.command[step.command.index("--interpolation") + 1] == "LanczosWindowedSinc"
+        assert "--interpolation LanczosWindowedSinc" in step.description()
 
     def test_scale(self, tmp_path):
         work = tmp_path / "work"
         step = make_b1prep(tmp_path, scale=1/1000).steps()[2]
-        assert step.command == ["ImageMath", "3", f"{work}/b1map_3_field_scaled.nii", "m", f"{work}/b1map_2_field_resliced.nii", "0.001"]
-        assert step.inputs  == [work / "b1map_2_field_resliced.nii"]
-        assert step.outputs == [work / "b1map_3_field_scaled.nii"]
+        assert shlex.split(step.command) == ["ImageMath", "3", f"{work}/b1map_3_field_scaled.nii", "m", f"{work}/b1map_2_field_resliced.nii", "0.001"]
+        assert step.inputs               == [work / "b1map_2_field_resliced.nii"]
+        assert step.outputs              == [work / "b1map_3_field_scaled.nii"]
 
     def test_scale_not_rounded(self, tmp_path):
         """1/800 (qMT example): all its digits."""
         step = make_b1prep(tmp_path, scale=1/800).steps()[2]
-        assert step.command[-1] == "0.00125"
+        assert shlex.split(step.command)[-1] == "0.00125"
 
     def test_smooth(self, tmp_path):
         """The last argument `1`: sigma in mm (SmoothImage's default is in voxels)."""
         work = tmp_path / "work"
         step = make_b1prep(tmp_path, sigma=8).steps()[3]
-        assert step.command == ["SmoothImage", "3", f"{work}/b1map_3_field_scaled.nii", "8.0", f"{work}/b1map_4_field_smoothed.nii", "1"]
-        assert step.inputs  == [work / "b1map_3_field_scaled.nii"]
-        assert step.outputs == [work / "b1map_4_field_smoothed.nii"]
+        assert shlex.split(step.command) == ["SmoothImage", "3", f"{work}/b1map_3_field_scaled.nii", "8.0", f"{work}/b1map_4_field_smoothed.nii", "1"]
+        assert step.inputs               == [work / "b1map_3_field_scaled.nii"]
+        assert step.outputs              == [work / "b1map_4_field_smoothed.nii"]
 
     def test_tools_cover_the_steps(self, tmp_path):
         """TOOLS lists exactly the commands of the steps."""
-        commands = [step.command[0] for step in make_b1prep(tmp_path).steps()]
+        commands = [shlex.split(step.command)[0] for step in make_b1prep(tmp_path).steps()]
         assert B1mapPreprocessing.TOOLS == {"ANTs": commands}
 
 
@@ -183,7 +184,7 @@ class TestRun:
     def test_all_steps_in_order(self, tmp_path, fake_tools, fake_run):
         b1prep = make_b1prep_on_disk(tmp_path)
         b1prep.run()
-        assert fake_run == [step.command for step in b1prep.steps()]
+        assert fake_run == [shlex.split(step.command) for step in b1prep.steps()]
         assert b1prep.result.exists() == [True]
 
     def test_logs(self, tmp_path, fake_tools, fake_run):
@@ -404,7 +405,7 @@ def fake_run(monkeypatch):
     commands: list[list[str]] = []
 
     def run(step: CommandStep) -> RunResult:
-        command = step.command
+        command = shlex.split(step.command)
         commands.append(command)
         for argument in command:  # every output of the step is an argument (antsRegistration: inside `[prefix,warped]`)
             for path in argument.strip("[]").split(","):

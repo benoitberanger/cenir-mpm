@@ -18,7 +18,7 @@ class TestCommandStep:
     def test_fields(self):
         step = make_command_step()
         assert step.name    == "smooth"
-        assert step.command == ["SmoothImage", "3", "/data/dir1/in.nii", "8.0", "/data/dir2/out.nii", "1"]
+        assert step.command == "SmoothImage 3 /data/dir1/in.nii 8.0 /data/dir2/out.nii 1"
         assert step.inputs  == ["/data/dir1/in.nii" ]
         assert step.outputs == ["/data/dir2/out.nii"]
 
@@ -27,15 +27,31 @@ class TestCommandStep:
 
     def test_description_is_quoted(self):
         """As typed in a terminal: an argument with special characters is quoted."""
-        step = CommandStep(name="step", command=["echo", "[a,b]", "hello world"], inputs=PathList(), outputs=PathList())
+        step = CommandStep(name="step", command="echo [a,b] 'hello world'", inputs=PathList(), outputs=PathList())
         assert step.description() == "echo '[a,b]' 'hello world'"
+
+    def test_f_string_on_several_lines(self):
+        """On several lines: the same description as on one line."""
+        image    = PathList("/data/dir1/in.nii")
+        smoothed = PathList("/data/dir2/out.nii")
+        step     = CommandStep(name    = "smooth",
+                               command = f"""
+                                   SmoothImage 3
+                                       {image}
+                                       8.0
+                                       {smoothed}
+                                       1
+                                   """,
+                               inputs  = image,
+                               outputs = smoothed)
+        assert step.description() == make_command_step().description()
 
     def test_keyword_arguments_only(self):
         with pytest.raises(TypeError):
             CommandStep("smooth", ["true"], PathList(), PathList())
 
     def test_execute(self, tmp_path, capsys):
-        step = CommandStep(name="step", command=["touch", str(tmp_path / "out.txt")], inputs=PathList(), outputs=PathList(tmp_path / "out.txt"))
+        step = CommandStep(name="step", command=f"touch {tmp_path / 'out.txt'}", inputs=PathList(), outputs=PathList(tmp_path / "out.txt"))
         assert step.execute() == RunResult(exit_code=0, log="")
         assert (tmp_path / "out.txt").exists()
         assert capsys.readouterr().out == ""  # the command line is printed by the Workflow, not here
@@ -48,7 +64,7 @@ class TestCommandStep:
 
     def test_execute_failure_gives_the_exit_code(self):
         """A failure does not raise here: check_result() decides."""
-        step = CommandStep(name="step", command=["bash", "-c", "echo oops; exit 2"], inputs=PathList(), outputs=PathList())
+        step = CommandStep(name="step", command="bash -c 'echo oops; exit 2'", inputs=PathList(), outputs=PathList())
         assert step.execute() == RunResult(exit_code=2, log="oops\n")
 
 
@@ -107,13 +123,13 @@ class TestPythonStep:
 
 def make_command_step() -> CommandStep:
     return CommandStep(name    = "smooth",
-                       command = ["SmoothImage", "3", "/data/dir1/in.nii", "8.0", "/data/dir2/out.nii", "1"],
+                       command = "SmoothImage 3 /data/dir1/in.nii 8.0 /data/dir2/out.nii 1",
                        inputs  = PathList("/data/dir1/in.nii"),
                        outputs = PathList("/data/dir2/out.nii"))
 
 
 def make_echo_step(text: str) -> CommandStep:
-    return CommandStep(name="echo", command=["echo", text], inputs=PathList(), outputs=PathList())
+    return CommandStep(name="echo", command=f"echo '{text}'", inputs=PathList(), outputs=PathList())
 
 
 def make_python_step(output: PathList) -> PythonStep:
