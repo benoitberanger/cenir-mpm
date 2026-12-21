@@ -5,6 +5,7 @@ The engine (what runs again, logs, errors, print) is tested in tests/workflow: h
 import shlex
 import shutil
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -128,16 +129,16 @@ class TestSteps:
         assert step.inputs               == [work / "b1map_2_field_resliced.nii"]
         assert step.outputs              == [work / "b1map_3_field_scaled.nii"]
 
-    def test_scale_from_the_sidecar_or_given(self, tmp_path):
-        """No `scale`: the factor comes from the JSON sidecar of the field (1/800 here), see B1mapContainer.infer_scale().
-        A given `scale` is used as it is, whatever the JSON sidecar says."""
-        (tmp_path / "field.json").write_text('{"ImageComments": "flip angle map", "FlipAngle": 80}')
-        b1map        = B1mapContainer(mag=PathList("/data/dir1/mag.nii"), field=PathList(tmp_path / "field.nii"))
-        from_sidecar = make_b1prep(tmp_path, b1map=b1map, scale=None)
-        given        = make_b1prep(tmp_path, b1map=b1map, scale=1/1000)
-        assert shlex.split(from_sidecar.steps()[2].command)[-1] == "0.00125"
-        assert shlex.split(given       .steps()[2].command)[-1] == "0.001"
-        assert "scale        : 0.00125 (from the JSON sidecar)" in from_sidecar.header()
+    def test_scale_from_the_sidecar(self, tmp_path):
+        """No `scale`: the factor comes from the JSON sidecar of the field (1/800 here), see B1mapContainer.infer_scale()."""
+        b1prep = make_b1prep(tmp_path, b1map=make_b1map_with_sidecar(tmp_path), scale=None)
+        assert shlex.split(b1prep.steps()[2].command)[-1] == "0.00125"
+        assert "scale        : 0.00125 (from the JSON sidecar)" in b1prep.header()
+
+    def test_scale_given_is_used(self, tmp_path):
+        """A given `scale` is used as it is, whatever the JSON sidecar says (1/800 here)."""
+        b1prep = make_b1prep(tmp_path, b1map=make_b1map_with_sidecar(tmp_path), scale=1/1000)
+        assert shlex.split(b1prep.steps()[2].command)[-1] == "0.001"
 
     def test_smooth(self, tmp_path):
         """SmoothImage needs a sigma: 8 mm / 2.3548 = 3.3973 mm. The last argument `1`: sigma in mm (its default is in voxels)."""
@@ -196,44 +197,28 @@ def test_header(tmp_path):
 # --- real ANTs, on small synthetic images (skipped without ANTs) ----------------------------------
 
 @pytest.mark.skipif(any(shutil.which(tool) is None for tool in ANTS_TOOLS), reason="ANTs not in the PATH")
-def test_real_ants(tmp_path):
-    """The whole preprocessing with the real tools: the result is on the target grid, and ~1.0 (field 1000, scale 1/1000).
-    The B1 map is coarser (4 mm) than the target (2 mm), and shifted by 4 mm: like a real B1 map."""
-    nib = pytest.importorskip("nibabel")
-    np  = pytest.importorskip("numpy")
+class TestRealAnts:
+    """The whole preprocessing with the real tools, run once (real_ants, below).
+    The B1 map is coarser (4 mm) than the target (2 mm), and shifted by 4 mm: like a real B1 map. The field is 1000 everywhere."""
 
-    def ellipsoid(shape, voxel_mm, shift_mm):
-        """A bright ellipsoid (the 'head') on a dark background, centered at the world origin + shift."""
-        affine        = np.diag([voxel_mm, voxel_mm, voxel_mm, 1.0])
-        affine[:3, 3] = -voxel_mm * (np.array(shape) - 1) / 2
-        grid          = np.stack(np.meshgrid(*[np.arange(n) for n in shape], indexing="ij"), axis=-1)
-        world         = grid @ affine[:3, :3].T + affine[:3, 3] - shift_mm
-        inside        = ((world / [30, 24, 20]) ** 2).sum(axis=-1) <= 1
-        image         = np.where(inside, 1000.0, 10.0) + 50 * np.sin(world[..., 0] / 5) * inside  # some texture for MI
-        return image.astype(np.float32), affine
+    def test_result_is_on_the_target_grid(self, real_ants):
+        assert real_ants.result.shape  == real_ants.target.shape
+        assert real_ants.result.affine == pytest.approx(real_ants.target.affine)
 
-    target_data, target_affine = ellipsoid((48, 48, 40), voxel_mm=2.0, shift_mm=0)
-    mag_data   , mag_affine    = ellipsoid((24, 24, 20), voxel_mm=4.0, shift_mm=4)
-    field_data                 = np.full(mag_data.shape, 1000.0, dtype=np.float32)
-    nib.save(nib.Nifti1Image(target_data, target_affine), tmp_path / "target.nii")
-    nib.save(nib.Nifti1Image(mag_data   , mag_affine   ), tmp_path / "mag.nii"   )
-    nib.save(nib.Nifti1Image(field_data , mag_affine   ), tmp_path / "field.nii" )
+    def test_result_is_scaled(self, real_ants):
+        """Field 1000, scale 1/1000: 1.0 in the center (the borders are smoothed with the outside of the B1 map)."""
+        center = real_ants.result.get_fdata()[16:32, 16:32, 12:28]
+        assert center == pytest.approx(1.0, abs=0.01)
 
-    b1map  = B1mapContainer(mag=PathList(tmp_path / "mag.nii"), field=PathList(tmp_path / "field.nii"))
-    b1prep = B1mapPreprocessing(b1map=b1map, target=PathList(tmp_path / "target.nii"), work_dir=tmp_path / "work", scale=1/1000, fwhm=8)
-    b1prep.run()
-
-    result = nib.load(b1prep.result)
-    assert result.shape == target_data.shape
-    np.testing.assert_allclose(result.affine, target_affine)
-    center = np.asarray(result.dataobj)[16:32, 16:32, 12:28]
-    np.testing.assert_allclose(center, 1.0, atol=0.01)
-
-    # the 4 mm shift is corrected. Only resliced (no registration): correlation ~0.80, head overlap ~0.78 ; registered: ~0.96 and ~0.95
-    registered = np.asarray(nib.load(b1prep.mag_registered).dataobj).ravel()
-    head       = target_data.ravel() > 500
-    assert np.corrcoef(registered, target_data.ravel())[0, 1] > 0.9
-    assert np.mean(registered[head] > 500)                    > 0.9  # the head of the magnitude is on the head of the target
+    def test_shift_is_corrected(self, real_ants):
+        """The head of the magnitude is on the head of the target.
+        Only resliced (no registration): correlation ~0.80, head overlap ~0.78 ; registered: ~0.96 and ~0.95."""
+        np         = pytest.importorskip("numpy")
+        registered = real_ants.mag_registered.get_fdata().ravel()
+        target     = real_ants.target        .get_fdata().ravel()
+        head       = target > 500
+        assert np.corrcoef(registered, target)[0, 1] > 0.9
+        assert np.mean(registered[head] > 500)       > 0.9
 
 
 # --- helpers --------------------------------------------------------------------------------------
@@ -246,3 +231,39 @@ def make_b1prep(tmp_path: Path, **changes) -> B1mapPreprocessing:
                      scale    = 1/1000)
     arguments.update(changes)
     return B1mapPreprocessing(**arguments)
+
+
+def make_b1map_with_sidecar(tmp_path: Path) -> B1mapContainer:
+    """A B1mapContainer whose field has a JSON sidecar (a satTFL, 80 degrees): its scale is 1/800."""
+    (tmp_path / "field.json").write_text('{"ImageComments": "flip angle map", "FlipAngle": 80}')
+    return B1mapContainer(mag=PathList("/data/dir1/mag.nii"), field=PathList(tmp_path / "field.nii"))
+
+
+@pytest.fixture(scope="module")
+def real_ants(tmp_path_factory) -> SimpleNamespace:
+    """Runs the preprocessing with the real ANTs, once for all the tests. Gives 3 images: .target, .mag_registered, .result"""
+    nib      = pytest.importorskip("nibabel")
+    np       = pytest.importorskip("numpy")
+    data_dir = tmp_path_factory.mktemp("real_ants")
+
+    def ellipsoid(shape, voxel_mm, shift_mm):
+        """A bright ellipsoid (the 'head') on a dark background, centered at the world origin + shift."""
+        affine        = np.diag([voxel_mm, voxel_mm, voxel_mm, 1.0])
+        affine[:3, 3] = -voxel_mm * (np.array(shape) - 1) / 2
+        grid          = np.stack(np.meshgrid(*[np.arange(n) for n in shape], indexing="ij"), axis=-1)
+        world         = grid @ affine[:3, :3].T + affine[:3, 3] - shift_mm
+        inside        = ((world / [30, 24, 20]) ** 2).sum(axis=-1) <= 1
+        image         = np.where(inside, 1000.0, 10.0) + 50 * np.sin(world[..., 0] / 5) * inside  # some texture for MI
+        return nib.Nifti1Image(image.astype(np.float32), affine)
+
+    target = ellipsoid((48, 48, 40), voxel_mm=2.0, shift_mm=0)
+    mag    = ellipsoid((24, 24, 20), voxel_mm=4.0, shift_mm=4)
+    field  = nib.Nifti1Image(np.full(mag.shape, 1000.0, dtype=np.float32), mag.affine)
+    nib.save(target, data_dir / "target.nii")
+    nib.save(mag   , data_dir / "mag.nii"   )
+    nib.save(field , data_dir / "field.nii" )
+
+    b1map  = B1mapContainer(mag=PathList(data_dir / "mag.nii"), field=PathList(data_dir / "field.nii"))
+    b1prep = B1mapPreprocessing(b1map=b1map, target=PathList(data_dir / "target.nii"), work_dir=data_dir / "work", scale=1/1000, fwhm=8)
+    b1prep.run()
+    return SimpleNamespace(target=target, mag_registered=nib.load(b1prep.mag_registered), result=nib.load(b1prep.result))

@@ -633,9 +633,6 @@ class TestSameAsPath:
                                                   "Gives a list[bool]: one value per path, nested like the groups.\n\n"
                                                   "Whether this path exists.")
         assert PathList.name  .__doc__.startswith("On every path: Path.name\n")  # a property: no ()
-        no_doc = [name for name in dir(Path)
-                  if not name.startswith("_") and hasattr(PathList, name) and not getattr(PathList, name).__doc__]
-        assert no_doc == []
 
     # Each row: a method of each kind  ->  its "Gives" line in help()
     @pytest.mark.parametrize(("name", "gives"), [

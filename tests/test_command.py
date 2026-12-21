@@ -19,12 +19,17 @@ class TestRunCommand:
         assert run_command(["echo", "hello"], print_command=False) == RunResult(exit_code=0, log="hello\n")
         assert capsys.readouterr().out == "hello\n"
 
-    def test_failure_gives_the_exit_code(self, capsys):
+    def test_failure_gives_the_exit_code(self):
         """A failure is not an error here: the caller decides (PathList.run ignores it, Workflow.run writes it in the log)."""
-        exit_code, log = run_command(["bash", "-c", "echo hello; echo oops >&2; exit 3"])
+        exit_code, log = run_command(["bash", "-c", "echo hello; exit 3"])
         assert exit_code == 3
-        assert log       == "hello\noops\n"  # stderr with the normal output, in order
-        assert capsys.readouterr().out.endswith("oops\n")
+        assert log       == "hello\n"
+
+    def test_stderr_with_the_normal_output(self, capsys):
+        """The errors of the command are printed and logged like its output, in the order they come."""
+        result = run_command(["bash", "-c", "echo hello; echo oops >&2; echo bye"], print_command=False)
+        assert result.log              == "hello\noops\nbye\n"
+        assert capsys.readouterr().out == "hello\noops\nbye\n"
 
     def test_command_not_found(self):
         with pytest.raises(FileNotFoundError):
