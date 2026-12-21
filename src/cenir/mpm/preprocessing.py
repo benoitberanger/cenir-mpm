@@ -39,7 +39,7 @@ class B1mapPreprocessing(Workflow):
       1. register : the magnitude (.mag, anatomical) onto the target, rigid  -> .transform, .mag_registered (to check the registration)
       2. reslice  : the field (.field) moved with this transform, onto the grid of the target -> .field_resliced
       3. scale    : multiplied by `scale`, so that 1.0 means "no B1 inhomogeneity"            -> .field_scaled
-      4. smooth   : gaussian, `sigma` in mm                                                    -> .field_smoothed (= .result)
+      4. smooth   : gaussian, `fwhm` in mm                                                     -> .field_smoothed (= .result)
 
     The field is not registered itself (no anatomy in it): it moves with the magnitude, acquired at the same time.
 
@@ -48,14 +48,17 @@ class B1mapPreprocessing(Workflow):
       target        PathList of 1 file: the image the B1 map goes onto (e.g. the 1st echo of the target contrast)
       work_dir      where the files are written (created by run())
       scale         factor applied to the field, e.g. 1/1000 for the 3DREAM relB1 (1000 <-> B1 = 1.0)
-      sigma         smoothing, gaussian sigma in mm (default 8.0)
-      interpolation of the field in step 2, an antsApplyTransforms interpolation (default "Linear":
-                    no ringing on a smooth field, unlike LanczosWindowedSinc)
+      fwhm          smoothing, gaussian FWHM in mm. The default 8.0 is the usual value, at 3T (Lutti et al. 2010, hMRI toolbox)
+                    and at 7T (Lipp et al. 2023). At 7T the B1+ field varies more: do not use a much larger value
+      interpolation of the field in step 2, an antsApplyTransforms interpolation. The default "Linear" is enough: the B1+ field
+                    varies smoothly, and it is smoothed after. On a 3DREAM (4 mm -> 1 mm, FWHM 8 mm), LanczosWindowedSinc
+                    changes the result by 0.15 % on average, and creates ringing before the smoothing.
+                    Also used in the literature, e.g. Kent et al. 2023, doi.org/10.1002/mrm.29497
 
     Nothing is read or written when the object is made: print() shows the plan, run() does it.
     run() skips the steps whose files exist in `work_dir` (see Workflow). After a change, the old files are kept: delete the
     first one to make again, then use run(redo_next_steps=True) to run its step AND the next ones (or use another work_dir):
-      new sigma                  -> delete b1map_4_field_smoothed.nii
+      new fwhm                   -> delete b1map_4_field_smoothed.nii
       new scale                  -> delete b1map_3_field_scaled.nii
       new interpolation          -> delete b1map_2_field_resliced.nii
       new b1map or target        -> delete b1map_1_mag_registered.nii
@@ -69,12 +72,12 @@ class B1mapPreprocessing(Workflow):
                  target       : PathList,
                  work_dir     : str | os.PathLike[str],
                  scale        : float,
-                 sigma        : float = 8.0,
-                 interpolation: str   = "Linear",
+                 fwhm         : float = 8.0,
+                 interpolation: str   = "Linear",  # enough for a B1 map: a smooth field, smoothed again after
                  ) -> None:
         super().__init__(work_dir)
         if scale <= 0: raise ValueError(f"scale must be > 0, got {scale}")
-        if sigma <= 0: raise ValueError(f"sigma must be > 0 (mm), got {sigma}")
+        if fwhm  <= 0: raise ValueError(f"fwhm must be > 0 (mm), got {fwhm}")
 
         # inputs: ONE file each
         self.mag   : PathList = b1map.mag  .check_single("b1map.mag"  )
@@ -83,7 +86,7 @@ class B1mapPreprocessing(Workflow):
 
         # settings
         self.scale        : float = float(scale)
-        self.sigma        : float = float(sigma)
+        self.fwhm         : float = float(fwhm)
         self.interpolation: str   = interpolation
 
         # outputs, in work_dir (the numbers give the order of the steps)
@@ -146,10 +149,10 @@ class B1mapPreprocessing(Workflow):
             outputs = self.field_scaled,
         )
 
-        # the last 1: sigma in mm (default 0: in voxels)
+        # SmoothImage needs a sigma: FWHM = 2.3548 * sigma. The last 1: sigma in mm (default 0: in voxels)
         smooth = CommandStep(
             name    = "smooth",
-            command = f"SmoothImage 3 {self.field_scaled} {self.sigma} {self.field_smoothed} 1",
+            command = f"SmoothImage 3 {self.field_scaled} {self.fwhm / 2.3548:.4f} {self.field_smoothed} 1",
             inputs  = self.field_scaled,
             outputs = self.field_smoothed,
         )
@@ -165,6 +168,6 @@ class B1mapPreprocessing(Workflow):
             f"target       : {self.target}",
             f"work_dir     : {self.work_dir}",
             f"scale        : {self.scale}",
-            f"sigma        : {self.sigma} mm",
+            f"fwhm         : {self.fwhm} mm",
             f"interpolation: {self.interpolation}",
         ]

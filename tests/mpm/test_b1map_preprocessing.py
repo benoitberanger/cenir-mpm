@@ -89,10 +89,10 @@ class TestValidation:
         with pytest.raises(ValueError, match="scale must be > 0"):
             make_b1prep(tmp_path, scale=scale)
 
-    @pytest.mark.parametrize("sigma", [0, -8.0])
-    def test_sigma_not_positive_raises(self, tmp_path, sigma):
-        with pytest.raises(ValueError, match="sigma must be > 0"):
-            make_b1prep(tmp_path, sigma=sigma)
+    @pytest.mark.parametrize("fwhm", [0, -8.0])
+    def test_fwhm_not_positive_raises(self, tmp_path, fwhm):
+        with pytest.raises(ValueError, match="fwhm must be > 0"):
+            make_b1prep(tmp_path, fwhm=fwhm)
 
 
 # --- the steps ------------------------------------------------------------------------------------
@@ -162,10 +162,10 @@ class TestSteps:
         assert shlex.split(step.command)[-1] == "0.00125"
 
     def test_smooth(self, tmp_path):
-        """The last argument `1`: sigma in mm (SmoothImage's default is in voxels)."""
+        """SmoothImage needs a sigma: 8 mm / 2.3548 = 3.3973 mm. The last argument `1`: sigma in mm (its default is in voxels)."""
         work = tmp_path / "work"
-        step = make_b1prep(tmp_path, sigma=8).steps()[3]
-        assert shlex.split(step.command) == ["SmoothImage", "3", f"{work}/b1map_3_field_scaled.nii", "8.0", f"{work}/b1map_4_field_smoothed.nii", "1"]
+        step = make_b1prep(tmp_path, fwhm=8).steps()[3]
+        assert shlex.split(step.command) == ["SmoothImage", "3", f"{work}/b1map_3_field_scaled.nii", "3.3973", f"{work}/b1map_4_field_smoothed.nii", "1"]
         assert step.inputs               == [work / "b1map_3_field_scaled.nii"]
         assert step.outputs              == [work / "b1map_4_field_smoothed.nii"]
 
@@ -209,7 +209,7 @@ class TestRun:
         ]
 
     @pytest.mark.parametrize(("deleted", "tools"), [
-        ("b1map_4_field_smoothed.nii", ["SmoothImage"]),                                      # e.g. a new sigma
+        ("b1map_4_field_smoothed.nii", ["SmoothImage"]),                                      # e.g. a new fwhm
         ("b1map_3_field_scaled.nii"  , ["ImageMath", "SmoothImage"]),                         # e.g. a new scale
         ("b1map_2_field_resliced.nii", ["antsApplyTransforms", "ImageMath", "SmoothImage"]),  # e.g. a new interpolation
         ("b1map_1_mag_registered.nii", ANTS_TOOLS),                                           # e.g. a new target
@@ -230,10 +230,10 @@ class TestRun:
         make_b1prep_on_disk(tmp_path).run()
         assert [command[0] for command in fake_run] == ["ImageMath"]
 
-    def test_sigma_changed_is_not_seen(self, tmp_path, fake_tools, fake_run):
-        """A new sigma, without deleting the file: the old result is kept."""
-        make_b1prep_on_disk(tmp_path, sigma=8).run()
-        assert statuses(make_b1prep_on_disk(tmp_path, sigma=6)) == {"register": "done", "reslice": "done", "scale": "done", "smooth": "done"}
+    def test_fwhm_changed_is_not_seen(self, tmp_path, fake_tools, fake_run):
+        """A new fwhm, without deleting the file: the old result is kept."""
+        make_b1prep_on_disk(tmp_path, fwhm=8).run()
+        assert statuses(make_b1prep_on_disk(tmp_path, fwhm=6)) == {"register": "done", "reslice": "done", "scale": "done", "smooth": "done"}
 
     def test_missing_tool_writes_nothing(self, tmp_path, monkeypatch, fake_run):
         monkeypatch.setenv("PATH", str(tmp_path))
@@ -268,7 +268,7 @@ class TestDisplay:
 
     def test_structure(self, tmp_path):
         work   = tmp_path / "work"
-        b1prep = make_b1prep(tmp_path, scale=1/1000, sigma=8)
+        b1prep = make_b1prep(tmp_path, scale=1/1000, fwhm=8)
         assert b1prep.structure().splitlines() == [
             "B1mapPreprocessing",
             "mag          : /data/dir1/mag.nii",
@@ -276,7 +276,7 @@ class TestDisplay:
             "target       : /data/dir3/target.nii",
             f"work_dir     : {work}",
             "scale        : 0.001",
-            "sigma        : 8.0 mm",
+            "fwhm         : 8.0 mm",
             "interpolation: Linear",
             "",
             "[1] register : to do",
@@ -299,7 +299,7 @@ class TestDisplay:
             "    -> b1map_3_field_scaled.nii",
             "",
             "[4] smooth : to do",
-            f"    SmoothImage 3 {work}/b1map_3_field_scaled.nii 8.0 {work}/b1map_4_field_smoothed.nii 1",
+            f"    SmoothImage 3 {work}/b1map_3_field_scaled.nii 3.3973 {work}/b1map_4_field_smoothed.nii 1",
             "    <- b1map_3_field_scaled.nii",
             "    -> b1map_4_field_smoothed.nii",
         ]
@@ -340,7 +340,7 @@ def test_real_ants(tmp_path):
     nib.save(nib.Nifti1Image(field_data , mag_affine   ), tmp_path / "field.nii" )
 
     b1map  = B1mapContainer(mag=PathList(tmp_path / "mag.nii"), field=PathList(tmp_path / "field.nii"))
-    b1prep = B1mapPreprocessing(b1map=b1map, target=PathList(tmp_path / "target.nii"), work_dir=tmp_path / "work", scale=1/1000, sigma=4)
+    b1prep = B1mapPreprocessing(b1map=b1map, target=PathList(tmp_path / "target.nii"), work_dir=tmp_path / "work", scale=1/1000, fwhm=8)
     b1prep.run()
 
     result = nib.load(b1prep.result)

@@ -127,7 +127,7 @@ B1mapContainer.from_pathlist(mpm_file)              # type: ignore[call-arg]    
 
 # --- cenir.mpm: B1mapPreprocessing ------------------------------------------------------------------
 b1prep = B1mapPreprocessing(b1map=b1map, target=mpm_file[0:1], work_dir="/data/work", scale=1/1000)
-B1mapPreprocessing(b1map=b1map, target=mpm_file[0:1], work_dir=session / "work", scale=1/1000, sigma=6)  # work_dir: a PathList too
+B1mapPreprocessing(b1map=b1map, target=mpm_file[0:1], work_dir=session / "work", scale=1/1000, fwhm=6)  # work_dir: a PathList too
 assert_type(b1prep.result                           , PathList)
 assert_type(b1prep.transform                        , PathList)
 assert_type(b1prep.steps()                          , list[Step])
