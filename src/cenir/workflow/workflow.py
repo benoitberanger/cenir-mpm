@@ -67,7 +67,8 @@ class Workflow(ABC):
     To run a step again: delete its outputs, then run(). The steps after it stay 'done', unless run(redo_next_steps=True).
     Do it also when a job was killed (kill -9, Slurm time limit) and the last log does not end with 'succeeded'.
 
-    The log of each step is in work_dir/.workflow/<NAME>_<step>.log, written as it comes (`tail -f` to follow it):
+    The log of each step is in work_dir/.workflow/<NAME>_<number>_<step>.log, e.g. b1map_01_register.log,
+    written as it comes (`tail -f` to follow it):
         [command]
         SmoothImage 3 scaled.nii 8.0 smoothed.nii 1        <- the command line (or function call)
 
@@ -126,7 +127,7 @@ class Workflow(ABC):
         commands = [command for package_commands in self.TOOLS.values() for command in package_commands]
         for step in steps:
             if names.count(step.name) > 1:
-                raise ValueError(f"{self.NAME}: 2 steps named {step.name!r}")  # they would write the same log
+                raise ValueError(f"{self.NAME}: 2 steps named {step.name!r}")  # the messages of run() would be ambiguous
             if not step.outputs.paths():
                 raise ValueError(f"{self.NAME}: the step {step.name!r} has no outputs: it would always be 'done', so never run")
             if isinstance(step, CommandStep) and step.command.split()[0] not in commands:
@@ -147,13 +148,13 @@ class Workflow(ABC):
         # run
         print(f"{self.NAME}: work_dir is {self.work_dir}", flush=True)
         width = max((len(name) for name in names), default=0)  # to align the messages
-        for step in steps:
+        for number, step in enumerate(steps, start=1):
             title = f"{self.NAME} {step.name:<{width}}"
             if step not in to_run:
                 print(f"{title}: already done -> {_names(step.outputs)}", flush=True)
                 continue
             print(f"{title}: running -> {_names(step.outputs)}", flush=True)
-            step_log = self.work_dir / ".workflow" / f"{self.NAME}_{step.name}.log"
+            step_log = self.work_dir / ".workflow" / f"{self.NAME}_{number:02}_{step.name}.log"
             try:
                 with log_to(step_log, terminal=False):  # a new log, written as it comes: also there if the step fails
                     print(LOG_START.format(command=step.description(), timestamp=datetime.now().isoformat(timespec="seconds")), end="")

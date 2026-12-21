@@ -191,7 +191,7 @@ class TestRun:
         """One log per step, in work_dir/.workflow/."""
         make_b1prep_on_disk(tmp_path).run()
         assert sorted(path.name for path in (tmp_path / "work" / ".workflow").iterdir()) == [
-            "b1map_register.log", "b1map_reslice.log", "b1map_scale.log", "b1map_smooth.log"]
+            "b1map_01_register.log", "b1map_02_reslice.log", "b1map_03_scale.log", "b1map_04_smooth.log"]
 
     def test_second_run_does_nothing(self, tmp_path, fake_tools, fake_run, capsys):
         make_b1prep_on_disk(tmp_path).run()
@@ -253,7 +253,7 @@ class TestRun:
         monkeypatch.setattr(CommandStep, "execute", lambda step: RunResult(exit_code=1, log="error\n"))
         with pytest.raises(RuntimeError, match="b1map register: ended with exit code 1, without writing"):
             make_b1prep_on_disk(tmp_path).run()
-        assert [path.name for path in (tmp_path / "work" / ".workflow").iterdir()] == ["b1map_register.log"]
+        assert [path.name for path in (tmp_path / "work" / ".workflow").iterdir()] == ["b1map_01_register.log"]
 
     def test_output_not_written_raises(self, tmp_path, fake_tools, monkeypatch):
         """A command that ends 'well' but without its output: stop, the next step would fail anyway."""
