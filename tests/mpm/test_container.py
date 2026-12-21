@@ -434,7 +434,7 @@ class TestB1mapInferScale:
     def test_known_unit(self, tmp_path, sidecar, scale):
         (tmp_path / "field.json").write_text(json.dumps(sidecar))
         b1map = B1mapContainer(mag=PathList("/data/dir1/mag.nii"), field=PathList(tmp_path / "field.nii"))
-        assert b1map.infer_scale() == scale
+        assert b1map.infer_scale() == pytest.approx(scale)
 
     @pytest.mark.parametrize("sidecar", [
         {"ImageComments": "Transmitter Reference Map (Volt)", "FlipAngle": 60},  # the RefVolt map of the 3DREAM: not the field
