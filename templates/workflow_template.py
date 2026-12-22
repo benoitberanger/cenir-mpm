@@ -1,0 +1,111 @@
+r"""MyWorkflow: a template to start a new workflow. It is a complete, working example: copy it, then change it.
+
+How to use it:
+    cp templates/workflow_template.py src/cenir/<package>/<my_name>.py
+    then:
+      - replace `MyWorkflow`, `my_workflow` by your names
+      - change each line marked `# <--`
+      - remove this "How to use it" part
+
+The rules of the engine (help(Workflow), help(CommandStep), help(PythonStep)):
+  - every step writes at least one file (its outputs): the step is done when they all exist, run() skips it
+  - 2 steps never write the same file
+  - the program of each CommandStep (its first word) is in TOOLS
+  - do not override run(): everything is in __init__ (inputs, settings, outputs), steps(), header()
+  - another Workflow can be one of the steps (plugged): give it its own work_dir, and a name= if 2 of them are plugged
+
+Typical use:
+    workflow = MyWorkflow(work_dir="/data/sub1/work/my_workflow")  # <--
+    workflow.print()    # each step: done or to do, its command line, its inputs and outputs
+    workflow.run()      # checks the tools, then runs the steps not done yet
+    workflow.result     # PathList of 1 dir
+"""
+
+from __future__ import annotations
+
+import os
+
+from cenir.path     import PathList
+from cenir.workflow import CommandStep, PythonStep, Step, Workflow
+
+__all__ = ["MyWorkflow"]  # public API
+
+
+class MyWorkflow(Workflow):
+    r"""2 dirs, one inside the other.  # <-- one line: what it gives
+
+        workflow = MyWorkflow(work_dir=work_dir)
+        workflow.run()
+        workflow.result     # PathList of 1 dir: work_dir/my_1_dir/my_2_dir
+
+    The 2 steps, each one writes in `work_dir`:                     # <-- your steps and their outputs
+      1. command : a dir, made by a command line (mkdir)  -> .dir_1
+      2. python  : a dir inside it, made by Python        -> .dir_2 (= .result)
+
+    Arguments:
+      work_dir  where the files are written (created by run())      # <-- your inputs and settings
+
+    Nothing is read or written when the object is made: print() shows the plan, run() does it.
+    run() skips the steps whose outputs exist in `work_dir` (see Workflow).
+    """
+
+    NAME  = "my_workflow"                  # <-- the start of the log files, and of the step names when plugged
+    TOOLS = {"coreutils": ["mkdir"]}       # <-- the program of each CommandStep, by package: run() checks them first
+
+    def __init__(self,
+                 work_dir: str | os.PathLike[str],
+                 name    : str | None = None,  # None: NAME, "my_workflow"
+                 ) -> None:
+        super().__init__(work_dir, name)
+
+        # inputs: checked here, nothing is read     # <-- e.g. self.image: PathList = image.check_single("image")
+
+        # settings: checked here                    # <-- e.g. if sigma <= 0: raise ValueError(...)
+
+        # outputs, in work_dir (the numbers give the order of the steps)
+        self.dir_1: PathList = self.work_dir / "my_1_dir"
+        self.dir_2: PathList = self.dir_1    / "my_2_dir"
+
+    @property
+    def result(self) -> PathList:
+        """The final result: .dir_2"""
+        return self.dir_2
+
+    def steps(self) -> list[Step | Workflow]:
+        """The 2 steps, in order: their command lines, inputs and outputs. Nothing is run."""
+
+        # a comment says WHY each option is there
+        mkdir_by_command = CommandStep(
+            name    = "mkdir_by_command",
+            command = f"mkdir {self.dir_1}",
+            inputs  = PathList(),  # nothing read
+            outputs = self.dir_1,
+        )
+
+        # a PythonStep calls a named function (not a lambda): it reads its inputs and writes its outputs
+        mkdir_by_python = PythonStep(
+            name     = "mkdir_by_python",
+            function = _make_dir,
+            kwargs   = {
+                        "path": self.dir_2,
+                        },
+            inputs   = self.dir_1,  # it must exist first: made by the step before
+            outputs  = self.dir_2,
+        )
+
+        return [mkdir_by_command, mkdir_by_python]  # a plugged Workflow can be in this list too: its steps run here, named <its name>.<step>
+
+    def header(self) -> list[str]:
+        """The lines under the title in structure(): the inputs and the settings."""
+        return [
+            f"work_dir: {self.work_dir}",
+        ]
+
+
+###############################################################################
+# internals
+###############################################################################
+
+def _make_dir(path: PathList) -> None:
+    """Makes the dir `path`. Its parent must exist."""
+    path.paths()[0].mkdir()

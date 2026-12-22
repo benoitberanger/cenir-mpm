@@ -51,9 +51,9 @@ branch = true  # also check that both sides of each if/else are exercised
 show_missing = true  # list the line numbers not covered
 fail_under   = 100   # `pytest --cov` fails if a new line is not covered
 
-[tool.ruff]  # lint only: `ruff check src tests`. No `ruff format`: it would undo the vertical alignment.
+[tool.ruff]  # lint only: `ruff check src tests templates`. No `ruff format`: it would undo the vertical alignment.
 target-version = "py311"
-src            = ["src", "tests"]
+src            = ["src", "tests", "templates"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "B", "UP", "PT", "D301"]  # pycodestyle, pyflakes, bugbear, pyupgrade, pytest style, raw docstrings with backslashes
