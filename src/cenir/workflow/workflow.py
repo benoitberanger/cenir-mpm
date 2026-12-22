@@ -107,6 +107,10 @@ class Workflow(ABC):
         """The steps, in an order where each step comes after the steps it depends on. Nothing is run.
         A Workflow can be one of them: see all_steps()."""
 
+    def get_next_step_workdir(self, steps: Sequence[Step | Workflow], name:str) -> PathList:
+        """Generate the work_dir of the next step"""
+        return self.work_dir / f"{len(steps)+1:02d}_{name}"
+
     def all_steps(self) -> list[Step]:
         """The steps that run() runs: steps(), where each Workflow is replaced by its own steps, named <name>.<step>,
         e.g. b1map.register."""
