@@ -324,7 +324,7 @@ class PathList(MutableSequence[Item]):
                       run()                                            (not in Path: a Linux command on all the paths)
       show, count     print()  structure()  tree()  count  flatten()  paths()  check_single()  common_dir()  len()
       list            append()  insert()  extend()  pop()  remove()  clear()  reverse()  sort()  copy()  index()
-                      +  +=  ==  in  pl[i]  pl[i:j]  del pl[i]
+                      +  +=  ==  in  pl[i]  pl[i:j]  del pl[i]  item()   (item(): pl[i] as a PathList)
 
     Differences with a Path:
       - even with ONE path, the result is a list:  PathList("/data/T1w.nii").name  ->  ['T1w.nii']
@@ -720,6 +720,11 @@ class PathList(MutableSequence[Item]):
         return str(self.paths()[0])  # not str(self): no quotes here
 
     # --- List behaviour: MutableSequence methods, and str -> Path conversion for lookups ----------
+
+    def item(self, index: int) -> Self:
+        """The item at `index` as a PathList, e.g. for Step inputs: pl.item(0). pl[0] gives a Path (or a group).
+        A group gives the same group as a PathList, not nested. IndexError as for pl[index]."""
+        return type(self)(self._data[index])
 
     @overload
     def __getitem__(self, index: int  ) -> Item: ...

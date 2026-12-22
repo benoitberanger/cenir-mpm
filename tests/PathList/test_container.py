@@ -61,7 +61,7 @@ class TestCreate:
 
 
 class TestIndexing:
-    """pl[i] gives a Path, pl[a:b] gives a PathList."""
+    """pl[i] gives a Path, pl[a:b] and pl.item(i) give a PathList."""
 
     def test_negative(self):
         pl = PathList(["/data/T1w", "/data/FLAIR"])
@@ -71,6 +71,20 @@ class TestIndexing:
         pl = PathList(["/data/T1w", "/data/FLAIR", "/data/3DT2"])
         assert isinstance(pl[1:], PathList)
         assert pl[::-1] == ["/data/3DT2", "/data/FLAIR", "/data/T1w"]
+
+    def test_item_returns_pathlist_of_one_path(self):
+        pl = PathList(["/data/T1w", "/data/FLAIR"])
+        assert isinstance(pl.item(1), PathList)
+        assert pl.item(1) == ["/data/FLAIR"]
+
+    def test_item_of_a_group_returns_the_group(self):
+        pl = PathList([["/data/T1w", "/data/FLAIR"], ["/data/3DT2"]])
+        assert pl.item(0) == ["/data/T1w", "/data/FLAIR"]
+
+    def test_item_out_of_range_raises(self):
+        pl = PathList(["/data/T1w"])
+        with pytest.raises(IndexError):
+            pl.item(1)
 
 
 class TestNesting:
