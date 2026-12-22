@@ -133,7 +133,7 @@ class Workflow(ABC):
         redo_next_steps: True -> all the steps after the first one 'to do' run too, even if their outputs exist
 
         Errors before running anything:
-          ValueError         same name twice, a step without outputs, a command not in TOOLS
+          ValueError         same name twice, a step without outputs, 2 steps that write the same file, a command not in TOOLS
           MissingToolError   a tool of TOOLS is not in the PATH
           FileNotFoundError  an input does not exist, and no step before writes it
         A step that fails stops the run: see Step.check_result(). RuntimeError if it ends without writing all its outputs.
@@ -150,11 +150,16 @@ class Workflow(ABC):
                     for workflow         in self._workflows()
                     for package_commands in workflow.TOOLS.values()
                     for command          in package_commands]
+        writers: dict[Path, str] = {}  # {output: the name of the step that writes it}
         for step in steps:
             if names.count(step.name) > 1:
                 raise ValueError(f"{self.name}: 2 steps named {step.name!r}")  # the messages of run() would be ambiguous
             if not step.outputs.paths():
                 raise ValueError(f"{self.name}: the step {step.name!r} has no outputs: it would always be 'done', so never run")
+            for path in step.outputs.paths():
+                if path in writers:  # the 2nd step would be 'done' as soon as the 1st one ran: never run
+                    raise ValueError(f"{self.name}: the steps {writers[path]!r} and {step.name!r} both write {path}")
+                writers[path] = step.name
             if isinstance(step, CommandStep) and step.command.split()[0] not in commands:
                 raise ValueError(f"{self.name}: the step {step.name!r} calls {step.command.split()[0]!r}, which is not in "
                                  f"{type(self).__name__}.TOOLS: add it (in the list of its package), so that run() checks it")

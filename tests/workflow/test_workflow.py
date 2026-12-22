@@ -201,6 +201,13 @@ class TestCheckedSteps:
         with pytest.raises(ValueError, match="the step 'lazy' has no outputs"):
             ToyWorkflow(tmp_path / "work", [step]).run()
 
+    def test_same_output_twice(self, tmp_path):
+        """b would be 'done' as soon as a ran: never run."""
+        steps = [write_step(tmp_path / "work", "a", [], "a.txt"), write_step(tmp_path / "work", "b", [], "a.txt")]
+        with pytest.raises(ValueError, match=f"toy: the steps 'a' and 'b' both write {re.escape(str(tmp_path / 'work' / 'a.txt'))}$"):
+            ToyWorkflow(tmp_path / "work", steps).run()
+        assert not (tmp_path / "work").exists()
+
     def test_wrong_order(self, tmp_path):
         """b reads a.txt, but a comes after b in steps()."""
         steps = [write_step(tmp_path, "b", ["a.txt"], "b.txt"), write_step(tmp_path, "a", [], "a.txt")]
