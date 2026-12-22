@@ -71,8 +71,9 @@ class B1mapPreprocessing(Workflow):
                  scale        : float | None = None,  # None: from the JSON sidecar of the field
                  fwhm         : float        = 8.0,
                  interpolation: str          = "Linear",
+                 name         : str | None   = None,  # None: NAME, "b1map"
                  ) -> None:
-        super().__init__(work_dir)
+        super().__init__(work_dir, name)
 
         # inputs: ONE file each
         self.mag   : PathList = b1map.mag  .check_single("b1map.mag"  )

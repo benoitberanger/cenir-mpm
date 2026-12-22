@@ -129,8 +129,10 @@ B1mapContainer.from_pathlist(mpm_file)              # type: ignore[call-arg]    
 b1prep = B1mapPreprocessing(b1map=b1map, target=mpm_file[0:1], work_dir="/data/work", scale=1/1000)
 B1mapPreprocessing(b1map=b1map, target=mpm_file[0:1], work_dir=session / "work", scale=1/1000, fwhm=6)  # work_dir: a PathList too
 B1mapPreprocessing(b1map=b1map, target=mpm_file[0:1], work_dir="/data/work")  # scale: from the JSON sidecar of the field
+B1mapPreprocessing(b1map=b1map, target=mpm_file[0:1], work_dir="/data/work", name="b1map_anat")  # instead of NAME
 assert_type(b1map.infer_scale()                     , float)
 assert_type(b1prep.result                           , PathList)
+assert_type(b1prep.name                             , str)
 assert_type(b1prep.transform                        , PathList)
 assert_type(b1prep.steps()                          , list[Step])
 assert_type(b1prep.run()                            , None)
@@ -160,6 +162,18 @@ class MeanWorkflow(Workflow):
         return [MaskStep   (name="mask", command="fslmaths in.nii -bin mask.nii", inputs=PathList("in.nii"), outputs=PathList("mask.nii")),
                 PythonStep (name="mean", function=write_mean, kwargs=dict(images=mpm_file, output=PathList("mean.nii")),
                             inputs=mpm_file, outputs=PathList("mean.nii"))]
+
+class PluggedWorkflow(Workflow):
+    NAME = "plugged"
+
+    def steps(self) -> list[Step | Workflow]:  # a Workflow, like a step
+        return [b1prep, MaskStep(name="mask", command="fslmaths in.nii -bin mask.nii", inputs=PathList("in.nii"), outputs=PathList("mask.nii"))]
+
+assert_type(PluggedWorkflow("/data/work").all_steps(), list[Step])
+
+class OwnRunWorkflow(MeanWorkflow):
+    def run(self, log_file: str | os.PathLike[str] | None = None, redo_next_steps: bool = False) -> None:  # type: ignore[misc]  # run() is final
+        pass
 
 mean = MeanWorkflow("/data/work")
 assert_type(mean.work_dir                           , PathList)

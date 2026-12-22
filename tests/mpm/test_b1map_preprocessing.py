@@ -180,6 +180,12 @@ def test_run_all_steps_in_order(tmp_path, monkeypatch):
     assert b1prep.result.exists() == [True]
 
 
+def test_name(tmp_path):
+    """name= : e.g. 2 B1 maps plugged in the same workflow."""
+    assert make_b1prep(tmp_path                   ).name == "b1map"
+    assert make_b1prep(tmp_path, name="b1map_anat").name == "b1map_anat"
+
+
 def test_header(tmp_path):
     """The first lines of structure() and print(): the inputs and the settings."""
     assert make_b1prep(tmp_path, scale=1/1000, fwhm=8).header() == [

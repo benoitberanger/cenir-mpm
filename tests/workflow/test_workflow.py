@@ -73,6 +73,17 @@ class TestRun:
         make_diamond(tmp_path).run()
         assert sorted(os.listdir(tmp_path / "work" / ".workflow")) == ["toy_01_a.log", "toy_02_b.log", "toy_03_c.log", "toy_04_d.log"]
 
+    def test_name_replaces_NAME(self, tmp_path, capsys):
+        """name= : in the messages and the log names, for this object only."""
+        step = write_step(tmp_path / "work", "a", [], "a.txt")
+        ToyWorkflow(tmp_path / "work", [step], name="toy_anat").run()
+        assert capsys.readouterr().out.splitlines() == [
+            f"toy_anat: work_dir is {tmp_path / 'work'}",
+            "toy_anat a: running -> a.txt",
+            "toy_anat: all done",
+        ]
+        assert os.listdir(tmp_path / "work" / ".workflow") == ["toy_anat_01_a.log"]
+
 
 # --- what runs again ------------------------------------------------------------------------------
 
@@ -224,6 +235,88 @@ class TestWorkDir:
     def test_pathlist_of_2_raises(self, tmp_path):
         with pytest.raises(ValueError, match="work_dir: expected 1 path, got 2"):
             ToyWorkflow(PathList([tmp_path / "work1", tmp_path / "work2"]), [])
+
+
+# --- a workflow plugged into another one ------------------------------------------------------------
+
+class TestWorkflowInAWorkflow:
+    """steps() can contain a Workflow: it is replaced by its own steps."""
+
+    def test_steps_run_in_order(self, tmp_path, capsys):
+        make_plugged(tmp_path).run()
+        assert capsys.readouterr().out.splitlines() == [
+            f"toy: work_dir is {tmp_path / 'work'}",
+            "toy first  : running -> first.txt",
+            "toy inner.a: running -> a.txt",
+            "toy inner.b: running -> b.txt",
+            "toy last   : running -> last.txt",
+            "toy: all done",
+        ]
+
+    def test_files_and_logs(self, tmp_path):
+        """Each workflow writes its files in its own work_dir (created by run()). The logs are all in the main one."""
+        make_plugged(tmp_path).run()
+        assert sorted(os.listdir(tmp_path / "work"              )) == [".workflow", "first.txt", "inner", "last.txt"]
+        assert sorted(os.listdir(tmp_path / "work" / "inner"    )) == ["a.txt", "b.txt"]
+        assert sorted(os.listdir(tmp_path / "work" / ".workflow")) == [
+            "toy_01_first.log", "toy_02_inner.a.log", "toy_03_inner.b.log", "toy_04_last.log"]
+
+    def test_several_levels(self, tmp_path):
+        """A workflow, in a workflow, in a workflow."""
+        step   = write_step(tmp_path / "inner", "a", [], "a.txt")
+        inner  = InnerWorkflow(tmp_path / "inner" , [step])
+        middle = ToyWorkflow  (tmp_path / "middle", [inner])
+        outer  = ToyWorkflow  (tmp_path / "outer" , [middle])
+        outer.run()
+        assert [step.name for step in outer.all_steps()] == ["toy.inner.a"]
+        assert (tmp_path / "inner" / "a.txt").exists()
+
+    def test_redo_next_steps(self, tmp_path):
+        """A file of the main workflow is deleted: the steps of the plugged workflow run again too."""
+        make_plugged(tmp_path).run()
+        (tmp_path / "work" / "first.txt").unlink()
+        CALLS.clear()
+        make_plugged(tmp_path).run(redo_next_steps=True)
+        assert CALLS == ["first", "a", "b", "last"]
+
+    def test_command_in_the_tools_of_the_plugged_workflow(self, tmp_path):
+        """ToyWorkflow has no TOOLS: those of BashWorkflow are used."""
+        out   = tmp_path / "inner" / "out.txt"
+        inner = BashWorkflow(tmp_path / "inner", [bash_step("touch out.txt", out)])
+        ToyWorkflow(tmp_path / "work", [inner]).run()
+        assert out.exists()
+
+    def test_same_workflow_twice_with_2_names(self, tmp_path, capsys):
+        work  = tmp_path / "work"
+        anat  = InnerWorkflow(work / "anat", [write_step(work / "anat", "a", [], "a.txt")], name="inner_anat")
+        bold  = InnerWorkflow(work / "bold", [write_step(work / "bold", "a", [], "a.txt")], name="inner_bold")
+        ToyWorkflow(work, [anat, bold]).run()
+        assert capsys.readouterr().out.splitlines()[1:3] == [
+            "toy inner_anat.a: running -> a.txt",
+            "toy inner_bold.a: running -> a.txt",
+        ]
+
+    def test_missing_tool_writes_nothing(self, tmp_path, monkeypatch):
+        """Tools missing in the main and the plugged workflow: ONE error lists them all, before running anything."""
+        monkeypatch.setenv("PATH", str(tmp_path))  # an empty dir: no tool
+        first = write_step(tmp_path / "work", "first", [], "first.txt")
+        inner = TouchWorkflow(tmp_path / "work" / "inner", [])
+        with pytest.raises(MissingToolError, match=r"^2 tools not found in the PATH: bash \(bash\), coreutils \(touch\)\n"):
+            BashWorkflow(tmp_path / "work", [first, inner]).run()
+        assert not (tmp_path / "work").exists()
+
+    def test_structure(self, tmp_path):
+        """The header of the main workflow, then the one of the plugged workflow, then the steps."""
+        lines = make_plugged(tmp_path).structure().splitlines()
+        assert lines[:7] == [
+            "ToyWorkflow",
+            f"work_dir: {tmp_path / 'work'}",
+            "",
+            "InnerWorkflow",
+            f"work_dir: {tmp_path / 'work' / 'inner'}",
+            "",
+            "[1] first : to do",
+        ]
 
 
 # --- tools ------------------------------------------------------------------------------------------
@@ -418,12 +511,17 @@ class ToyWorkflow(Workflow):
     """A workflow whose steps are given: to test the engine alone."""
     NAME = "toy"
 
-    def __init__(self, work_dir, steps: list[Step]) -> None:
-        super().__init__(work_dir)
+    def __init__(self, work_dir, steps: list[Step | Workflow], name: str | None = None) -> None:
+        super().__init__(work_dir, name)
         self._steps = steps
 
-    def steps(self) -> list[Step]:
+    def steps(self) -> list[Step | Workflow]:
         return self._steps
+
+
+class InnerWorkflow(ToyWorkflow):
+    """The one plugged into a ToyWorkflow."""
+    NAME = "inner"
 
 
 class TouchWorkflow(ToyWorkflow):
@@ -479,6 +577,18 @@ def make_diamond(tmp_path: Path, label_b: str = "b", fail: str = "") -> ToyWorkf
         write_step(work, "b", [work / "a.txt"]                , "b.txt", label=label_b, fail=fail == "b"),
         write_step(work, "c", [work / "a.txt"]                , "c.txt", label="c"    , fail=fail == "c"),
         write_step(work, "d", [work / "b.txt", work / "c.txt"], "d.txt", label="d"    , fail=fail == "d"),
+    ])
+
+
+def make_plugged(tmp_path: Path) -> ToyWorkflow:
+    """first, then an InnerWorkflow (a, b) in its own folder, then last. Each step reads the file of the step before."""
+    work  = tmp_path / "work"
+    inner = work / "inner"
+    return ToyWorkflow(work, [
+        write_step(work, "first", [], "first.txt"),
+        InnerWorkflow(inner, [write_step(inner, "a", [work / "first.txt"], "a.txt"),
+                              write_step(inner, "b", ["a.txt"]           , "b.txt")]),
+        write_step(work, "last", [inner / "b.txt"], "last.txt"),
     ])
 
 
