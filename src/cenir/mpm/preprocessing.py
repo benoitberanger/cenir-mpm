@@ -191,36 +191,41 @@ class B1mapPreprocessing(Workflow):
 class MultiContrastPreprocessing(Workflow):
     r"""The magnitude of every echo of every contrast, made ready for the fits: denoised, then registered onto a target contrast.
 
-        preproc = MultiContrastPreprocessing(files=files, target="mt0", work_dir=work_dir)
+        preproc = MultiContrastPreprocessing(files=files, work_dir=work_dir)
         preproc.run()
 
     The steps are not written yet: only the inputs.
 
     Arguments:
       files         MultiContrastContainer of PathList: the magnitude (.m) and phase (.p) files of each contrast
-      target        the contrast the others are registered onto, e.g. "mt0" or JSPqMTContrast.mt0
       work_dir      where the files are written (created by run())
     """
 
-    NAME = "multicontrast"  # no TOOLS yet: no step
+    NAME = "multicontrast"
+    TOOLS = {}
 
     def __init__(self,
                  files   : MultiContrastContainer[PathList],
-                 target  : str,
                  work_dir: str | os.PathLike[str],
                  name    : str | None = None,  # None: NAME, "multicontrast"
                  ) -> None:
         super().__init__(work_dir, name)
 
-        contrasts = files.contrasts
-        valid     = [con.value for con in contrasts]
-        if target not in valid: raise ValueError(f"target {target!r} is not a contrast of {contrasts.__name__}: {valid}")
-        self.files : MultiContrastContainer[PathList] = files
-        self.target: StrEnum                          = contrasts(target)
+        self.contrasts: type[StrEnum]                    = files.contrasts
+        self.files    : MultiContrastContainer[PathList] = files
+        self.target   : StrEnum                          = list(self.contrasts)[0] # first contrast is the target
 
-    def steps(self) -> list[Step]:
-        """No step yet."""
-        return []
+    def steps(self) -> list[Step | Workflow]:
+        """"""
+
+        step_list:list[Step | Workflow] = []
+
+        # mask 1st echo of each contrast, refine them, and merge them
+        WF_mask_for_denoising = MultiContrastMasking(files   =self.files,
+                                                     work_dir=self.get_next_step_workdir(step_list, "Denoising"))
+        step_list.append(WF_mask_for_denoising)
+
+        return step_list
 
     def header(self) -> list[str]:
         """The lines under the title in structure(): the inputs."""
@@ -228,10 +233,45 @@ class MultiContrastPreprocessing(Workflow):
         for con in self.files:
             lines.append(f"  {con}: {len(self.files[con])} echoes")
         lines += [
-            f"target   : {self.target}",
             f"work_dir : {self.work_dir}",
         ]
         return lines
+
+
+class MultiContrastMasking(Workflow):
+    NAME = "multicontrastmasking"
+    TOOLS = {"SynthStrip": ["mri_synthstrip"]}
+
+    def __init__(self,
+                files   : MultiContrastContainer[PathList],
+                work_dir: str | os.PathLike[str],
+                name    : str | None = None,  # None: NAME, "multicontrastmasking"
+                ) -> None:
+        super().__init__(work_dir, name)
+        self.files: MultiContrastContainer[PathList] = files
+
+        # outputs
+        self.result: MultiContrastContainer[PathList] = MultiContrastContainer(files.contrasts)
+        for con in self.files.contrasts:
+            self.result[con].m = self.work_dir / f"mask_{con}.nii"
+
+    def steps(self) -> list[Step]:
+        """"""
+        step_list: list[Step] = []
+
+        for con in self.files.contrasts:
+            mask_contrast = CommandStep(name=f"Masking_echo1_{con}",
+                        inputs=self.files[con].m.item(0),
+                        outputs=self.result[con].m,
+                        command=f"""
+                        mri_synthstrip
+                        --image {self.files[con].m.item(0)}
+                        --mask {self.result[con].m}
+                        --border 2
+                        """)
+            step_list.append(mask_contrast)
+
+        return step_list
 
 
 ###############################################################################
@@ -239,3 +279,4 @@ class MultiContrastPreprocessing(Workflow):
 ###############################################################################
 
 _FWHM_PER_SIGMA = 2 * math.sqrt(2 * math.log(2))  # 2.3548: FWHM of a gaussian = 2.3548 * its sigma
+
