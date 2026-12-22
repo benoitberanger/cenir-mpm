@@ -74,15 +74,17 @@ class TestRun:
         assert sorted(os.listdir(tmp_path / "work" / ".workflow")) == ["toy_01_a.log", "toy_02_b.log", "toy_03_c.log", "toy_04_d.log"]
 
     def test_name_replaces_NAME(self, tmp_path, capsys):
-        """name= : in the messages and the log names, for this object only."""
-        step = write_step(tmp_path / "work", "a", [], "a.txt")
-        ToyWorkflow(tmp_path / "work", [step], name="toy_anat").run()
+        """name= : in the messages, the log names and the title of structure(), for this object only."""
+        step     = write_step(tmp_path / "work", "a", [], "a.txt")
+        workflow = ToyWorkflow(tmp_path / "work", [step], name="toy_anat")
+        workflow.run()
         assert capsys.readouterr().out.splitlines() == [
             f"toy_anat: work_dir is {tmp_path / 'work'}",
             "toy_anat a: running -> a.txt",
             "toy_anat: all done",
         ]
         assert os.listdir(tmp_path / "work" / ".workflow") == ["toy_anat_01_a.log"]
+        assert workflow.structure().splitlines()[0] == "ToyWorkflow (toy_anat)"
 
 
 # --- what runs again ------------------------------------------------------------------------------
@@ -316,10 +318,10 @@ class TestWorkflowInAWorkflow:
         """The header of the main workflow, then the one of the plugged workflow, then the steps."""
         lines = make_plugged(tmp_path).structure().splitlines()
         assert lines[:7] == [
-            "ToyWorkflow",
+            "ToyWorkflow (toy)",
             f"work_dir: {tmp_path / 'work'}",
             "",
-            "InnerWorkflow",
+            "InnerWorkflow (inner)",
             f"work_dir: {tmp_path / 'work' / 'inner'}",
             "",
             "[1] first : to do",
@@ -444,7 +446,7 @@ class TestDisplay:
         workflow = make_diamond(tmp_path)
         steps    = workflow.steps()
         assert workflow.structure().splitlines() == [
-            "ToyWorkflow",
+            "ToyWorkflow (toy)",
             f"work_dir: {tmp_path / 'work'}",
             "",
             "[1] a : to do",

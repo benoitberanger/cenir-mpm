@@ -173,9 +173,8 @@ class B1mapPreprocessing(Workflow):
         return [register, reslice, scale, smooth]
 
     def header(self) -> list[str]:
-        """The first lines of structure(): the inputs and the settings."""
+        """The lines under the title in structure(): the inputs and the settings."""
         return [
-            "B1mapPreprocessing",
             f"mag          : {self.mag}",
             f"field        : {self.field}",
             f"target       : {self.target}",

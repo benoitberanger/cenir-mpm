@@ -212,15 +212,18 @@ class Workflow(ABC):
         return f"{type(self).__name__}(work_dir: {self.work_dir})"
 
     def header(self) -> list[str]:
-        """The first lines of structure(): the class name and work_dir. A workflow can show more (its inputs, settings)."""
-        return [type(self).__name__, f"work_dir: {self.work_dir}"]
+        """The lines under the title in structure(): work_dir. A workflow can show more (its inputs, settings)."""
+        return [f"work_dir: {self.work_dir}"]
 
     def structure(self) -> str:
-        """header() (then those of the workflows in steps()), then each step: what run() will do with it, its command line (or function call), its inputs, its outputs.
+        """For this workflow then those in its steps(): a title `<class> (<name>)` and header().
+        Then each step: what run() will do with it, its command line (or function call), its inputs, its outputs.
         print() shows it in the terminal."""
-        lines = self.header()
-        for workflow in self._workflows()[1:]:  # [0] is self
-            lines.append("")
+        lines: list[str] = []
+        for workflow in self._workflows():
+            if lines:
+                lines.append("")
+            lines.append(f"{type(workflow).__name__} ({workflow.name})")
             lines += workflow.header()
         for number, step in enumerate(self.all_steps(), start=1):
             lines.append("")

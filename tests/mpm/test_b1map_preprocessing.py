@@ -187,9 +187,8 @@ def test_name(tmp_path):
 
 
 def test_header(tmp_path):
-    """The first lines of structure() and print(): the inputs and the settings."""
+    """The lines under the title in structure(): the inputs and the settings."""
     assert make_b1prep(tmp_path, scale=1/1000, fwhm=8).header() == [
-        "B1mapPreprocessing",
         "mag          : /data/dir1/mag.nii",
         "field        : /data/dir2/field.nii",
         "target       : /data/dir3/target.nii",
