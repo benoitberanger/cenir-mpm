@@ -121,7 +121,7 @@ class Workflow(ABC):
     def check_tools(self) -> None:
         """MissingToolError if a tool of TOOLS is not in the PATH (also for the workflows in steps()).
         run() calls it before running anything. Can be called alone, e.g. before submitting a job."""
-        check_tools(*[workflow.TOOLS for workflow in self._workflows()])
+        check_tools(*[workflow.TOOLS for workflow in self._all_workflows()])
 
     @final
     @logged
@@ -157,7 +157,7 @@ class Workflow(ABC):
         # check the steps and the tools
         names    = [step.name for step in steps]
         commands = [command
-                    for workflow         in self._workflows()
+                    for workflow         in self._all_workflows()
                     for package_commands in workflow.TOOLS.values()
                     for command          in package_commands]
         writers: dict[Path, str] = {}  # {output: the name of the step that writes it}
@@ -190,7 +190,7 @@ class Workflow(ABC):
             raise FileNotFoundError("input not found, and written by no step before:\n  " + "\n  ".join(missing))
 
         # run
-        for workflow in self._workflows():
+        for workflow in self._all_workflows():
             workflow.work_dir.mkdir(parents=True, exist_ok=True)
         print(f"{self.name}: work_dir is {self.work_dir}", flush=True)
         width = max((len(name) for name in names), default=0)  # to align the messages
@@ -234,7 +234,7 @@ class Workflow(ABC):
         Then each step: what run() will do with it, its command line (or function call), its inputs, its outputs.
         print() shows it in the terminal."""
         lines: list[str] = []
-        for workflow in self._workflows():
+        for workflow in self._all_workflows():
             if lines:
                 lines.append("")
             lines.append(f"{type(workflow).__name__} ({workflow.name})")
@@ -251,12 +251,12 @@ class Workflow(ABC):
         """Shows structure() in the terminal."""
         print(self.structure())
 
-    def _workflows(self) -> list[Workflow]:
+    def _all_workflows(self) -> list[Workflow]:
         """This workflow, then those in its steps(), and those in their steps(), ..."""
         workflows: list[Workflow] = [self]
         for item in self.steps():
             if isinstance(item, Workflow):
-                workflows += item._workflows()
+                workflows += item._all_workflows()
         return workflows
 
 
