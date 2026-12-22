@@ -1,4 +1,5 @@
 r"""B1mapPreprocessing: the B1+ field of a B1 map, registered onto a target image, resliced, scaled and smoothed.
+MultiContrastPreprocessing: the magnitude of every echo of every contrast, denoised, then registered onto a target contrast.
 
 Typical use:
     from cenir.path import PathList
@@ -19,13 +20,14 @@ from __future__ import annotations
 
 import math
 import os
+from enum import StrEnum
 
 from cenir.path     import PathList
 from cenir.workflow import CommandStep, Step, Workflow
 
-from .container import B1mapContainer
+from .container import B1mapContainer, MultiContrastContainer
 
-__all__ = ["B1mapPreprocessing"]  # public API
+__all__ = ["B1mapPreprocessing", "MultiContrastPreprocessing"]  # public API
 
 
 class B1mapPreprocessing(Workflow):
@@ -184,6 +186,52 @@ class B1mapPreprocessing(Workflow):
             f"fwhm         : {self.fwhm} mm",
             f"interpolation: {self.interpolation}",
         ]
+
+
+class MultiContrastPreprocessing(Workflow):
+    r"""The magnitude of every echo of every contrast, made ready for the fits: denoised, then registered onto a target contrast.
+
+        preproc = MultiContrastPreprocessing(files=files, target="mt0", work_dir=work_dir)
+        preproc.run()
+
+    The steps are not written yet: only the inputs.
+
+    Arguments:
+      files         MultiContrastContainer of PathList: the magnitude (.m) and phase (.p) files of each contrast
+      target        the contrast the others are registered onto, e.g. "mt0" or JSPqMTContrast.mt0
+      work_dir      where the files are written (created by run())
+    """
+
+    NAME = "multicontrast"  # no TOOLS yet: no step
+
+    def __init__(self,
+                 files   : MultiContrastContainer[PathList],
+                 target  : str,
+                 work_dir: str | os.PathLike[str],
+                 name    : str | None = None,  # None: NAME, "multicontrast"
+                 ) -> None:
+        super().__init__(work_dir, name)
+
+        contrasts = files.contrasts
+        valid     = [con.value for con in contrasts]
+        if target not in valid: raise ValueError(f"target {target!r} is not a contrast of {contrasts.__name__}: {valid}")
+        self.files : MultiContrastContainer[PathList] = files
+        self.target: StrEnum                          = contrasts(target)
+
+    def steps(self) -> list[Step]:
+        """No step yet."""
+        return []
+
+    def header(self) -> list[str]:
+        """The lines under the title in structure(): the inputs."""
+        lines = [f"contrasts: {self.files.contrasts.__name__}, {len(self.files)} contrasts, {self.files.count} echoes"]
+        for con in self.files:
+            lines.append(f"  {con}: {len(self.files[con])} echoes")
+        lines += [
+            f"target   : {self.target}",
+            f"work_dir : {self.work_dir}",
+        ]
+        return lines
 
 
 ###############################################################################
