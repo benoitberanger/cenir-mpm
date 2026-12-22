@@ -13,11 +13,12 @@ read (inputs) and the files they write (outputs).
                 outputs  = PathList(work / "4D.nii"))
 
 A step whose outputs all exist is done: it does not run again (see Workflow).
-A step with always_run=True runs at each Workflow.run(), and can have no outputs, e.g. a check that raises if a result
+A step with always_run=True runs at each Workflow.run(), and writes no files, e.g. a check that raises if a result
 looks wrong:
 
     PythonStep(name="check", function=check_b1_range, kwargs=dict(b1map=smoothed), inputs=smoothed, outputs=PathList(),
                always_run=True)
+
 execute() gives back the exit code and the log (RunResult): check_result() decides if it is a failure.
 """
 
@@ -45,8 +46,8 @@ class Step(ABC):
     """What every step has: a name, the files it reads, the files it writes. Use CommandStep or PythonStep."""
     name      : str           # e.g. "register": unique in its workflow
     inputs    : PathList      # the files read: they must exist, or be written by a step before
-    outputs   : PathList      # the files written: at least one (unless always_run). The step is done when they all exist
-    always_run: bool = False  # True: never done, it runs at each run(). Outputs can be empty
+    outputs   : PathList      # the files written: at least one (none with always_run). The step is done when they all exist
+    always_run: bool = False  # True: never done, it runs at each run(). No outputs
 
     @abstractmethod
     def description(self) -> str:

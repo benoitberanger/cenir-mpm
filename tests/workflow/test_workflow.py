@@ -234,6 +234,16 @@ class TestCheckedSteps:
         with pytest.raises(ValueError, match=r"the step 'list' calls 'ls', which is not in ToyWorkflow\.TOOLS"):
             ToyWorkflow(tmp_path / "work", [step]).run()
 
+    def test_always_run_with_outputs(self, tmp_path):
+        """It would write them at each run, but the steps that read them would stay 'done'."""
+        step = PythonStep(name="check", function=do_nothing, inputs=PathList(), outputs=PathList(tmp_path / "qc.json"), always_run=True)
+        with pytest.raises(ValueError, match="toy: the step 'check' has always_run=True and outputs: an always_run step writes no files"):
+            ToyWorkflow(tmp_path / "work", [step]).run()
+
+    def test_empty_name(self, tmp_path):
+        with pytest.raises(ValueError, match=r"ToyWorkflow: name is empty: give a name, or None for NAME \('toy'\)"):
+            ToyWorkflow(tmp_path / "work", [], name="")
+
     def test_name_not_set(self, tmp_path):
         with pytest.raises(TypeError, match=r"NoNameWorkflow\.NAME is not set"):
             NoNameWorkflow(tmp_path / "work")

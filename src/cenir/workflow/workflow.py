@@ -98,7 +98,9 @@ class Workflow(ABC):
         if not self.NAME:
             raise TypeError(f"{type(self).__name__}.NAME is not set: it names the log files of the steps")
         self.work_dir: PathList = PathList(work_dir).check_single("work_dir")  # must be ONE dir
-        self.name    : str      = name or self.NAME
+        if name == "":
+            raise ValueError(f"{type(self).__name__}: name is empty: give a name, or None for NAME ({self.NAME!r})")
+        self.name    : str      = self.NAME if name is None else name
 
     @abstractmethod
     def steps(self) -> Sequence[Step | Workflow]:
@@ -133,7 +135,7 @@ class Workflow(ABC):
         redo_next_steps: True -> all the steps after the first one 'to do' run too, even if their outputs exist (an always_run step is not a first one)
 
         Errors before running anything:
-          ValueError         same name twice, a step without outputs (and without always_run), 2 steps that write the same file, a command not in TOOLS
+          ValueError         same name twice, a step without outputs (and without always_run), an always_run step with outputs, 2 steps that write the same file, a command not in TOOLS
           MissingToolError   a tool of TOOLS is not in the PATH
           FileNotFoundError  an input does not exist, and no step before writes it
         A step that fails stops the run: see Step.check_result(). RuntimeError if it ends without writing all its outputs.
@@ -160,6 +162,8 @@ class Workflow(ABC):
             if not step.outputs.paths() and not step.always_run:
                 raise ValueError(f"{self.name}: the step {step.name!r} has no outputs: it would always be 'done', so never run "
                                  "(or give it always_run=True: it runs at each run())")
+            if step.outputs.paths() and step.always_run:  # it would write them at each run, but the steps that read them stay 'done'
+                raise ValueError(f"{self.name}: the step {step.name!r} has always_run=True and outputs: an always_run step writes no files")
             for path in step.outputs.paths():
                 if path in writers:  # the 2nd step would be 'done' as soon as the 1st one ran: never run
                     raise ValueError(f"{self.name}: the steps {writers[path]!r} and {step.name!r} both write {path}")
