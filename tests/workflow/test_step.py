@@ -71,6 +71,13 @@ class TestIsDone:
         files[1].touch()
         assert step.is_done() is True
 
+    def test_always_run_is_never_done(self, tmp_path):
+        """Even when its outputs exist."""
+        output = tmp_path / "out.txt"
+        output.touch()
+        step = PythonStep(name="check", function=do_nothing, inputs=PathList(), outputs=PathList(output), always_run=True)
+        assert step.is_done() is False
+
 
 # --- PythonStep -----------------------------------------------------------------------------------
 

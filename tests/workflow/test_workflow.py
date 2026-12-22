@@ -111,6 +111,17 @@ class TestRerun:
         assert CALLS == ["b", "c", "d"]
         assert (tmp_path / "work" / "d.txt").read_text() == "d(B(a(raw)) c(a(raw)))"
 
+    def test_redo_next_steps_after_an_always_run_step(self, tmp_path):
+        """A check (always_run) first: the redo starts at b, as without the check. a is not redone."""
+        work  = tmp_path / "work"
+        check = PythonStep(name="check", function=record_call, kwargs=dict(name="check"), inputs=PathList(), outputs=PathList(),
+                           always_run=True)
+        ToyWorkflow(work, [check, write_step(work, "a", [], "a.txt"), write_step(work, "b", [], "b.txt")]).run()
+        (work / "b.txt").unlink()
+        CALLS.clear()
+        ToyWorkflow(work, [check, write_step(work, "a", [], "a.txt"), write_step(work, "b", [], "b.txt")]).run(redo_next_steps=True)
+        assert CALLS == ["check", "b"]
+
     def test_redo_next_steps_nothing_missing(self, tmp_path):
         """No step to do: nothing runs."""
         make_diamond(tmp_path).run()
@@ -200,7 +211,7 @@ class TestCheckedSteps:
     def test_no_outputs(self, tmp_path):
         """Without outputs, a step would always be 'done'."""
         step = PythonStep(name="lazy", function=do_nothing, inputs=PathList(), outputs=PathList())
-        with pytest.raises(ValueError, match="the step 'lazy' has no outputs"):
+        with pytest.raises(ValueError, match=r"the step 'lazy' has no outputs: .* \(or give it always_run=True"):
             ToyWorkflow(tmp_path / "work", [step]).run()
 
     def test_same_output_twice(self, tmp_path):
@@ -244,6 +255,26 @@ class TestWorkDir:
     def test_pathlist_of_2_raises(self, tmp_path):
         with pytest.raises(ValueError, match="work_dir: expected 1 path, got 2"):
             ToyWorkflow(PathList([tmp_path / "work1", tmp_path / "work2"]), [])
+
+
+# --- a step with always_run=True ----------------------------------------------------------------------
+
+class TestAlwaysRun:
+
+    def test_runs_at_each_run(self, tmp_path, capsys):
+        """No outputs: allowed. The second run runs it again."""
+        check = PythonStep(name="check", function=record_call, kwargs=dict(name="check"), inputs=PathList(), outputs=PathList(),
+                           always_run=True)
+        ToyWorkflow(tmp_path / "work", [check]).run()
+        capsys.readouterr()
+        ToyWorkflow(tmp_path / "work", [check]).run()
+        assert CALLS == ["check", "check"]
+        assert capsys.readouterr().out.splitlines()[1] == "toy check: running -> -"
+
+    def test_structure(self, tmp_path):
+        check = PythonStep(name="check", function=record_call, kwargs=dict(name="check"), inputs=PathList(), outputs=PathList(),
+                           always_run=True)
+        assert ToyWorkflow(tmp_path / "work", [check]).structure().splitlines()[3] == "[1] check : always"
 
 
 # --- a workflow plugged into another one ------------------------------------------------------------
@@ -621,3 +652,7 @@ def wrap_inputs(name: str, label: str, inputs: PathList, output: PathList, fail:
 
 def do_nothing() -> None:
     pass
+
+
+def record_call(name: str) -> None:
+    CALLS.append(name)

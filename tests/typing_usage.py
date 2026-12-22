@@ -170,6 +170,9 @@ class PluggedWorkflow(Workflow):
         return [b1prep, MaskStep(name="mask", command="fslmaths in.nii -bin mask.nii", inputs=PathList("in.nii"), outputs=PathList("mask.nii"))]
 
 assert_type(PluggedWorkflow("/data/work").all_steps(), list[Step])
+check = PythonStep(name="check", function=write_mean, kwargs=dict(images=mpm_file, output=PathList()), inputs=mpm_file, outputs=PathList(),
+                   always_run=True)
+assert_type(check.always_run, bool)
 
 class OwnRunWorkflow(MeanWorkflow):
     def run(self, log_file: str | os.PathLike[str] | None = None, redo_next_steps: bool = False) -> None:  # type: ignore[misc]  # run() is final

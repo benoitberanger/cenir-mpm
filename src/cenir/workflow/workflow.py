@@ -130,19 +130,22 @@ class Workflow(ABC):
         """Runs the steps 'to do', in the order of all_steps(). Shows one line per step, the details are in its log (see Workflow).
 
         log_file       : what is shown in the terminal is also written there (a file that exists is written again)
-        redo_next_steps: True -> all the steps after the first one 'to do' run too, even if their outputs exist
+        redo_next_steps: True -> all the steps after the first one 'to do' run too, even if their outputs exist (an always_run step is not a first one)
 
         Errors before running anything:
-          ValueError         same name twice, a step without outputs, 2 steps that write the same file, a command not in TOOLS
+          ValueError         same name twice, a step without outputs (and without always_run), 2 steps that write the same file, a command not in TOOLS
           MissingToolError   a tool of TOOLS is not in the PATH
           FileNotFoundError  an input does not exist, and no step before writes it
         A step that fails stops the run: see Step.check_result(). RuntimeError if it ends without writing all its outputs.
         If a failed step left its outputs, the files to delete are shown: nothing is deleted here."""
         # the steps to run
         steps  = self.all_steps()
-        to_run = [step for step in steps if not step.is_done()]
-        if redo_next_steps and to_run:
-            to_run = steps[steps.index(to_run[0]):]  # the first one to run, and all the steps after it
+        to_run = [step for step in steps if not step.is_done()]  # with the always_run steps
+        if redo_next_steps:
+            to_redo = [step for step in to_run if not step.always_run]  # an always_run step does not start a redo
+            if to_redo:
+                first  = steps.index(to_redo[0])
+                to_run = [step for number, step in enumerate(steps) if step.always_run or number >= first]
 
         # check the steps and the tools
         names    = [step.name for step in steps]
@@ -154,8 +157,9 @@ class Workflow(ABC):
         for step in steps:
             if names.count(step.name) > 1:
                 raise ValueError(f"{self.name}: 2 steps named {step.name!r}")  # the messages of run() would be ambiguous
-            if not step.outputs.paths():
-                raise ValueError(f"{self.name}: the step {step.name!r} has no outputs: it would always be 'done', so never run")
+            if not step.outputs.paths() and not step.always_run:
+                raise ValueError(f"{self.name}: the step {step.name!r} has no outputs: it would always be 'done', so never run "
+                                 "(or give it always_run=True: it runs at each run())")
             for path in step.outputs.paths():
                 if path in writers:  # the 2nd step would be 'done' as soon as the 1st one ran: never run
                     raise ValueError(f"{self.name}: the steps {writers[path]!r} and {step.name!r} both write {path}")
@@ -185,15 +189,15 @@ class Workflow(ABC):
             if step not in to_run:
                 print(f"{title}: already done -> {_names(step.outputs)}", flush=True)
                 continue
-            print(f"{title}: running -> {_names(step.outputs)}", flush=True)
+            print(f"{title}: running -> {_names(step.outputs) or '-'}", flush=True)
             step_log = self.work_dir / ".workflow" / f"{self.name}_{number:02}_{step.name}.log"
             try:
                 with log_to(step_log, terminal=False):  # a new log, written as it comes: also there if the step fails
                     print(_LOG_START.format(command=step.description(), timestamp=datetime.now().isoformat(timespec="seconds")), end="")
                     result = step.execute()
                     step.check_result(result)  # the step decides if it failed: it raises
-                    if not step.is_done():
-                        missing = [str(path) for path in step.outputs.paths() if not path.exists()]
+                    missing = [str(path) for path in step.outputs.paths() if not path.exists()]
+                    if missing:
                         raise RuntimeError(f"{self.name} {step.name}: ended with exit code {result.exit_code}, without writing {', '.join(missing)}")
                     status = "succeeded" if result.exit_code == 0 else f"ended with exit code {result.exit_code}"
                     print(_LOG_END.format(status=status), end="")
@@ -227,7 +231,7 @@ class Workflow(ABC):
             lines += workflow.header()
         for number, step in enumerate(self.all_steps(), start=1):
             lines.append("")
-            lines.append(f"[{number}] {step.name} : {'done' if step.is_done() else 'to do'}")
+            lines.append(f"[{number}] {step.name} : {_status(step)}")
             lines.append(f"    {step.description()}")
             lines.append(f"    <- {_names(step.inputs ) or '-'}")
             lines.append(f"    -> {_names(step.outputs) or '-'}")
@@ -264,6 +268,13 @@ _LOG_TEMPLATE = """\
 {status}
 """
 _LOG_START, _LOG_END = _LOG_TEMPLATE.split("{logs}")  # the output of the step is written between them, as it comes
+
+
+def _status(step: Step) -> str:
+    """Shown by structure(): 'always' (always_run), 'done' or 'to do'."""
+    if step.always_run:
+        return "always"
+    return "done" if step.is_done() else "to do"
 
 
 def _names(pathlist: PathList) -> str:

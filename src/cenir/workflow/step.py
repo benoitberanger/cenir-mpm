@@ -13,6 +13,11 @@ read (inputs) and the files they write (outputs).
                 outputs  = PathList(work / "4D.nii"))
 
 A step whose outputs all exist is done: it does not run again (see Workflow).
+A step with always_run=True runs at each Workflow.run(), and can have no outputs, e.g. a check that raises if a result
+looks wrong:
+
+    PythonStep(name="check", function=check_b1_range, kwargs=dict(b1map=smoothed), inputs=smoothed, outputs=PathList(),
+               always_run=True)
 execute() gives back the exit code and the log (RunResult): check_result() decides if it is a failure.
 """
 
@@ -38,9 +43,10 @@ __all__ = ["Step", "CommandStep", "PythonStep"]  # public API
 @dataclass(kw_only=True)  # keyword arguments only: Step(name=..., inputs=..., outputs=...)
 class Step(ABC):
     """What every step has: a name, the files it reads, the files it writes. Use CommandStep or PythonStep."""
-    name   : str       # e.g. "register": unique in its workflow
-    inputs : PathList  # the files read: they must exist, or be written by a step before
-    outputs: PathList  # the files written: at least one. The step is done when they all exist
+    name      : str           # e.g. "register": unique in its workflow
+    inputs    : PathList      # the files read: they must exist, or be written by a step before
+    outputs   : PathList      # the files written: at least one (unless always_run). The step is done when they all exist
+    always_run: bool = False  # True: never done, it runs at each run(). Outputs can be empty
 
     @abstractmethod
     def description(self) -> str:
@@ -63,7 +69,9 @@ class Step(ABC):
                     raise RuntimeError(f"{self.name}: exit code {result.exit_code}")"""
 
     def is_done(self) -> bool:
-        """True when all its outputs exist: Workflow.run() skips it."""
+        """True when all its outputs exist: Workflow.run() skips it. Always False with always_run."""
+        if self.always_run:
+            return False
         return all(path.exists() for path in self.outputs.paths())
 
 
