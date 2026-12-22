@@ -75,6 +75,12 @@ class Step(ABC):
             return False
         return all(path.exists() for path in self.outputs.paths())
 
+    def status(self) -> str:
+        """'always' (always_run), 'done' or 'to do': shown by Workflow.print()."""
+        if self.always_run:
+            return "always"
+        return "done" if self.is_done() else "to do"
+
 
 ###############################################################################
 # CommandStep
@@ -84,6 +90,11 @@ class Step(ABC):
 class CommandStep(Step):
     """ONE command line, run without a shell (no pipe `|`, no `>`, no `*`), written on one or several lines."""
     command: str  # e.g. f"SmoothImage 3 {scaled} {sigma} {smoothed} 1"
+
+    @property
+    def program(self) -> str:
+        """The program called: the first word of the command, e.g. "SmoothImage"."""
+        return self.command.split()[0]
 
     def description(self) -> str:
         """The command line on ONE line, as typed in a terminal (quoted where needed)."""

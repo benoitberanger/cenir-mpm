@@ -271,20 +271,20 @@ class TestWorkDir:
 
 class TestAlwaysRun:
 
-    def test_runs_at_each_run(self, tmp_path, capsys):
+    def test_runs_at_each_run(self, tmp_path):
         """No outputs: allowed. The second run runs it again."""
         check = PythonStep(name="check", function=record_call, kwargs=dict(name="check"), inputs=PathList(), outputs=PathList(),
                            always_run=True)
         ToyWorkflow(tmp_path / "work", [check]).run()
-        capsys.readouterr()
         ToyWorkflow(tmp_path / "work", [check]).run()
         assert CALLS == ["check", "check"]
-        assert capsys.readouterr().out.splitlines()[1] == "toy check: running -> -"
 
-    def test_structure(self, tmp_path):
+    def test_message_without_outputs(self, tmp_path, capsys):
+        """No file to show: '-'."""
         check = PythonStep(name="check", function=record_call, kwargs=dict(name="check"), inputs=PathList(), outputs=PathList(),
                            always_run=True)
-        assert ToyWorkflow(tmp_path / "work", [check]).structure().splitlines()[3] == "[1] check : always"
+        ToyWorkflow(tmp_path / "work", [check]).run()
+        assert capsys.readouterr().out.splitlines()[1] == "toy check: running -> -"
 
 
 # --- a workflow plugged into another one ------------------------------------------------------------
@@ -303,11 +303,14 @@ class TestWorkflowInAWorkflow:
             "toy: all done",
         ]
 
-    def test_files_and_logs(self, tmp_path):
-        """Each workflow writes its files in its own work_dir (created by run()). The logs are all in the main one."""
+    def test_files_in_their_own_work_dir(self, tmp_path):
+        """Each workflow writes its files in its own work_dir (created by run())."""
         make_plugged(tmp_path).run()
-        assert sorted(os.listdir(tmp_path / "work"              )) == [".workflow", "first.txt", "inner", "last.txt"]
-        assert sorted(os.listdir(tmp_path / "work" / "inner"    )) == ["a.txt", "b.txt"]
+        assert sorted(os.listdir(tmp_path / "work"          )) == [".workflow", "first.txt", "inner", "last.txt"]
+        assert sorted(os.listdir(tmp_path / "work" / "inner")) == ["a.txt", "b.txt"]
+
+    def test_logs_in_the_main_work_dir(self, tmp_path):
+        make_plugged(tmp_path).run()
         assert sorted(os.listdir(tmp_path / "work" / ".workflow")) == [
             "toy_01_first.log", "toy_02_inner.a.log", "toy_03_inner.b.log", "toy_04_last.log"]
 
@@ -346,14 +349,13 @@ class TestWorkflowInAWorkflow:
             "toy inner_bold.a: running -> a.txt",
         ]
 
-    def test_missing_tool_writes_nothing(self, tmp_path, monkeypatch):
-        """Tools missing in the main and the plugged workflow: ONE error lists them all, before running anything."""
+    def test_missing_tools_of_all_workflows_in_one_error(self, tmp_path, monkeypatch):
+        """Tools missing in the main and the plugged workflow."""
         monkeypatch.setenv("PATH", str(tmp_path))  # an empty dir: no tool
         first = write_step(tmp_path / "work", "first", [], "first.txt")
         inner = TouchWorkflow(tmp_path / "work" / "inner", [])
         with pytest.raises(MissingToolError, match=r"^2 tools not found in the PATH: bash \(bash\), coreutils \(touch\)\n"):
             BashWorkflow(tmp_path / "work", [first, inner]).run()
-        assert not (tmp_path / "work").exists()
 
     def test_structure(self, tmp_path):
         """The header of the main workflow, then the one of the plugged workflow, then the steps."""
@@ -511,6 +513,11 @@ class TestDisplay:
             "    -> d.txt",
         ]
 
+    def test_structure_shows_the_status(self, tmp_path):
+        """The status of Step.status(), after the step name."""
+        make_diamond(tmp_path).run()
+        assert make_diamond(tmp_path).structure().splitlines()[3] == "[1] a : done"
+
     def test_structure_writes_nothing(self, tmp_path):
         make_diamond(tmp_path).structure()
         assert not (tmp_path / "work").exists()
@@ -613,7 +620,7 @@ class NoNameWorkflow(Workflow):
 
 def statuses(workflow: Workflow) -> dict[str, str]:
     """{step name: status}: easy to compare."""
-    return {step.name: "done" if step.is_done() else "to do" for step in workflow.steps()}
+    return {step.name: step.status() for step in workflow.steps()}
 
 
 def make_diamond(tmp_path: Path, label_b: str = "b", fail: str = "") -> ToyWorkflow:

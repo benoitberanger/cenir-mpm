@@ -34,6 +34,14 @@ class TestCommandStep:
                                outputs = smoothed)
         assert step.description() == "SmoothImage 3 /data/dir1/in.nii 8.0 /data/dir2/out.nii 1"
 
+    def test_program(self):
+        """The first word of the command, even written on several lines."""
+        step = CommandStep(name="smooth", command="""
+                               SmoothImage 3
+                                   /data/dir1/in.nii
+                               """, inputs=PathList(), outputs=PathList())
+        assert step.program == "SmoothImage"
+
     def test_keyword_arguments_only(self):
         with pytest.raises(TypeError):
             CommandStep("smooth", ["true"], PathList(), PathList())
@@ -75,6 +83,24 @@ class TestIsDone:
         """No outputs: without always_run, it would be done (all of nothing exists)."""
         step = PythonStep(name="check", function=do_nothing, inputs=PathList(), outputs=PathList(), always_run=True)
         assert step.is_done() is False
+
+
+# --- status ---------------------------------------------------------------------------------------
+
+class TestStatus:
+
+    def test_to_do(self, tmp_path):
+        step = PythonStep(name="step", function=do_nothing, inputs=PathList(), outputs=PathList(tmp_path / "out.txt"))
+        assert step.status() == "to do"
+
+    def test_done(self, tmp_path):
+        (tmp_path / "out.txt").touch()
+        step = PythonStep(name="step", function=do_nothing, inputs=PathList(), outputs=PathList(tmp_path / "out.txt"))
+        assert step.status() == "done"
+
+    def test_always(self):
+        step = PythonStep(name="check", function=do_nothing, inputs=PathList(), outputs=PathList(), always_run=True)
+        assert step.status() == "always"
 
 
 # --- PythonStep -----------------------------------------------------------------------------------

@@ -97,9 +97,9 @@ class Workflow(ABC):
         """name: replaces NAME for this object only, e.g. 2 B1 maps plugged in the same workflow: "b1map_anat", "b1map_bold"."""
         if not self.NAME:
             raise TypeError(f"{type(self).__name__}.NAME is not set: it names the log files of the steps")
-        self.work_dir: PathList = PathList(work_dir).check_single("work_dir")  # must be ONE dir
         if name == "":
             raise ValueError(f"{type(self).__name__}: name is empty: give a name, or None for NAME ({self.NAME!r})")
+        self.work_dir: PathList = PathList(work_dir).check_single("work_dir")  # must be ONE dir
         self.name    : str      = self.NAME if name is None else name
 
     @abstractmethod
@@ -132,12 +132,17 @@ class Workflow(ABC):
         """Runs the steps 'to do', in the order of all_steps(). Shows one line per step, the details are in its log (see Workflow).
 
         log_file       : what is shown in the terminal is also written there (a file that exists is written again)
-        redo_next_steps: True -> all the steps after the first one 'to do' run too, even if their outputs exist (an always_run step is not a first one)
+        redo_next_steps: True -> all the steps after the first one 'to do' run too, even if their outputs exist
+                         (an always_run step is not a first one)
 
         Errors before running anything:
-          ValueError         same name twice, a step without outputs (and without always_run), an always_run step with outputs, 2 steps that write the same file, a command not in TOOLS
+          ValueError         2 steps with the same name
+                             a step without outputs (and without always_run), or an always_run step with outputs
+                             2 steps that write the same file
+                             a command not in TOOLS
           MissingToolError   a tool of TOOLS is not in the PATH
           FileNotFoundError  an input does not exist, and no step before writes it
+        Then it creates the work_dir of each workflow (and work_dir/.workflow, for the logs).
         A step that fails stops the run: see Step.check_result(). RuntimeError if it ends without writing all its outputs.
         If a failed step left its outputs, the files to delete are shown: nothing is deleted here."""
         # the steps to run
@@ -147,7 +152,7 @@ class Workflow(ABC):
             to_redo = [step for step in to_run if not step.always_run]  # an always_run step does not start a redo
             if to_redo:
                 first  = steps.index(to_redo[0])
-                to_run = [step for number, step in enumerate(steps) if step.always_run or number >= first]
+                to_run = [step for index, step in enumerate(steps) if step.always_run or index >= first]
 
         # check the steps and the tools
         names    = [step.name for step in steps]
@@ -159,17 +164,18 @@ class Workflow(ABC):
         for step in steps:
             if names.count(step.name) > 1:
                 raise ValueError(f"{self.name}: 2 steps named {step.name!r}")  # the messages of run() would be ambiguous
-            if not step.outputs.paths() and not step.always_run:
+            has_outputs = bool(step.outputs.paths())
+            if not has_outputs and not step.always_run:
                 raise ValueError(f"{self.name}: the step {step.name!r} has no outputs: it would always be 'done', so never run "
                                  "(or give it always_run=True: it runs at each run())")
-            if step.outputs.paths() and step.always_run:  # it would write them at each run, but the steps that read them stay 'done'
+            if     has_outputs and     step.always_run:  # it would write them at each run, but the steps that read them stay 'done'
                 raise ValueError(f"{self.name}: the step {step.name!r} has always_run=True and outputs: an always_run step writes no files")
             for path in step.outputs.paths():
                 if path in writers:  # the 2nd step would be 'done' as soon as the 1st one ran: never run
                     raise ValueError(f"{self.name}: the steps {writers[path]!r} and {step.name!r} both write {path}")
                 writers[path] = step.name
-            if isinstance(step, CommandStep) and step.command.split()[0] not in commands:
-                raise ValueError(f"{self.name}: the step {step.name!r} calls {step.command.split()[0]!r}, which is not in "
+            if isinstance(step, CommandStep) and step.program not in commands:
+                raise ValueError(f"{self.name}: the step {step.name!r} calls {step.program!r}, which is not in "
                                  f"{type(self).__name__}.TOOLS: add it (in the list of its package), so that run() checks it")
         self.check_tools()
 
@@ -235,7 +241,7 @@ class Workflow(ABC):
             lines += workflow.header()
         for number, step in enumerate(self.all_steps(), start=1):
             lines.append("")
-            lines.append(f"[{number}] {step.name} : {_status(step)}")
+            lines.append(f"[{number}] {step.name} : {step.status()}")
             lines.append(f"    {step.description()}")
             lines.append(f"    <- {_names(step.inputs ) or '-'}")
             lines.append(f"    -> {_names(step.outputs) or '-'}")
@@ -272,13 +278,6 @@ _LOG_TEMPLATE = """\
 {status}
 """
 _LOG_START, _LOG_END = _LOG_TEMPLATE.split("{logs}")  # the output of the step is written between them, as it comes
-
-
-def _status(step: Step) -> str:
-    """Shown by structure(): 'always' (always_run), 'done' or 'to do'."""
-    if step.always_run:
-        return "always"
-    return "done" if step.is_done() else "to do"
 
 
 def _names(pathlist: PathList) -> str:
