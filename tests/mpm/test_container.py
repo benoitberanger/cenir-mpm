@@ -323,13 +323,16 @@ class TestMultiContrastContainer:
         with pytest.raises(TypeError, match="must be a StrEnum class"):
             MultiContrastContainer(["pdw", "mtw"])
 
-    def test_len_and_count(self, session):
-        """len() is the number of contrasts, .count the total number of echoes (6 PDw + 3 MTw)."""
+    def test_len(self):
+        """The number of contrasts."""
+        assert len(MultiContrastContainer(FakeContrast)) == 2
+
+    def test_count(self, session):
+        """The total number of echoes: 6 PDw + 3 MTw."""
         files = MultiContrastContainer(FakeContrast)
         files["pdw"] = load_pdw(session)
         files["mtw"] = MagPhaseContainer.from_pathlist(PathList(session).gdir(Dir.MTW).gfile(File.NII))
-        assert len(files)   == 2
-        assert files.count  == 9
+        assert files.count == 9
 
     def test_repr(self, session):
         files = MultiContrastContainer(FakeContrast)
@@ -406,15 +409,6 @@ class TestB1mapContainerDisplay:
             "root : /data/dir1",
             "mag  : mag.nii",
             "field: -",
-        ]
-
-    def test_structure_not_paths(self):
-        """Not PathList (e.g. loaded images): only the type and the length."""
-        b1map = B1mapContainer(mag=["image"], field=["field"])  # type: ignore[arg-type]
-        assert b1map.structure().splitlines() == [
-            "B1mapContainer",
-            "mag  : list of 1",
-            "field: list of 1",
         ]
 
     def test_print(self, capsys):

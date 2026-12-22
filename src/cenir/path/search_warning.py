@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal, TypeAlias
 
-__all__ = ["SearchWarning", "OnUnexpected"]
+__all__ = ["SearchWarning", "OnUnexpected"]  # public API
 
 
 # gdir() / gfile(): what to do when a search does not find the expected number of matches. Any case: "Error" works too.

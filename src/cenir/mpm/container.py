@@ -259,14 +259,7 @@ class B1mapContainer:
             root : /data/sub1                                   <- common dir of both files
             mag  : S36_b1map_3DREAM/S36_b1map_3DREAM.nii        <- relative to the root ; '-' when there is no file
             field: S38_b1map_3DREAM_relB1/S38_b1map_3DREAM_relB1.nii
-
-        When .mag and .field are not PathList: only their type and length."""
-        if not (isinstance(self.mag, PathList) and isinstance(self.field, PathList)):
-            return "\n".join([
-                "B1mapContainer",
-                f"mag  : {_type_and_length(self.mag  )}",
-                f"field: {_type_and_length(self.field)}",
-            ])
+        """
         root  = (self.mag + self.field).common_dir()  # None: relative and absolute paths mixed -> full paths, no root
         lines = ["B1mapContainer"]
         if root is not None:

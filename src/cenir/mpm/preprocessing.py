@@ -17,6 +17,7 @@ Typical use:
 
 from __future__ import annotations
 
+import math
 import os
 
 from cenir.path     import PathList
@@ -165,7 +166,7 @@ class B1mapPreprocessing(Workflow):
         # SmoothImage needs a sigma: FWHM = 2.3548 * sigma. The last 1: sigma in mm (default 0: in voxels)
         smooth = CommandStep(
             name    = "smooth",
-            command = f"SmoothImage 3 {self.field_scaled} {self.fwhm / 2.3548:.4f} {self.field_smoothed} 1",
+            command = f"SmoothImage 3 {self.field_scaled} {self.fwhm / _FWHM_PER_SIGMA:.4f} {self.field_smoothed} 1",
             inputs  = self.field_scaled,
             outputs = self.field_smoothed,
         )
@@ -183,3 +184,10 @@ class B1mapPreprocessing(Workflow):
             f"fwhm         : {self.fwhm} mm",
             f"interpolation: {self.interpolation}",
         ]
+
+
+###############################################################################
+# internals
+###############################################################################
+
+_FWHM_PER_SIGMA = 2 * math.sqrt(2 * math.log(2))  # 2.3548: FWHM of a gaussian = 2.3548 * its sigma

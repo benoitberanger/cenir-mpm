@@ -171,8 +171,7 @@ def test_run_all_steps_in_order(tmp_path, monkeypatch):
     mag    = PathList(tmp_path / "mag.nii"   )
     field  = PathList(tmp_path / "field.nii" )
     target = PathList(tmp_path / "target.nii")
-    for file in (mag, field, target):
-        file.touch()
+    PathList([mag, field, target]).touch()
 
     b1prep = make_b1prep(tmp_path, b1map=B1mapContainer(mag=mag, field=field), target=target)
     b1prep.run()

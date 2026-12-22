@@ -1,10 +1,11 @@
 """Helpers of PathList, used by its methods (pathlist.py). Not part of the API: `from cenir.path import ...` does not give them.
 
-pathlist.py calls them as `helpers.apply(...)`. The names starting with `_` are internal: used only in this file.
+pathlist.py calls them as `helpers.apply(...)`. The names starting with `_` are internal: used only in this file,
+and they are at the bottom, in the internals part.
 The helpers that work on a PathList take it as first argument: `helpers.apply(pathlist, func)` is what
 `pathlist.apply(func)` would be as a method.
 
-The file follows the order of pathlist.py:
+The file follows the order of pathlist.py, first the helpers used by pathlist.py, then the internals, in the same order:
   conversion (str -> Path) | search: gdir() gfile() | Path methods on every path | .nii.gz |
   symlink_tree() | run() | flatten() tree() structure() count | repr | help() of the Path methods
 """
@@ -30,6 +31,7 @@ if TYPE_CHECKING:  # for the type checker only: importing pathlist.py at run tim
 P = TypeVar("P", bound="PathList")  # a PathList, or a subclass of it: the result has the same type as the input
 
 
+
 # --- Conversion: str / PathLike / iterable -> Item, used by PathList.__init__ and the list methods ---
 
 def to_item(like: PathList, item: Any) -> Item:
@@ -45,10 +47,6 @@ def to_items(like: PathList, items: Any) -> list[Item]:
     if _is_one_path(items):
         return [to_item(like, items)]
     return [to_item(like, item) for item in items]
-
-def _is_one_path(value: Any) -> bool:
-    """A str or a PathLike, e.g. a Path. Not a PathList: it is a PathLike too, but Iterable."""
-    return isinstance(value, str) or (isinstance(value, os.PathLike) and not isinstance(value, Iterable))
 
 
 # --- Search: gdir() / gfile() ---------------------------------------------------------------------
@@ -104,11 +102,256 @@ def check_int_or_none(name: str, value: int | None) -> None:
     if value < 0:
         raise ValueError(f"{name} must be >= 0, got {value}")
 
+
+# --- Path methods applied on every path, used by every Path method of PathList ------------------
+#
+#   Arguments:
+#     ONE value (str, bytes, PathLike, int, bool, None, ...)  -> the same for all paths
+#     an Iterable (list, tuple, PathList, generator, ...)    -> one value per item (same length)
+#
+#   The rule applies again inside each group: a group can get ONE value for all its paths,
+#   or an Iterable with one value per path.
+
+def apply(pathlist: PathList,
+          func    : Callable[..., Any],
+          *args   : Any,
+          **kwargs: Any,
+          ) -> list[Any]:
+    """func(path, *args, **kwargs) for every path, keeping the groups as nested lists."""
+    n            = len(pathlist)
+    split_args   = [_split(value, n) for value in args]
+    split_kwargs = {key: _split(value, n) for key, value in kwargs.items()}
+    results: list[Any] = []
+    for i, item in enumerate(pathlist):
+        item_args   = [arg_values[i] for arg_values in split_args]
+        item_kwargs = {key: arg_values[i] for key, arg_values in split_kwargs.items()}
+        if not isinstance(item, Path):  # a group: apply inside it
+            results.append(apply(item, func, *item_args, **item_kwargs))
+            continue
+        for value in [*item_args, *item_kwargs.values()]:
+            if not _is_one_value(value):
+                raise ValueError(f"expected ONE value for the path {item}, got an Iterable: {value!r}")
+        results.append(func(item, *item_args, **item_kwargs))
+    return results
+
+def apply_path(pathlist: P,
+               func    : Callable[..., Any],
+               *args   : Any,
+               **kwargs: Any,
+               ) -> P:
+    """Same as apply(), for a `func` that gives a Path (or a list of paths, which becomes a group)."""
+    return type(pathlist)(apply(pathlist, func, *args, **kwargs))
+
+
+# --- .nii.gz is ONE extension: .suffix .stem .with_suffix() .with_stem() .add_to_stem() ------------
+
+def suffix(path: Path) -> str:
+    """Like Path.suffix, but `.nii.gz` is ONE extension: `T1w.nii.gz` -> `.nii.gz` (Path gives `.gz`)."""
+    if path.name.endswith(_NIFTI_GZ) and path.name != _NIFTI_GZ:
+        return _NIFTI_GZ
+    return path.suffix
+
+def stem(path: Path) -> str:
+    """Like Path.stem, but `.nii.gz` is ONE extension: `T1w.nii.gz` -> `T1w` (Path gives `T1w.nii`)."""
+    return path.name[: len(path.name) - len(suffix(path))]
+
+def with_suffix(path: Path, new_suffix: str) -> Path:
+    """Like Path.with_suffix, but `.nii.gz` is ONE extension: `T1w.nii.gz` -> `T1w.json` (Path gives `T1w.nii.json`).
+    A function, not a lambda in pathlist.py: it checks the suffix, and a lambda cannot raise."""
+    if new_suffix and (not new_suffix.startswith(".") or new_suffix == "."):
+        raise ValueError(f"invalid suffix {new_suffix!r}: must start with '.', like '.json'")
+    return path.with_name(stem(path) + new_suffix)
+
+
+# --- symlink_tree(): copy a dir tree, with one symlink per file -------------------------------------
+
+def symlink_tree(source: Path, new_root: Path) -> None:
+    """Re-creates the dirs of `source` in `new_root`, and puts in them one symlink per file, pointing to the original.
+    Already there (a 2nd run): the dirs are reused, a link or file already at the place of a link is kept as is."""
+    if not source.is_dir():
+        raise NotADirectoryError(errno.ENOTDIR, os.strerror(errno.ENOTDIR), str(source))  # same message as gdir() on a file
+    source_abs   = source  .resolve()
+    new_root_abs = new_root.resolve()
+    if new_root_abs.is_relative_to(source_abs):  # os.walk would walk the new dirs too, again and again
+        raise ValueError(f"the destination {new_root} is inside the source {source}: give a destination outside it")
+
+    new_root.mkdir(parents=True, exist_ok=True)
+    for root, dir_names, file_names in os.walk(source_abs):  # followlinks=False: a symlinked dir is not walked
+        source_dir = Path(root)
+        new_dir    = new_root / source_dir.relative_to(source_abs)
+        for dir_name in dir_names:
+            if (source_dir / dir_name).is_symlink():  # a link to a dir: linked, like a file
+                _link(target=source_dir / dir_name, link=new_dir / dir_name)
+            else:
+                (new_dir / dir_name).mkdir(exist_ok=True)
+        for file_name in file_names:
+            _link(target=source_dir / file_name, link=new_dir / file_name)
+
+
+# --- run(): a Linux command on the paths ------------------------------------------------------------
+
+def with_paths(args: list[str], paths: list[Path]) -> list[str]:
+    """The command with the paths in it, each path as ONE argument:
+      `{}` alone as an argument   ->  all the paths, one argument each        ls {} /tmp   ->  ls <p1> <p2> /tmp
+      `{}` inside a word          ->  needs ONE path, else ValueError          cp {} {}.bak ->  cp <p1> <p1>.bak
+      no `{}` at all              ->  all the paths, added at the end         ls -l        ->  ls -l <p1> <p2>"""
+    path_strings    = [str(path) for path in paths]
+    has_placeholder = any(_PATH_PLACEHOLDER in arg for arg in args)
+    if not has_placeholder:
+        return [*args, *path_strings]
+
+    path_args: list[str] = []
+    for arg in args:
+        if arg == _PATH_PLACEHOLDER:
+            path_args.extend(path_strings)
+        elif _PATH_PLACEHOLDER in arg:
+            if len(path_strings) != 1:
+                raise ValueError(f"{arg!r}: {_PATH_PLACEHOLDER} inside a word needs ONE path, got {len(path_strings)}: "
+                                 f"use each=True (one call per path)")
+            path_args.append(arg.replace(_PATH_PLACEHOLDER, path_strings[0]))
+        else:
+            path_args.append(arg)
+    return path_args
+
+
+# --- flatten() tree() structure() count -----------------------------------------------------------
+
+def flatten(pathlist: PathList) -> list[Path]:
+    """All the paths of `pathlist`, nested groups removed (like numpy's flatten): flatten() gives them as a PathList, count is their number."""
+    flat_paths: list[Path] = []
+    for item in pathlist:
+        if isinstance(item, Path):
+            flat_paths.append(item)
+        else:  # a group
+            flat_paths.extend(flatten(item))
+    return flat_paths
+
+def common_dir(flat_paths: list[Path]) -> Path | None:
+    """The common parent dir of `flat_paths` (common_dir()), or None: no path, or relative and absolute paths mixed.
+    When the common path is one of the paths (e.g. only ONE path), its parent: a path is never its own root."""
+    if not flat_paths:
+        return None
+    n_absolute = sum(path.is_absolute() for path in flat_paths)
+    if 0 < n_absolute < len(flat_paths):
+        return None
+    root = Path(os.path.commonpath(flat_paths))  # relative paths without a common dir: "" -> Path(".")
+    if root in flat_paths:
+        root = root.parent
+    return root
+
+
+# tree(): the folder view, groups removed, like the `tree` command
+
+def tree(flat_paths: list[Path], max_items: int | None) -> str:
+    """`tree`-like view of `flat_paths` (all the paths, groups removed), from their common parent directory,
+    ending with the summary line of the `tree` command: 'N directories, M files'.
+    Relative and absolute paths have no common dir: one tree for each kind, absolute first, and ONE summary for both."""
+    absolute = [path for path in flat_paths if     path.is_absolute()]
+    relative = [path for path in flat_paths if not path.is_absolute()]
+    trees    = [_one_tree(paths, max_items) for paths in (absolute, relative) if paths]
+    n_dirs   = sum(tree_n_dirs  for _, tree_n_dirs, _  in trees)
+    n_files  = sum(tree_n_files for _, _, tree_n_files in trees)
+    summary  = f"{_plural(n_dirs, 'directory', 'directories')}, {_plural(n_files, 'file')}"
+    return "\n\n".join([text for text, _, _ in trees] + [summary])
+
+
+# structure(): the PathList as it is built, with the groups and the index of each path
+
+def structure(pathlist: PathList, max_items: int | None) -> str:
+    """One line per path, with its index ([i][j]: pl[i][j]) and its path relative to the common root.
+    An empty group gets one line ; a path given several times is marked '(x2)' ; more than `max_items`
+    items in a group: '[i][k:]  ... N more' (the slice of the hidden items)."""
+    if len(pathlist) == 0:
+        return f"{type(pathlist).__name__}: empty"
+
+    flat_paths = flatten(pathlist)
+    root       = common_dir(flat_paths)
+    times      = Counter(flat_paths)
+
+    # '12 paths' (no group) ; '2 groups, 12 paths' (only groups) ; '3 items (2 groups), 12 paths' (paths and groups side by side)
+    n_groups = sum(not isinstance(item, Path) for item in pathlist)
+    paths    = _plural(len(flat_paths), "path")
+    if   n_groups == 0            : counts = paths
+    elif n_groups == len(pathlist): counts = f"{_plural(n_groups, 'group')}, {paths}"
+    else                          : counts = f"{_plural(len(pathlist), 'item')} ({_plural(n_groups, 'group')}), {paths}"
+    lines = [f"{type(pathlist).__name__}: {counts}"]
+    if root is not None:
+        lines.append(f"root: {root}")
+
+    rows: list[tuple[str, str]] = []  # (index, text)
+
+    def walk(group: PathList, index_prefix: str) -> None:
+        items  = list(group)
+        shown  = items if max_items is None else items[:max_items]
+        hidden = len(items) - len(shown)
+        for i, item in enumerate(shown):
+            index = f"{index_prefix}[{i}]"
+            if isinstance(item, Path):
+                text = str(item) if root is None else str(item.relative_to(root))
+                rows.append((index, text + _times(item, times)))
+            elif len(item) == 0:
+                rows.append((index, "(empty group)"))
+            else:
+                walk(item, index)
+        if hidden:
+            rows.append((f"{index_prefix}[{len(shown)}:]", f"... {hidden} more"))
+
+    walk(pathlist, "")
+    width  = max(len(index) for index, _ in rows)
+    lines += [f"{index:<{width}}  {text}" for index, text in rows]
+    return "\n".join(lines)
+
+
+# --- repr -----------------------------------------------------------------------------------------
+
+def as_strings(pathlist: PathList) -> list[Any]:
+    """Nested list of str, for __repr__."""
+    return [str(item) if isinstance(item, Path) else as_strings(item) for item in pathlist]
+
+
+# --- Docstrings of the Path methods, for help() ---------------------------------------------------
+#
+#   The one-line Path methods of PathList have no docstring of their own.
+#   Each one gets the docstring of the Path method, with what the PathList method gives, so that help() explains it:
+#       help(PathList.exists)  ->  On every path: Path.exists()
+#                                  Gives a list[bool]: one value per path, nested like the groups.
+#                                  <the doc of Path.exists>
+#   NB: only help() sees it. An IDE reads the source code, and shows the signature only.
+
+def copy_path_docstrings(cls: type) -> None:
+    """Gives each Path method of `cls` (PathList) the docstring of the Path method. Called once, in pathlist.py."""
+    for name in dir(Path):
+        if name.startswith("_"):
+            continue
+        member   = cls.__dict__.get(name)  # defined in the class itself (not inherited from MutableSequence)
+        path_doc = getattr(Path, name).__doc__
+        if member is None or member.__doc__ is not None or not path_doc:
+            continue
+        is_property = isinstance(member, property)
+        function    = member.fget if is_property else member
+        call        = ""          if is_property else "()"
+        gives       = _gives(name, function.__annotations__["return"])
+        member.__doc__ = f"On every path: Path.{name}{call}\n{gives}\n\n{inspect.cleandoc(path_doc)}"
+
+
+###############################################################################
+# internals
+###############################################################################
+
+# --- conversion
+
+def _is_one_path(value: Any) -> bool:
+    """A str or a PathLike, e.g. a Path. Not a PathList: it is a PathLike too, but Iterable."""
+    return isinstance(value, str) or (isinstance(value, os.PathLike) and not isinstance(value, Iterable))
+
+
+# --- search
+
 def _compile(pattern: Pattern) -> list[re.Pattern[str]]:
     """One regex -> [regex] ; a list of regex -> all of them (a name matching ANY of them is found: OR)."""
     if isinstance(pattern, (str, re.Pattern)):
         return [re.compile(pattern)]
-    regexes = [re.compile(p) for p in pattern]
+    regexes = [re.compile(regex) for regex in pattern]
     if not regexes:
         raise ValueError("empty list of patterns: give at least one regex")
     return regexes
@@ -177,44 +420,7 @@ class _SearchLevel:
         return "\n".join([header, *lines])
 
 
-# --- Path methods applied on every path, used by every Path method of PathList ------------------
-#
-#   Arguments:
-#     ONE value (str, bytes, PathLike, int, bool, None, ...)  -> the same for all paths
-#     an Iterable (list, tuple, PathList, generator, ...)    -> one value per item (same length)
-#
-#   The rule applies again inside each group: a group can get ONE value for all its paths,
-#   or an Iterable with one value per path.
-
-def apply(pathlist: PathList,
-          func    : Callable[..., Any],
-          *args   : Any,
-          **kwargs: Any,
-          ) -> list[Any]:
-    """func(path, *args, **kwargs) for every path, keeping the groups as nested lists."""
-    n            = len(pathlist)
-    split_args   = [_split(value, n) for value in args]
-    split_kwargs = {key: _split(value, n) for key, value in kwargs.items()}
-    results: list[Any] = []
-    for i, item in enumerate(pathlist):
-        item_args   = [arg_values[i] for arg_values in split_args]
-        item_kwargs = {key: arg_values[i] for key, arg_values in split_kwargs.items()}
-        if not isinstance(item, Path):  # a group: apply inside it
-            results.append(apply(item, func, *item_args, **item_kwargs))
-            continue
-        for value in [*item_args, *item_kwargs.values()]:
-            if not _is_one_value(value):
-                raise ValueError(f"expected ONE value for the path {item}, got an Iterable: {value!r}")
-        results.append(func(item, *item_args, **item_kwargs))
-    return results
-
-def apply_path(pathlist: P,
-               func    : Callable[..., Any],
-               *args   : Any,
-               **kwargs: Any,
-               ) -> P:
-    """Same as apply(), for a `func` that gives a Path (or a list of paths, which becomes a group)."""
-    return type(pathlist)(apply(pathlist, func, *args, **kwargs))
+# --- Path methods applied on every path
 
 def _split(value: Any, n: int) -> list[Any]:
     """ONE value -> repeated n times ; Iterable -> its values, which must be n."""
@@ -230,51 +436,12 @@ def _is_one_value(value: Any) -> bool:
     return isinstance(value, (str, bytes, bytearray)) or not isinstance(value, Iterable)
 
 
-# --- .nii.gz is ONE extension: .suffix .stem .with_suffix() .with_stem() .add_to_stem() ------------
+# --- .nii.gz
 
 _NIFTI_GZ = ".nii.gz"
 
-def suffix(path: Path) -> str:
-    """Like Path.suffix, but `.nii.gz` is ONE extension: `T1w.nii.gz` -> `.nii.gz` (Path gives `.gz`)."""
-    if path.name.endswith(_NIFTI_GZ) and path.name != _NIFTI_GZ:
-        return _NIFTI_GZ
-    return path.suffix
 
-def stem(path: Path) -> str:
-    """Like Path.stem, but `.nii.gz` is ONE extension: `T1w.nii.gz` -> `T1w` (Path gives `T1w.nii`)."""
-    return path.name[: len(path.name) - len(suffix(path))]
-
-def with_suffix(path: Path, suffix: str) -> Path:
-    """Like Path.with_suffix, but `.nii.gz` is ONE extension: `T1w.nii.gz` -> `T1w.json` (Path gives `T1w.nii.json`).
-    A function, not a lambda in pathlist.py: it checks the suffix, and a lambda cannot raise."""
-    if suffix and (not suffix.startswith(".") or suffix == "."):
-        raise ValueError(f"invalid suffix {suffix!r}: must start with '.', like '.json'")
-    return path.with_name(stem(path) + suffix)
-
-
-# --- symlink_tree(): copy a dir tree, with one symlink per file -------------------------------------
-
-def symlink_tree(source: Path, new_root: Path) -> None:
-    """Re-creates the dirs of `source` in `new_root`, and puts in them one symlink per file, pointing to the original.
-    Already there (a 2nd run): the dirs are reused, a link or file already at the place of a link is kept as is."""
-    if not source.is_dir():
-        raise NotADirectoryError(errno.ENOTDIR, os.strerror(errno.ENOTDIR), str(source))  # same message as gdir() on a file
-    source_abs   = source  .resolve()
-    new_root_abs = new_root.resolve()
-    if new_root_abs.is_relative_to(source_abs):  # os.walk would walk the new dirs too, again and again
-        raise ValueError(f"the destination {new_root} is inside the source {source}: give a destination outside it")
-
-    new_root.mkdir(parents=True, exist_ok=True)
-    for root, dir_names, file_names in os.walk(source_abs):  # followlinks=False: a symlinked dir is not walked
-        source_dir = Path(root)
-        new_dir    = new_root / source_dir.relative_to(source_abs)
-        for dir_name in dir_names:
-            if (source_dir / dir_name).is_symlink():  # a link to a dir: linked, like a file
-                _link(target=source_dir / dir_name, link=new_dir / dir_name)
-            else:
-                (new_dir / dir_name).mkdir(exist_ok=True)
-        for file_name in file_names:
-            _link(target=source_dir / file_name, link=new_dir / file_name)
+# --- symlink_tree()
 
 def _link(target: Path, link: Path) -> None:
     """link -> target (absolute), unless something is already at the place of `link` (it is kept as is)."""
@@ -283,58 +450,12 @@ def _link(target: Path, link: Path) -> None:
     link.symlink_to(target)
 
 
-# --- run(): a Linux command on the paths ------------------------------------------------------------
+# --- run()
 
 _PATH_PLACEHOLDER = "{}"  # where the path goes in the command, like `find -exec`
 
-def with_paths(args: list[str], paths: list[Path]) -> list[str]:
-    """The command with the paths in it, each path as ONE argument:
-      `{}` alone as an argument   ->  all the paths, one argument each        ls {} /tmp   ->  ls <p1> <p2> /tmp
-      `{}` inside a word          ->  needs ONE path, else ValueError          cp {} {}.bak ->  cp <p1> <p1>.bak
-      no `{}` at all              ->  all the paths, added at the end         ls -l        ->  ls -l <p1> <p2>"""
-    path_strings    = [str(path) for path in paths]
-    has_placeholder = any(_PATH_PLACEHOLDER in arg for arg in args)
-    if not has_placeholder:
-        return [*args, *path_strings]
 
-    path_args: list[str] = []
-    for arg in args:
-        if arg == _PATH_PLACEHOLDER:
-            path_args.extend(path_strings)
-        elif _PATH_PLACEHOLDER in arg:
-            if len(path_strings) != 1:
-                raise ValueError(f"{arg!r}: {_PATH_PLACEHOLDER} inside a word needs ONE path, got {len(path_strings)}: "
-                                 f"use each=True (one call per path)")
-            path_args.append(arg.replace(_PATH_PLACEHOLDER, path_strings[0]))
-        else:
-            path_args.append(arg)
-    return path_args
-
-
-# --- flatten() tree() structure() count -----------------------------------------------------------
-
-def flatten(pathlist: PathList) -> list[Path]:
-    """All the paths of `pathlist`, nested groups removed (like numpy's flatten): flatten() gives them as a PathList, count is their number."""
-    flat_paths: list[Path] = []
-    for item in pathlist:
-        if isinstance(item, Path):
-            flat_paths.append(item)
-        else:  # a group
-            flat_paths.extend(flatten(item))
-    return flat_paths
-
-def common_dir(flat_paths: list[Path]) -> Path | None:
-    """The common parent dir of `flat_paths` (common_dir()), or None: no path, or relative and absolute paths mixed.
-    When the common path is one of the paths (e.g. only ONE path), its parent: a path is never its own root."""
-    if not flat_paths:
-        return None
-    n_absolute = sum(path.is_absolute() for path in flat_paths)
-    if 0 < n_absolute < len(flat_paths):
-        return None
-    root = Path(os.path.commonpath(flat_paths))  # relative paths without a common dir: "" -> Path(".")
-    if root in flat_paths:
-        root = root.parent
-    return root
+# --- tree() structure()
 
 def _times(path: Path, times: Counter[Path]) -> str:
     """'  (x2)' when `path` is in the PathList several times ; '' when it is there once."""
@@ -347,22 +468,7 @@ def _plural(n: int, word: str, plural: str | None = None) -> str:
         return f"{n} {word}"
     return f"{n} {plural or word + 's'}"
 
-
-# tree(): the folder view, groups removed, like the `tree` command
-
 _Tree: TypeAlias = dict[str, "_Tree"]  # {name: {child name: {...}}}
-
-def tree(flat_paths: list[Path], max_items: int | None) -> str:
-    """`tree`-like view of `flat_paths` (all the paths, groups removed), from their common parent directory,
-    ending with the summary line of the `tree` command: 'N directories, M files'.
-    Relative and absolute paths have no common dir: one tree for each kind, absolute first, and ONE summary for both."""
-    absolute = [path for path in flat_paths if     path.is_absolute()]
-    relative = [path for path in flat_paths if not path.is_absolute()]
-    trees    = [_one_tree(paths, max_items) for paths in (absolute, relative) if paths]
-    n_dirs   = sum(tree_n_dirs  for _, tree_n_dirs, _  in trees)
-    n_files  = sum(tree_n_files for _, _, tree_n_files in trees)
-    summary  = f"{_plural(n_dirs, 'directory', 'directories')}, {_plural(n_files, 'file')}"
-    return "\n\n".join([text for text, _, _ in trees] + [summary])
 
 def _one_tree(flat_paths: list[Path], max_items: int | None) -> tuple[str, int, int]:
     """One tree: all the paths are absolute, or all are relative (so they have a common root).
@@ -413,67 +519,7 @@ def _count_entries(node: _Tree, directory: Path) -> tuple[int, int]:
     return n_dirs, n_files
 
 
-# structure(): the PathList as it is built, with the groups and the index of each path
-
-def structure(pathlist: PathList, max_items: int | None) -> str:
-    """One line per path, with its index ([i][j]: pl[i][j]) and its path relative to the common root.
-    An empty group gets one line ; a path given several times is marked '(x2)' ; more than `max_items`
-    items in a group: '[i][k:]  ... N more' (the slice of the hidden items)."""
-    if len(pathlist) == 0:
-        return f"{type(pathlist).__name__}: empty"
-
-    flat_paths = flatten(pathlist)
-    root       = common_dir(flat_paths)
-    times      = Counter(flat_paths)
-
-    # '12 paths' (no group) ; '2 groups, 12 paths' (only groups) ; '3 items (2 groups), 12 paths' (paths and groups side by side)
-    n_groups = sum(not isinstance(item, Path) for item in pathlist)
-    paths    = _plural(len(flat_paths), "path")
-    if   n_groups == 0            : counts = paths
-    elif n_groups == len(pathlist): counts = f"{_plural(n_groups, 'group')}, {paths}"
-    else                          : counts = f"{_plural(len(pathlist), 'item')} ({_plural(n_groups, 'group')}), {paths}"
-    lines = [f"{type(pathlist).__name__}: {counts}"]
-    if root is not None:
-        lines.append(f"root: {root}")
-
-    rows: list[tuple[str, str]] = []  # (index, text)
-
-    def walk(group: PathList, index_prefix: str) -> None:
-        items  = list(group)
-        shown  = items if max_items is None else items[:max_items]
-        hidden = len(items) - len(shown)
-        for i, item in enumerate(shown):
-            index = f"{index_prefix}[{i}]"
-            if isinstance(item, Path):
-                text = str(item) if root is None else str(item.relative_to(root))
-                rows.append((index, text + _times(item, times)))
-            elif len(item) == 0:
-                rows.append((index, "(empty group)"))
-            else:
-                walk(item, index)
-        if hidden:
-            rows.append((f"{index_prefix}[{len(shown)}:]", f"... {hidden} more"))
-
-    walk(pathlist, "")
-    width  = max(len(index) for index, _ in rows)
-    lines += [f"{index:<{width}}  {text}" for index, text in rows]
-    return "\n".join(lines)
-
-# --- repr -----------------------------------------------------------------------------------------
-
-def as_strings(pathlist: PathList) -> list[Any]:
-    """Nested list of str, for __repr__."""
-    return [str(item) if isinstance(item, Path) else as_strings(item) for item in pathlist]
-
-
-# --- Docstrings of the Path methods, for help() ---------------------------------------------------
-#
-#   The one-line Path methods of PathList have no docstring of their own.
-#   Each one gets the docstring of the Path method, with what the PathList method gives, so that help() explains it:
-#       help(PathList.exists)  ->  On every path: Path.exists()
-#                                  Gives a list[bool]: one value per path, nested like the groups.
-#                                  <the doc of Path.exists>
-#   NB: only help() sees it. An IDE reads the source code, and shows the signature only.
+# --- help() of the Path methods
 
 _GIVES_GROUPS = {"parents", "glob", "rglob", "iterdir"}  # Path gives several paths -> one group per path
 
@@ -490,18 +536,3 @@ def _gives(name: str, annotation: str) -> str:
     if annotation.startswith("list["):
         return f"Gives a {annotation}: one value per path, nested like the groups."
     raise TypeError(f"PathList.{name}: unknown return annotation {annotation!r}: add it to _gives()")
-
-def copy_path_docstrings(cls: type) -> None:
-    """Gives each Path method of `cls` (PathList) the docstring of the Path method. Called once, in pathlist.py."""
-    for name in dir(Path):
-        if name.startswith("_"):
-            continue
-        member   = cls.__dict__.get(name)  # defined in the class itself (not inherited from MutableSequence)
-        path_doc = getattr(Path, name).__doc__
-        if member is None or member.__doc__ is not None or not path_doc:
-            continue
-        is_property = isinstance(member, property)
-        function    = member.fget if is_property else member
-        call        = ""          if is_property else "()"
-        gives       = _gives(name, function.__annotations__["return"])
-        member.__doc__ = f"On every path: Path.{name}{call}\n{gives}\n\n{inspect.cleandoc(path_doc)}"

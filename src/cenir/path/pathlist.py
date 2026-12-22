@@ -568,7 +568,7 @@ class PathList(MutableSequence[Item]):
         args  = shlex.split(command) if isinstance(command, str) else [str(arg) for arg in command]  # a str: split like bash
         if not args:
             raise ValueError(f"run() needs a command, got {command!r}")
-        paths = helpers.flatten(self)
+        paths = self.paths()
         if not paths:
             return
         if each:
@@ -633,7 +633,7 @@ class PathList(MutableSequence[Item]):
 
     def flatten(self) -> Self:
         """All paths, nested groups removed."""
-        return type(self)(helpers.flatten(self))
+        return type(self)(self.paths())
 
     def paths(self) -> list[Path]:
         """All paths as a plain list of Path, nested groups removed: for code that needs Path objects (a set, a dict key,
@@ -648,7 +648,7 @@ class PathList(MutableSequence[Item]):
             # ValueError: target: expected 1 path, got 0 (nothing found?):
             # PathList: empty
         """
-        paths = helpers.flatten(self)
+        paths = self.paths()
         if len(paths) != 1:
             start = f"{name}: " if name else ""
             hint  = "nothing found?" if len(paths) == 0 else "search too broad?"
@@ -663,7 +663,7 @@ class PathList(MutableSequence[Item]):
         >>> PathList(["/data/sub1/T1w.nii", "/data/sub2/T1w.nii"]).common_dir()
         PosixPath('/data')
         """
-        return helpers.common_dir(helpers.flatten(self))
+        return helpers.common_dir(self.paths())
 
     def tree(self, max_items: int | None = None) -> None:
         """Prints WHERE the paths are: the folder view, like the `tree` command, from their common parent directory,
@@ -678,7 +678,7 @@ class PathList(MutableSequence[Item]):
         A path given several times is drawn once, with '(x2)'.
         Relative and absolute paths side by side: one tree for each kind, and one summary for both."""
         helpers.check_int_or_none("max_items", max_items)
-        print(helpers.tree(helpers.flatten(self), max_items))
+        print(helpers.tree(self.paths(), max_items))
 
     def structure(self, max_items: int | None = None) -> str:
         """HOW the PathList is built: its groups, and the index of each path (pl[i][j]), paths relative to their common root.
@@ -702,7 +702,7 @@ class PathList(MutableSequence[Item]):
     def count(self) -> int:  # type: ignore[override]
         """Total number of paths, nested groups included (len() counts only the top level).
         NB: replaces list.count(value)."""
-        return len(helpers.flatten(self))
+        return len(self.paths())
 
     def __repr__(self) -> str:
         return f"{type(self).__name__}({helpers.as_strings(self)!r})"

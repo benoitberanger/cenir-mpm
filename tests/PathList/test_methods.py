@@ -275,10 +275,15 @@ class TestActions:
         assert pl.mkdir(parents=True) is None
         assert pl.is_dir() == [True, True]
 
-    def test_touch_and_unlink(self, tmp_path):
+    def test_touch(self, tmp_path):
         pl = PathList([tmp_path / "a.nii", tmp_path / "b.nii"])
         pl.touch()
         assert pl.exists() == [True, True]
+
+    def test_unlink(self, tmp_path):
+        pl = PathList([tmp_path / "a.nii", tmp_path / "b.nii"])
+        (tmp_path / "a.nii").touch()
+        (tmp_path / "b.nii").touch()
         pl.unlink()
         assert pl.exists() == [False, False]
 

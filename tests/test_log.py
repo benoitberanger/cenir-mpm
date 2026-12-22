@@ -103,7 +103,7 @@ class TestLogged:
         assert capsys.readouterr().out == "preprocess sub1\n"
         assert list(tmp_path.iterdir()) == []
 
-    def test_name_and_docstring_kept(self):
+    def test_function_identity_kept(self):
         assert preprocess.__name__ == "preprocess"
         assert preprocess.__doc__  == "Prints, gives a text."
 

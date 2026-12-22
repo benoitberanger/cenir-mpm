@@ -126,7 +126,7 @@ class TestCheckSingle:
 class TestUsedAsAPath:
     """A PathList of 1 path works where a path is expected (os.PathLike)."""
 
-    def test_open_and_path(self, tmp_path):
+    def test_used_as_a_path(self, tmp_path):
         """Also with a space in the path: no quotes, unlike in an f-string."""
         file = tmp_path / "my file.txt"
         file.write_text("hello")
