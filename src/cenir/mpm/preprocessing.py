@@ -6,8 +6,8 @@ Typical use:
     from cenir.mpm  import B1mapContainer, B1mapPreprocessing
 
     session = PathList("/data/sub1")
-    b1map   = B1mapContainer.from_pathlist(mag  =session.gdir(r"b1map_3DREAM$"      ).gfile(r"\.nii$"),
-                                           field=session.gdir(r"b1map_3DREAM_relB1$").gfile(r"\.nii$"))
+    b1map   = B1mapContainer(mag  =session.gfile(r"b1map_3DREAM$"      , r"\.nii$"),
+                             field=session.gfile(r"b1map_3DREAM_relB1$", r"\.nii$"))
     b1prep  = B1mapPreprocessing(b1map   =b1map,
                                  target  =session.gdir(r"_mt0_.*_c9$").gfile(r"_e1\.nii$"),  # 1 file
                                  work_dir=session / "work" / "b1map")
@@ -76,9 +76,9 @@ class B1mapPreprocessing(Workflow):
         super().__init__(work_dir, name)
 
         # inputs: ONE file each, and the scale of the field
-        self.mag   : PathList = check_single_pathlist(b1map.mag  )
-        self.field : PathList = check_single_pathlist(b1map.field)
-        self.target: PathList = check_single_pathlist(target     )
+        self.mag   : PathList = b1map.mag
+        self.field : PathList = b1map.field
+        self.target: PathList = check_single_pathlist(target)
         self.scale : float    = b1map.scale
 
         # settings
@@ -165,12 +165,11 @@ class B1mapPreprocessing(Workflow):
         return [register, reslice, scale, smooth]
 
     def header(self) -> list[str]:
-        """The lines under the title in structure(): the inputs and the settings."""
+        """The lines under work_dir in structure(): the inputs and the settings."""
         return [
             f"mag          : {self.mag}",
             f"field        : {self.field}",
             f"target       : {self.target}",
-            f"work_dir     : {self.work_dir}",
             f"scale        : {self.scale}",
             f"fwhm         : {self.fwhm} mm",
             f"interpolation: {self.interpolation}",
@@ -222,13 +221,10 @@ class MultiContrastPreprocessing(Workflow):
         return step_list
 
     def header(self) -> list[str]:
-        """The lines under the title in structure(): the inputs."""
+        """The lines under work_dir in structure(): the inputs."""
         lines = [f"contrasts: {self.files.contrasts.__name__}, {len(self.files)} contrasts, {self.files.count} echoes"]
         for con in self.files:
             lines.append(f"  {con}: {len(self.files[con])} echoes")
-        lines += [
-            f"work_dir : {self.work_dir}",
-        ]
         return lines
 
 
@@ -295,12 +291,8 @@ class MultiContrastMasking(Workflow):
         return step_list
 
     def header(self) -> list[str]:
-        """For display"""
-        lines = [f"contrasts: {self.files.contrasts.__name__}, {len(self.files)} contrasts"]
-        lines += [
-            f"work_dir : {self.work_dir}",
-        ]
-        return lines
+        """The lines under work_dir in structure(): the contrasts."""
+        return [f"contrasts: {self.files.contrasts.__name__}, {len(self.files)} contrasts"]
 
 
 ###############################################################################

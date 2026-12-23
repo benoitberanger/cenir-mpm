@@ -4,7 +4,8 @@ import importlib
 import pytest
 
 # the thing to test
-from cenir.checks import check_between, check_choice, check_int_or_none, check_not_negative, check_positive, check_single_pathlist
+from cenir.checks import (check_between, check_choice, check_int_or_none, check_not_negative, check_positive, check_single_pathlist,
+                            check_type)
 from cenir.path   import PathList
 
 
@@ -75,6 +76,17 @@ class TestCheckIntOrNone:
         max_items = -1
         with pytest.raises(ValueError, match="^max_items must be >= 0, got -1$"):
             check_int_or_none(max_items)
+
+
+class TestCheckType:
+
+    def test_accepted_value_is_given_back(self):
+        assert check_type("linear", str) == "linear"
+
+    def test_wrong_type_raises(self):
+        missing_ok = 1
+        with pytest.raises(TypeError, match="^missing_ok must be a bool, not int$"):
+            check_type(missing_ok, bool)
 
 
 class TestCheckSinglePathlist:

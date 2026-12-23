@@ -98,11 +98,14 @@ SERIES: list[tuple] = [
     (21, "b1map_satTFL",         1, Image.MAGNITUDE, Nifti.PLAIN),  # B1 map satTFL: B1+ field (same name)
 ]
 
-# More fields in the JSON sidecar of some series: the B1+ fields, where the unit is written in ImageComments.
+# More fields in the JSON sidecar of the B1 maps, as in real ones: the unit of the B1+ field is written in ImageComments.
 # series number -> fields
 MORE_FIELDS = {
-    19: {"ImageComments": "Not for diagnostic use, rel. B1 [0.1 %]", "FlipAngle": 60},  # 3DREAM: scale 1/1000
-    21: {"ImageComments": "flip angle map"                         , "FlipAngle": 80},  # satTFL: scale 1/800
+    17: {"ImageComments": "Not for diagnostic use"                                  , "FlipAngle": 60},  # 3DREAM: magnitude
+    18: {"ImageComments": "Not for diagnostic use, Transmitter Reference Map (Volt)", "FlipAngle": 60},  # 3DREAM: reference voltage
+    19: {"ImageComments": "Not for diagnostic use, rel. B1 [0.1 %]"                 , "FlipAngle": 60},  # 3DREAM: B1+ field, scale 1/1000
+    20: {"ImageComments": "anatomical image"                                        , "FlipAngle":  8},  # satTFL: magnitude
+    21: {"ImageComments": "flip angle map"                                          , "FlipAngle": 80},  # satTFL: B1+ field, scale 1/800
 }
 
 # Subdirs of S02_T1w, for searches on several levels of dirs.

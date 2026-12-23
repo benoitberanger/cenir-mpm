@@ -20,7 +20,7 @@ from collections.abc import Callable, Iterable, Iterator, MutableSequence
 from pathlib import Path
 from typing import Any, Self, TypeAlias, TypeVar, Union, overload
 
-from cenir.checks  import check_int_or_none, check_single_pathlist
+from cenir.checks  import check_int_or_none, check_single_pathlist, check_type
 from cenir.command import run_command
 
 from . import helpers
@@ -565,8 +565,7 @@ class PathList(MutableSequence[Item]):
         - no shell: a path with spaces is ONE argument (nothing to quote), but no pipe `|`, no `>`, no `*`.
           For them, call bash, with each=True the path is $1:
             pl.run(["bash", "-c", 'gzip -c "$1" > "$1.gz"', "_"], each=True)"""
-        if not isinstance(each, bool):
-            raise TypeError(f"each must be a bool, not {type(each).__name__}")
+        check_type(each, bool)
         args  = shlex.split(command) if isinstance(command, str) else [str(arg) for arg in command]  # a str: split like bash
         if not args:
             raise ValueError(f"run() needs a command, got {command!r}")

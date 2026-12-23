@@ -116,19 +116,20 @@ assert_type(files.structure()                       , str)
 assert_type(files.print()                           , None)
 assert_type(files["mt0"].structure()                , str)
 assert_type(files["mt0"].print()                    , None)
-b1map = B1mapContainer.from_pathlist(mag=mpm_file, field=mpm_file)
+b1map = B1mapContainer(mag=mpm_file, field=mpm_file)
 assert_type(b1map                                   , B1mapContainer)
 assert_type(b1map.mag                               , PathList)
 assert_type(b1map.field                             , PathList)
 assert_type(b1map.scale                             , float)
 assert_type(b1map.infer_scale()                     , float)
-B1mapContainer.from_pathlist(mag=mpm_file, field=mpm_file, scale=1/1000)  # instead of the JSON sidecar
+B1mapContainer(mag=mpm_file, field=mpm_file, scale=1/1000)  # instead of the JSON sidecar
+assert_type(B1mapContainer.from_pathlist(mpm_file)  , B1mapContainer)
 
 files["mt0"] = MagPhaseContainer(m=[1], p=[2])      # type: ignore[arg-type]       # holds PathList, not list[int]
 MagPhaseContainer(m=1, p=2)                         # type: ignore[type-var]       # an int has no len()
 MultiContrastContainer(["mt0", "mtw"])              # type: ignore[call-overload]  # a StrEnum class, not a list
 files["mt0"].print(max_items=2)                     # type: ignore[call-arg]       # no max_items: a few echoes only
-B1mapContainer.from_pathlist(mpm_file)              # type: ignore[call-arg]       # field is missing
+B1mapContainer(mpm_file)                            # type: ignore[call-arg]       # field is missing
 
 
 # --- cenir.mpm: B1mapPreprocessing ------------------------------------------------------------------

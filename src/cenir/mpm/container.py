@@ -248,22 +248,42 @@ class MultiContrastContainer(dict[StrEnum, MagPhaseContainer[T]]):
 class B1mapContainer:
     r"""Magnitude (.mag) and B1+ field (.field) of ONE B1 map sequence: one file each. And the scale (.scale) of the field.
 
-    Siemens (and dcm2niix) write them as 2 series, e.g. S36_b1map_3DREAM (magnitude) and S38_b1map_3DREAM_relB1 (field).
-        b1map = B1mapContainer.from_pathlist(mag  =session.gdir(r"b1map_3DREAM$"      ).gfile(r"\.nii$"),
-                                             field=session.gdir(r"b1map_3DREAM_relB1$").gfile(r"\.nii$"))
+    Siemens (and dcm2niix) write them as 2 series. Two ways to make the container:
+
+    1. The 2 series have different names, e.g. S36_b1map_3DREAM (magnitude) and S38_b1map_3DREAM_relB1 (field):
+       one search for each, no ambiguity
+        b1map = B1mapContainer(mag  =session.gfile(r"b1map_3DREAM$"      , r"\.nii$"),
+                               field=session.gfile(r"b1map_3DREAM_relB1$", r"\.nii$"))
+
+    2. The 2 series have the same name, e.g. S22_b1map_satTFL (magnitude) and S23_b1map_satTFL (field):
+       ONE search, the JSON sidecars tell which one is the field, see from_pathlist()
+        b1map = B1mapContainer.from_pathlist(session.gfile(r"b1map_satTFL$", r"\.nii$"))
+
+    Then:
         b1map.mag            # PathList of 1 file: the magnitude, anatomical, to register to the MPM dataset
         b1map.field          # PathList of 1 file: the B1+ field, moved with the transform of the magnitude
         b1map.scale          # the factor to apply to the field, so that 1.0 means "no B1 inhomogeneity", e.g. 1/1000
 
-    .scale is read in the JSON sidecar of the field when the container is made (see infer_scale()), unless it is given: scale=1/1000
+    .scale is read in the JSON sidecar of the field when the container is made (see infer_scale()).
+    When its unit is unknown, give it, with the 1st way: B1mapContainer(mag=..., field=..., scale=1/1000)
 
     The processing (register .mag, apply it to .field, reslice, scale, smooth) is not done here.
     """
 
     def __init__(self, mag: PathList, field: PathList, scale: float | None = None) -> None:
-        """scale: the factor to apply to the field. None: from its JSON sidecar, see infer_scale(). ValueError if it is not > 0."""
-        self.mag  : PathList = mag    # magnitude
-        self.field: PathList = field  # B1+ field
+        r"""mag, field: exactly ONE file each, e.g. the result of a search. The images are not read.
+        scale     : the factor to apply to the field. None: from its JSON sidecar, see infer_scale().
+        The groups do not matter. `mag` and `field` are not changed: .mag and .field are new PathLists.
+
+        ValueError if:
+          - no file, or several files, in `mag` or in `field` (several: the regex is too broad,
+            e.g. r"b1map_3DREAM" without `$` also finds S37_b1map_3DREAM_RefVolt and S38_b1map_3DREAM_relB1)
+          - `mag` and `field` are the same file
+          - `scale` is not > 0 ; or it is not given, and the unit of the field is unknown"""
+        self.mag  : PathList = check_single_pathlist(mag  )  # magnitude
+        self.field: PathList = check_single_pathlist(field)  # B1+ field
+        if self.mag == self.field:
+            raise ValueError(f"mag and field are the same file: {self.mag}")
         if scale is None:
             scale = self.infer_scale()
         self.scale: float    = float(check_positive(scale))
@@ -276,16 +296,15 @@ class B1mapContainer:
 
             B1mapContainer
             root : /data/sub1                                   <- common dir of both files
-            mag  : S36_b1map_3DREAM/S36_b1map_3DREAM.nii        <- relative to the root ; '-' when there is no file
+            mag  : S36_b1map_3DREAM/S36_b1map_3DREAM.nii        <- relative to the root
             field: S38_b1map_3DREAM_relB1/S38_b1map_3DREAM_relB1.nii
         """
         root  = (self.mag + self.field).common_dir()  # None: relative and absolute paths mixed -> full paths, no root
         lines = ["B1mapContainer"]
         if root is not None:
             lines.append(f"root : {root}")
-        for name, part in (("mag  ", self.mag), ("field", self.field)):
-            files = [str(path) if root is None else str(path.relative_to(root)) for path in part.paths()]
-            lines.append(f"{name}: {', '.join(files) or '-'}")
+        lines.append(f"mag  : {self.mag   if root is None else self.mag  .relative_to(root)}")
+        lines.append(f"field: {self.field if root is None else self.field.relative_to(root)}")
         return "\n".join(lines)
 
     def print(self) -> None:
@@ -299,41 +318,50 @@ class B1mapContainer:
             "flip angle map"     Siemens tfl_b1map, unit of 0.1 deg:  800 <-> 1.0    -> 1/800 (when FlipAngle is 80)
 
         ValueError if the unit is not one of these: it is not guessed from the values of the image."""
-        sidecar = check_single_pathlist(self.field).with_suffix(".json")
+        sidecar = self.field.with_suffix(".json")
         with open(sidecar) as stream:
             info = json.load(stream)
-        comments = info.get("ImageComments", "")
-        if "rel. B1 [0.1 %]" in comments: return 1 / 1000
-        if "flip angle map"  in comments: return 1 / (10 * float(info["FlipAngle"]))  # FlipAngle in degrees
-        raise ValueError(f"{self.field} : unknown unit of the B1 map, ImageComments is {comments!r}. Give the factor: scale=...")
+        scale = _get_b1_scale(info)
+        if scale is None:
+            raise ValueError(f"{self.field} : unknown unit of the B1 map, ImageComments is {info.get('ImageComments', '')!r}. Give the factor: scale=...")
+        return scale
 
     @classmethod
-    def from_pathlist(cls, mag: PathList, field: PathList, scale: float | None = None) -> B1mapContainer:
-        r"""B1mapContainer from 2 searches: the magnitude, and the field. Exactly ONE file each.
+    def from_pathlist(cls, files: PathList) -> B1mapContainer:
+        r"""B1mapContainer from the result of ONE search: the magnitude and the field of ONE B1 map sequence, in any order.
 
-            B1mapContainer.from_pathlist(mag  =session.gdir(r"b1map_3DREAM$"      ).gfile(r"\.nii$"),
-                                         field=session.gdir(r"b1map_3DREAM_relB1$").gfile(r"\.nii$"))
+            B1mapContainer.from_pathlist(session.gfile(r"b1map_satTFL$"         , r"\.nii$"))  # 2 dirs with the same name
+            B1mapContainer.from_pathlist(session.gfile(r"b1map_3DREAM(_relB1)?$", r"\.nii$"))  # 2 dirs with different names
 
-        The container does not read the images: each part is given by its own search.
-        scale: None -> from the JSON sidecar of the field, see infer_scale().
-        The groups do not matter: each search is flattened.
-        `mag` and `field` are not changed: .mag and .field are new PathLists.
+        The groups do not matter: each file is read on its own (its JSON sidecar).
+        The field is the file with a known B1 unit (see infer_scale()), the magnitude is the other one.
+        `files` is not changed: .mag and .field are new PathLists.
 
-        ValueError if:
-          - no file, or several files, in `mag` or in `field` (several: the regex is too broad,
-            e.g. r"b1map_3DREAM" without `$` also finds S37_b1map_3DREAM_RefVolt and S38_b1map_3DREAM_relB1)
-          - `mag` and `field` are the same file
-          - no `scale` is given, and the unit of the field is unknown"""
+        ValueError if there is not exactly 1 magnitude and 1 field, e.g. r"b1map_3DREAM" without `$` also finds the RefVolt map."""
+        magnitudes = PathList()
+        fields     = PathList()
+        for path in files.paths():
+            sidecar = PathList(path).with_suffix(".json")  # PathList: `.nii.gz` is ONE extension
+            with open(sidecar) as stream:
+                info = json.load(stream)
+            if _get_b1_scale(info) is None: magnitudes.append(path)
+            else                          : fields    .append(path)
+        if len(magnitudes) != 1 or len(fields) != 1:
+            raise ValueError(f"expected 1 magnitude and 1 B1+ field, got {len(magnitudes)} and {len(fields)}:\n{files.structure()}")
+        return B1mapContainer(mag=magnitudes, field=fields)
 
-        # exactly ONE file in each search
-        mag   = check_single_pathlist(mag  )
-        field = check_single_pathlist(field)
 
-        # 2 different files
-        if mag == field:
-            raise ValueError(f"mag and field are the same file: {mag}")
+###############################################################################
+# B1mapContainer: internals
+###############################################################################
 
-        return B1mapContainer(mag=mag, field=field, scale=scale)
+def _get_b1_scale(info: dict[str, Any]) -> float | None:
+    """The factor to apply to a B1+ field, from the unit in its JSON sidecar (`info`), see B1mapContainer.infer_scale().
+    None: no known unit, the file is not a B1+ field (or it is an unknown one)."""
+    comments = info.get("ImageComments", "")
+    if "rel. B1 [0.1 %]" in comments: return 1 / 1000
+    if "flip angle map"  in comments: return 1 / (10 * float(info["FlipAngle"]))  # FlipAngle in degrees
+    return None
 
 
 ###############################################################################

@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeAlias, TypeVar, get_args
 
-from cenir.checks import check_int_or_none
+from cenir.checks import check_int_or_none, check_type
 
 from .search_warning import OnUnexpected, SearchWarning
 
@@ -63,10 +63,8 @@ def search_levels(pathlist     : P,
     """gdir() / gfile(): one search per pattern, each one inside the dirs found by the previous one."""
     # the arguments ; on_unexpected in lower case: "Error" -> "error"
     check_int_or_none(n)
-    if not isinstance(missing_ok, bool):
-        raise TypeError(f"missing_ok must be a bool, not {type(missing_ok).__name__}")
-    if not isinstance(on_unexpected, str):
-        raise TypeError(f"on_unexpected must be a str, not {type(on_unexpected).__name__}")
+    check_type(missing_ok   , bool)
+    check_type(on_unexpected, str )
     action = on_unexpected.lower()
     if action not in get_args(OnUnexpected):
         raise ValueError(f"on_unexpected must be one of {get_args(OnUnexpected)} (any case), got {on_unexpected!r}")

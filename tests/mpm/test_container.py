@@ -415,16 +415,6 @@ class TestB1mapContainerDisplay:
             "field: /data/dir2/field.nii",
         ]
 
-    def test_structure_no_field(self):
-        """A part without file: '-'."""
-        b1map = B1mapContainer(mag=PathList("/data/dir1/mag.nii"), field=PathList(), scale=1/1000)
-        assert b1map.structure().splitlines() == [
-            "B1mapContainer",
-            "root : /data/dir1",
-            "mag  : mag.nii",
-            "field: -",
-        ]
-
     def test_print(self, capsys):
         b1map = B1mapContainer(mag=PathList("/data/dir1/mag.nii"), field=PathList("/data/dir2/field.nii"), scale=1/1000)
         b1map.print()
@@ -465,57 +455,85 @@ class TestB1mapScale:
             B1mapContainer(mag=PathList("/data/dir1/mag.nii"), field=PathList("/data/dir2/field.nii"), scale=scale)
 
 
-class TestB1mapFromPathList:
-    """from_pathlist(mag, field): exactly ONE file in each search, 2 different files. The images are not read."""
+class TestB1mapFiles:
+    """.mag and .field, from 2 searches: exactly ONE file in each search, 2 different files. The images are not read."""
 
     def test_3dream(self, session):
-        b1map = B1mapContainer.from_pathlist(mag  =PathList(session).gdir(Dir.DREAM_MAG  ).gfile(File.NII),
-                                             field=PathList(session).gdir(Dir.DREAM_FIELD).gfile(File.NII))
+        b1map = B1mapContainer(mag  =PathList(session).gdir(Dir.DREAM_MAG  ).gfile(File.NII),
+                               field=PathList(session).gdir(Dir.DREAM_FIELD).gfile(File.NII))
         assert b1map.mag   == [session / "S17_b1map_3DREAM"       / "S17_b1map_3DREAM.nii"      ]
         assert b1map.field == [session / "S19_b1map_3DREAM_relB1" / "S19_b1map_3DREAM_relB1.nii"]
         assert b1map.scale == pytest.approx(1/1000)
 
-    def test_tfl_same_name(self, session):
-        """satTFL: magnitude and field have the SAME series name. One search finds both, in series order: magnitude first."""
-        tfl   = PathList(session).gdir(Dir.TFL).gfile(File.NII)  # 2 groups: S20 (magnitude), S21 (field)
-        b1map = B1mapContainer.from_pathlist(mag=tfl[0], field=tfl[1])
-        assert b1map.mag   == [session / "S20_b1map_satTFL" / "S20_b1map_satTFL.nii"]
-        assert b1map.field == [session / "S21_b1map_satTFL" / "S21_b1map_satTFL.nii"]
-        assert b1map.scale == pytest.approx(1/800)
-
-    def test_scale_given(self, session):
-        b1map = B1mapContainer.from_pathlist(mag  =PathList(session).gdir(Dir.DREAM_MAG  ).gfile(File.NII),
-                                             field=PathList(session).gdir(Dir.DREAM_FIELD).gfile(File.NII),
-                                             scale=1/500)
-        assert b1map.scale == pytest.approx(1/500)
-
     def test_input_not_changed(self, session):
         mag    = PathList(session).gdir(Dir.DREAM_MAG).gfile(File.NII)
         before = mag.structure()
-        b1map  = B1mapContainer.from_pathlist(mag=mag, field=PathList(session).gdir(Dir.DREAM_FIELD).gfile(File.NII))
+        b1map  = B1mapContainer(mag=mag, field=PathList(session).gdir(Dir.DREAM_FIELD).gfile(File.NII))
         assert mag.structure() == before
         assert b1map.mag is not mag
 
     def test_no_mag_file_raises(self, session):
         with pytest.raises(ValueError, match="mag: expected 1 path, got 0"):
-            B1mapContainer.from_pathlist(mag  =PathList(),
-                                         field=PathList(session).gdir(Dir.DREAM_FIELD).gfile(File.NII))
+            B1mapContainer(mag  =PathList(),
+                           field=PathList(session).gdir(Dir.DREAM_FIELD).gfile(File.NII))
 
     def test_no_field_file_raises(self, session):
         with pytest.raises(ValueError, match="field: expected 1 path, got 0"):
-            B1mapContainer.from_pathlist(mag  =PathList(session).gdir(Dir.DREAM_MAG).gfile(File.NII),
-                                         field=PathList())
+            B1mapContainer(mag  =PathList(session).gdir(Dir.DREAM_MAG).gfile(File.NII),
+                           field=PathList())
 
     def test_regex_too_broad_raises(self, session):
         """Dir.DREAM has no `$`: S17_b1map_3DREAM, S18_b1map_3DREAM_RefVolt and S19_b1map_3DREAM_relB1."""
         with pytest.raises(ValueError, match="mag: expected 1 path, got 3"):
-            B1mapContainer.from_pathlist(mag  =PathList(session).gdir(Dir.DREAM      ).gfile(File.NII),
-                                         field=PathList(session).gdir(Dir.DREAM_FIELD).gfile(File.NII))
+            B1mapContainer(mag  =PathList(session).gdir(Dir.DREAM      ).gfile(File.NII),
+                           field=PathList(session).gdir(Dir.DREAM_FIELD).gfile(File.NII))
 
     def test_same_file_raises(self, session):
         with pytest.raises(ValueError, match="mag and field are the same file"):
-            B1mapContainer.from_pathlist(mag  =PathList(session).gdir(Dir.DREAM_MAG).gfile(File.NII),
-                                         field=PathList(session).gdir(Dir.DREAM_MAG).gfile(File.NII))
+            B1mapContainer(mag  =PathList(session).gdir(Dir.DREAM_MAG).gfile(File.NII),
+                           field=PathList(session).gdir(Dir.DREAM_MAG).gfile(File.NII))
+
+
+class TestB1mapFromPathList:
+    """from_pathlist(files): the magnitude and the field from ONE search, told apart by their JSON sidecars."""
+
+    def test_same_dir_name(self, session):
+        """satTFL: the 2 dirs have the same series name, only the number differs."""
+        b1map = B1mapContainer.from_pathlist(PathList(session).gdir(Dir.TFL).gfile(File.NII))
+        assert b1map.mag   == [session / "S20_b1map_satTFL" / "S20_b1map_satTFL.nii"]
+        assert b1map.field == [session / "S21_b1map_satTFL" / "S21_b1map_satTFL.nii"]
+        assert b1map.scale == pytest.approx(1/800)
+
+    def test_different_dir_names(self, session):
+        """3DREAM: the field has its own series name, `_relB1`."""
+        b1map = B1mapContainer.from_pathlist(PathList(session).gdir([Dir.DREAM_MAG, Dir.DREAM_FIELD]).gfile(File.NII))
+        assert b1map.mag   == [session / "S17_b1map_3DREAM"       / "S17_b1map_3DREAM.nii"      ]
+        assert b1map.field == [session / "S19_b1map_3DREAM_relB1" / "S19_b1map_3DREAM_relB1.nii"]
+        assert b1map.scale == pytest.approx(1/1000)
+
+    def test_any_order(self, session):
+        mag   = session / "S20_b1map_satTFL" / "S20_b1map_satTFL.nii"
+        field = session / "S21_b1map_satTFL" / "S21_b1map_satTFL.nii"
+        b1map = B1mapContainer.from_pathlist(PathList([field, mag]))
+        assert b1map.mag   == [mag]
+        assert b1map.field == [field]
+
+    def test_no_file_raises(self):
+        with pytest.raises(ValueError, match=r"expected 1 magnitude and 1 B1\+ field, got 0 and 0"):
+            B1mapContainer.from_pathlist(PathList())
+
+    def test_no_field_raises(self, session):
+        with pytest.raises(ValueError, match=r"expected 1 magnitude and 1 B1\+ field, got 1 and 0"):
+            B1mapContainer.from_pathlist(PathList(session).gdir(Dir.DREAM_MAG).gfile(File.NII))
+
+    def test_no_magnitude_raises(self, session):
+        with pytest.raises(ValueError, match=r"expected 1 magnitude and 1 B1\+ field, got 0 and 1"):
+            B1mapContainer.from_pathlist(PathList(session).gdir(Dir.DREAM_FIELD).gfile(File.NII))
+
+    def test_regex_too_broad_raises(self, session):
+        """Dir.DREAM has no `$`: it also finds the reference voltage, S18_b1map_3DREAM_RefVolt."""
+        with pytest.raises(ValueError, match=r"expected 1 magnitude and 1 B1\+ field, got 2 and 1"):
+            B1mapContainer.from_pathlist(PathList(session).gdir(Dir.DREAM).gfile(File.NII))
 
 
 # --- helpers --------------------------------------------------------------------------------------

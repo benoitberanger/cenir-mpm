@@ -96,10 +96,8 @@ class MyWorkflow(Workflow):
         return [mkdir_by_command, mkdir_by_python]  # a plugged Workflow can be in this list too: its steps run here, named <its name>.<step>
 
     def header(self) -> list[str]:
-        """The lines under the title in structure(): the inputs and the settings."""
-        return [
-            f"work_dir: {self.work_dir}",
-        ]
+        """The lines under work_dir in structure(): the inputs and the settings."""
+        return []  # <-- e.g. [f"sigma: {self.sigma}"], or remove header() if there is nothing to show
 
 
 ###############################################################################
