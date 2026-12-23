@@ -11,7 +11,7 @@ The rules of the engine (help(Workflow), help(CommandStep), help(PythonStep)):
   - every step writes at least one file (its outputs): the step is done when they all exist, run() skips it
   - 2 steps never write the same file
   - the program of each CommandStep (its first word) is in TOOLS
-  - do not override run(): everything is in __init__ (inputs, settings, outputs), steps(), header()
+  - do not override run(): everything is in __init__ (inputs, settings, outputs), result, steps(), header()
   - another Workflow can be one of the steps (plugged): give it its own work_dir, and a name= if 2 of them are plugged
 
 Typical use:

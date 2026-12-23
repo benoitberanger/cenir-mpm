@@ -249,8 +249,12 @@ class TestCheckedSteps:
             NoNameWorkflow(tmp_path / "work")
 
     def test_steps_is_abstract(self, tmp_path):
-        with pytest.raises(TypeError, match="abstract"):
-            Workflow(tmp_path / "work")
+        with pytest.raises(TypeError, match="abstract method steps"):
+            NoStepsWorkflow(tmp_path / "work")
+
+    def test_result_is_abstract(self, tmp_path):
+        with pytest.raises(TypeError, match="abstract method result"):
+            NoResultWorkflow(tmp_path / "work")
 
 
 # --- work_dir ---------------------------------------------------------------------------------------
@@ -572,6 +576,10 @@ class ToyWorkflow(Workflow):
         super().__init__(work_dir, name)
         self._steps = steps
 
+    @property
+    def result(self) -> PathList:
+        return PathList()
+
     def steps(self) -> list[Step | Workflow]:
         return self._steps
 
@@ -614,6 +622,25 @@ def print_and_raise() -> None:
 
 
 class NoNameWorkflow(Workflow):
+    @property
+    def result(self) -> PathList:
+        return PathList()
+
+    def steps(self) -> list[Step]:
+        return []
+
+
+class NoStepsWorkflow(Workflow):
+    NAME = "nosteps"
+
+    @property
+    def result(self) -> PathList:
+        return PathList()
+
+
+class NoResultWorkflow(Workflow):
+    NAME = "noresult"
+
     def steps(self) -> list[Step]:
         return []
 

@@ -1,7 +1,7 @@
 """Workflow: a list of steps (CommandStep, PythonStep) run in a work dir, one after the other. A step whose
 outputs exist is skipped.
 
-A workflow is a subclass: it gives its NAME, the TOOLS its commands need, and its steps().
+A workflow is a subclass: it gives its NAME, the TOOLS its commands need, its steps() and its result.
 
     class Smooth(Workflow):
         NAME  = "smooth"
@@ -9,15 +9,19 @@ A workflow is a subclass: it gives its NAME, the TOOLS its commands need, and it
 
         def __init__(self, image: PathList, work_dir: str | os.PathLike[str], sigma: float) -> None:
             super().__init__(work_dir)
-            self.image  = image
-            self.sigma  = sigma
-            self.result = self.work_dir / "smoothed.nii"
+            self.image    = image
+            self.sigma    = sigma
+            self.smoothed = self.work_dir / "smoothed.nii"
+
+        @property
+        def result(self) -> PathList:
+            return self.smoothed
 
         def steps(self) -> list[Step]:
             return [CommandStep(name    = "smooth",
-                                command = f"SmoothImage 3 {self.image} {self.sigma} {self.result} 1",
+                                command = f"SmoothImage 3 {self.image} {self.sigma} {self.smoothed} 1",
                                 inputs  = self.image,
-                                outputs = self.result)]
+                                outputs = self.smoothed)]
 
     workflow = Smooth(image, work_dir, sigma=8.0)
     workflow.print()  # each step: done, or to do
@@ -33,6 +37,10 @@ A workflow can be plugged into another one, like a step: put it in steps(). It i
             super().__init__(work_dir)
             self.smooth = Smooth(image, self.work_dir / "smooth", sigma=8.0)  # its own folder
             self.mask   = self.work_dir / "mask.nii"
+
+        @property
+        def result(self) -> PathList:
+            return self.mask
 
         def steps(self) -> list[Step | Workflow]:
             mask = CommandStep(name    = "mask",
@@ -64,7 +72,7 @@ __all__ = ["Workflow"]  # public API
 
 
 class Workflow(ABC):
-    """The steps of a processing, run in `work_dir`, one after the other. Subclass it: set NAME, TOOLS, write steps().
+    """The steps of a processing, run in `work_dir`, one after the other. Subclass it: set NAME, TOOLS, write steps() and result.
 
     A step is 'done' when all its outputs exist: run() skips it. Otherwise it is 'to do'. Nothing else is looked at:
     after changing a setting (e.g. sigma) or an input file, the old result is kept.
@@ -87,7 +95,7 @@ class Workflow(ABC):
         succeeded                                          <- or 'ended with exit code 2' (outputs written), or 'failed: the error'. Nothing: it was killed
     It is for you: the workflow never reads it.
 
-    Do not override run(): put everything in __init__, steps(), header(). A plugged workflow gives only its steps.
+    Do not override run(): put everything in __init__, result, steps(), header(). A plugged workflow gives only its steps.
     """
 
     NAME : ClassVar[str]                  = ""  # e.g. "b1map": the start of the log files, and of the printed lines
@@ -101,6 +109,11 @@ class Workflow(ABC):
             raise ValueError(f"{type(self).__name__}: name is empty: give a name, or None for NAME ({self.NAME!r})")
         self.work_dir: PathList = PathList(work_dir).check_single("work_dir")  # must be ONE dir
         self.name    : str      = self.NAME if name is None else name
+
+    @property
+    @abstractmethod
+    def result(self) -> PathList:
+        """The final file(s), for the user or for the workflow that uses this one. PathList(): no result."""
 
     @abstractmethod
     def steps(self) -> Sequence[Step | Workflow]:

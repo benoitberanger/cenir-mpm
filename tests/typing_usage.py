@@ -160,6 +160,10 @@ class MeanWorkflow(Workflow):
     NAME  = "mean"
     TOOLS = {"FSL": ["fslmaths"]}
 
+    @property
+    def result(self) -> PathList:
+        return PathList("mean.nii")
+
     def steps(self) -> list[Step]:
         return [MaskStep   (name="mask", command="fslmaths in.nii -bin mask.nii", inputs=PathList("in.nii"), outputs=PathList("mask.nii")),
                 PythonStep (name="mean", function=write_mean, kwargs=dict(images=mpm_file, output=PathList("mean.nii")),
@@ -167,6 +171,10 @@ class MeanWorkflow(Workflow):
 
 class PluggedWorkflow(Workflow):
     NAME = "plugged"
+
+    @property
+    def result(self) -> PathList:
+        return PathList("mask.nii")
 
     def steps(self) -> list[Step | Workflow]:  # a Workflow, like a step
         return [b1prep, MaskStep(name="mask", command="fslmaths in.nii -bin mask.nii", inputs=PathList("in.nii"), outputs=PathList("mask.nii"))]
@@ -198,4 +206,4 @@ with log_to("/work/a.log"):
 run_command("ls", log_file=3)                                                          # type: ignore[arg-type]  # a path, not an int
 assert_type(run_command(f"ls {Path('/data')}")      , RunResult)
 CommandStep("mask")                                                                    # type: ignore[call-arg]  # keyword arguments only
-Workflow("/data/work")                                                                 # type: ignore[abstract]  # steps() is missing
+Workflow("/data/work")                                                                 # type: ignore[abstract]  # steps() and result are missing

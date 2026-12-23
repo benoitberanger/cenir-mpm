@@ -215,6 +215,11 @@ class MultiContrastPreprocessing(Workflow):
         self.files    : MultiContrastContainer[PathList] = files
         self.target   : StrEnum                          = list(self.contrasts)[0] # first contrast is the target
 
+    @property
+    def result(self) -> PathList:
+        """No result yet: the last steps are not written."""
+        return PathList()
+
     def steps(self) -> list[Step | Workflow]:
         """"""
 
@@ -239,6 +244,8 @@ class MultiContrastPreprocessing(Workflow):
 
 
 class MultiContrastMasking(Workflow):
+    """
+    """
     NAME = "multicontrastmasking"
     TOOLS = {"SynthStrip": ["mri_synthstrip"],
              "QSMxT"     : ["qsmxt"]}
@@ -255,10 +262,15 @@ class MultiContrastMasking(Workflow):
         self.individual_mask: MultiContrastContainer[PathList] = MultiContrastContainer(files.contrasts)
         for con in self.files.contrasts:
             self.individual_mask[con].m = self.work_dir / f"mask_{con}.nii"
-        self.result: PathList = self.work_dir / "mask_densoing.nii"
+        self.merged_mask: PathList = self.work_dir / "mask_denoising.nii"
+
+    @property
+    def result(self) -> PathList:
+        """The final mask: .merged_mask"""
+        return self.merged_mask
 
     def steps(self) -> list[Step]:
-        """"""
+        """Mask each contrast 1st echo, then merge them after some refinement"""
         step_list: list[Step] = []
 
         for con in self.files.contrasts:
@@ -281,18 +293,18 @@ class MultiContrastMasking(Workflow):
                 qsmxt mask or
                     --op     dilate:2
                     --op     close:1
-                    --op     fill-holes:1
+                    --op     fill-holes:0
                     --op     erode:2
-                    --output {self.result}
+                    --output {self.merged_mask}
                     {self.individual_mask.m}
                 """,
             inputs  = self.individual_mask.m,
-            outputs = self.result,
+            outputs = self.merged_mask,
         )
         step_list.append(merge_masks)
 
         return step_list
-    
+
     def header(self) -> list[str]:
         """For display"""
         lines = [f"contrasts: {self.files.contrasts.__name__}, {len(self.files)} contrasts"]
