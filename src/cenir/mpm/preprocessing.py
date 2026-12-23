@@ -244,9 +244,9 @@ class MultiContrastMasking(Workflow):
              "QSMxT"     : ["qsmxt"]}
 
     def __init__(self,
-                files   : MultiContrastContainer[PathList],
-                work_dir: str | os.PathLike[str],
-                name    : str | None = None,  # None: NAME, "multicontrastmasking"
+                 files   : MultiContrastContainer[PathList],
+                 work_dir: str | os.PathLike[str],
+                 name    : str | None = None,  # None: NAME, "multicontrastmasking"
                 ) -> None:
         super().__init__(work_dir, name)
         self.files: MultiContrastContainer[PathList] = files
@@ -292,6 +292,14 @@ class MultiContrastMasking(Workflow):
         step_list.append(merge_masks)
 
         return step_list
+    
+    def header(self) -> list[str]:
+        """For display"""
+        lines = [f"contrasts: {self.files.contrasts.__name__}, {len(self.files)} contrasts"]
+        lines += [
+            f"work_dir : {self.work_dir}",
+        ]
+        return lines
 
 
 ###############################################################################
