@@ -240,7 +240,8 @@ class MultiContrastPreprocessing(Workflow):
 
 class MultiContrastMasking(Workflow):
     NAME = "multicontrastmasking"
-    TOOLS = {"SynthStrip": ["mri_synthstrip"]}
+    TOOLS = {"SynthStrip": ["mri_synthstrip"],
+             "QSMxT"     : ["qsmxt"]}
 
     def __init__(self,
                 files   : MultiContrastContainer[PathList],
@@ -251,25 +252,44 @@ class MultiContrastMasking(Workflow):
         self.files: MultiContrastContainer[PathList] = files
 
         # outputs
-        self.result: MultiContrastContainer[PathList] = MultiContrastContainer(files.contrasts)
+        self.individual_mask: MultiContrastContainer[PathList] = MultiContrastContainer(files.contrasts)
         for con in self.files.contrasts:
-            self.result[con].m = self.work_dir / f"mask_{con}.nii"
+            self.individual_mask[con].m = self.work_dir / f"mask_{con}.nii"
+        self.result: PathList = self.work_dir / "mask_densoing.nii"
 
     def steps(self) -> list[Step]:
         """"""
         step_list: list[Step] = []
 
         for con in self.files.contrasts:
-            mask_contrast = CommandStep(name=f"Masking_echo1_{con}",
-                        inputs=self.files[con].m.item(0),
-                        outputs=self.result[con].m,
-                        command=f"""
-                        mri_synthstrip
-                        --image {self.files[con].m.item(0)}
-                        --mask {self.result[con].m}
+            mask_contrast = CommandStep(
+                name    = f"Masking_echo1_{con}",
+                command = f"""
+                    mri_synthstrip
+                        --image  {self.files[con].m.item(0)}
+                        --mask   {self.individual_mask[con].m}
                         --border 2
-                        """)
+                """,
+                inputs  = self.files[con].m.item(0),
+                outputs = self.individual_mask[con].m,
+            )
             step_list.append(mask_contrast)
+
+        merge_masks = CommandStep(
+            name    = "Masking_merge",
+            command = f"""
+                qsmxt mask or
+                    --op     dilate:2
+                    --op     close:1
+                    --op     fill-holes:1
+                    --op     erode:2
+                    --output {self.result}
+                    {self.individual_mask.m}
+                """,
+            inputs  = self.individual_mask.m,
+            outputs = self.result,
+        )
+        step_list.append(merge_masks)
 
         return step_list
 
