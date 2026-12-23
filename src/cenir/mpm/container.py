@@ -163,6 +163,8 @@ class MultiContrastContainer(dict[StrEnum, MagPhaseContainer[T]]):
             print(con, len(files[con]))
         len(files)                                        # number of contrasts
         files.count                                       # total number of echoes, all contrasts
+        files.m                                           # PathList of the magnitude files of all contrasts, one group per contrast
+        files.p                                           # PathList of the phase     files of all contrasts, one group per contrast
 
     To hold loaded data instead of files, give how to make an empty value:
         images = MultiContrastContainer(JSPqMTContrast, empty=list)
@@ -194,6 +196,16 @@ class MultiContrastContainer(dict[StrEnum, MagPhaseContainer[T]]):
 
     def __delitem__(self, key: str) -> None:
         raise TypeError(f"the contrasts of a MultiContrastContainer are fixed by {self.contrasts.__name__}: {key!r} cannot be removed")
+
+    @property
+    def m(self: MultiContrastContainer[PathList]) -> PathList:
+        """The magnitude files of all contrasts: one group per contrast, in the enum order."""
+        return PathList(self[con].m for con in self)
+
+    @property
+    def p(self: MultiContrastContainer[PathList]) -> PathList:
+        """The phase files of all contrasts: one group per contrast, in the enum order."""
+        return PathList(self[con].p for con in self)
 
     @property
     def count(self) -> int:

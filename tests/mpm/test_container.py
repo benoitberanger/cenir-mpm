@@ -334,6 +334,20 @@ class TestMultiContrastContainer:
         files["mtw"] = MagPhaseContainer.from_pathlist(PathList(session).gdir(Dir.MTW).gfile(File.NII))
         assert files.count == 9
 
+    def test_m(self):
+        """The magnitude files of all contrasts: one group per contrast, in the enum order."""
+        files = MultiContrastContainer(FakeContrast)
+        files["mtw"] = MagPhaseContainer(m=PathList(["/data/dir3/e1.nii"                     ]), p=PathList(["/data/dir4/e1_ph.nii"                        ]))
+        files["pdw"] = MagPhaseContainer(m=PathList(["/data/dir1/e1.nii", "/data/dir1/e2.nii"]), p=PathList(["/data/dir2/e1_ph.nii", "/data/dir2/e2_ph.nii"]))
+        assert files.m == PathList([["/data/dir1/e1.nii", "/data/dir1/e2.nii"], ["/data/dir3/e1.nii"]])
+
+    def test_p(self):
+        """The phase files of all contrasts: one group per contrast, in the enum order."""
+        files = MultiContrastContainer(FakeContrast)
+        files["mtw"] = MagPhaseContainer(m=PathList(["/data/dir3/e1.nii"                     ]), p=PathList(["/data/dir4/e1_ph.nii"                        ]))
+        files["pdw"] = MagPhaseContainer(m=PathList(["/data/dir1/e1.nii", "/data/dir1/e2.nii"]), p=PathList(["/data/dir2/e1_ph.nii", "/data/dir2/e2_ph.nii"]))
+        assert files.p == PathList([["/data/dir2/e1_ph.nii", "/data/dir2/e2_ph.nii"], ["/data/dir4/e1_ph.nii"]])
+
     def test_repr(self, session):
         files = MultiContrastContainer(FakeContrast)
         files["pdw"] = load_pdw(session)
