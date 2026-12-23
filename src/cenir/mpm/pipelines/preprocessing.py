@@ -1,0 +1,66 @@
+"""MultiContrastPreprocessing: the magnitude of every echo of every contrast, denoised, then registered onto a target contrast."""
+
+from __future__ import annotations
+
+import os
+from enum import StrEnum
+
+from cenir.path     import PathList
+from cenir.workflow import Step, Workflow
+
+from ..blocks.masking import MultiContrastMasking
+from ..container      import MultiContrastContainer
+
+__all__ = ["MultiContrastPreprocessing"]  # public API
+
+
+class MultiContrastPreprocessing(Workflow):
+    r"""The magnitude of every echo of every contrast, made ready for the fits: denoised, then registered onto a target contrast.
+
+        preproc = MultiContrastPreprocessing(files=files, work_dir=work_dir)
+        preproc.run()
+
+    The steps are not written yet: only the inputs.
+
+    Arguments:
+      files         MultiContrastContainer of PathList: the magnitude (.m) and phase (.p) files of each contrast
+      work_dir      where the files are written (created by run())
+    """
+
+    NAME = "multicontrast"
+    TOOLS = {}
+
+    def __init__(self,
+                 files   : MultiContrastContainer[PathList],
+                 work_dir: str | os.PathLike[str],
+                 name    : str | None = None,  # None: NAME, "multicontrast"
+                 ) -> None:
+        super().__init__(work_dir, name)
+
+        self.contrasts: type[StrEnum]                    = files.contrasts
+        self.files    : MultiContrastContainer[PathList] = files
+        self.target   : StrEnum                          = list(self.contrasts)[0] # first contrast is the target
+
+    @property
+    def result(self) -> PathList:
+        """No result yet: the last steps are not written."""
+        return PathList()
+
+    def steps(self) -> list[Step | Workflow]:
+        """"""
+
+        step_list:list[Step | Workflow] = []
+
+        # mask 1st echo of each contrast, refine them, and merge them
+        WF_mask_for_denoising = MultiContrastMasking(files   =self.files,
+                                                     work_dir=self.get_next_step_workdir(step_list, "Denoising"))
+        step_list.append(WF_mask_for_denoising)
+
+        return step_list
+
+    def header(self) -> list[str]:
+        """The lines under work_dir in structure(): the inputs."""
+        lines = [f"contrasts: {self.files.contrasts.__name__}, {len(self.files)} contrasts, {self.files.count} echoes"]
+        for con in self.files:
+            lines.append(f"  {con}: {len(self.files[con])} echoes")
+        return lines

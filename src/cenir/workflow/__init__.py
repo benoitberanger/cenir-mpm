@@ -16,4 +16,6 @@ from .step     import Step, CommandStep, PythonStep
 from .tools    import check_tools, MissingToolError
 from .workflow import Workflow
 
-__all__ = ["Workflow", "Step", "CommandStep", "PythonStep", "check_tools", "MissingToolError"]  # public API
+__all__ = ["Step", "CommandStep", "PythonStep",
+           "check_tools", "MissingToolError",
+           "Workflow"]  # public API

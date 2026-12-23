@@ -8,4 +8,5 @@
 from .pathlist       import PathList, Item
 from .search_warning import SearchWarning
 
-__all__ = ["PathList", "SearchWarning", "Item"]  # public API
+__all__ = ["PathList", "Item",
+           "SearchWarning"]  # public API

@@ -1,7 +1,7 @@
 r"""MyWorkflow: a template to start a new workflow. It is a complete, working example: copy it, then change it.
 
 How to use it:
-    cp templates/workflow_template.py src/cenir/<package>/<my_name>.py
+    cp templates/workflow_template.py src/cenir/mpm/blocks/<task>.py  # or pipelines/: see "For the developer" in help(cenir.mpm)
     then:
       - replace `MyWorkflow`, `my_workflow` by your names
       - change each line marked `# <--`

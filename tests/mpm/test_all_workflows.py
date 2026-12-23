@@ -1,7 +1,7 @@
 """What every workflow of cenir.mpm must respect. The external tools are not needed: they are replaced by a fake.
 
 The engine (what runs again, logs, errors, print) is tested in tests/workflow.
-What is specific to one workflow (a calculation, a choice, a validation) is tested in its own file, e.g. test_b1map_preprocessing.py.
+What is specific to one workflow (a calculation, a choice, a validation) is tested in its own file.
 
 For a new workflow: write its make_...() function, and add it to the table of TestAllWorkflows.
 A make_...() function writes empty input files in tmp_path, and gives the workflow. Its work dir is tmp_path/work, not created.
@@ -11,12 +11,12 @@ from pathlib import Path
 import pytest
 
 # the things to test
-from cenir.command           import RunResult
-from cenir.mpm               import (B1mapContainer, B1mapPreprocessing, JSPqMTContrast, MagPhaseContainer, MultiContrastContainer,
-                                     MultiContrastPreprocessing)
-from cenir.mpm.preprocessing import MultiContrastMasking
-from cenir.path              import PathList
-from cenir.workflow          import CommandStep, Workflow
+from cenir.command            import RunResult
+from cenir.mpm                import (B1mapContainer, B1mapPreprocessing, JSPqMTContrast, MagPhaseContainer, MultiContrastContainer,
+                                      MultiContrastPreprocessing)
+from cenir.mpm.blocks.masking import MultiContrastMasking
+from cenir.path               import PathList
+from cenir.workflow           import CommandStep, Workflow
 
 
 # the make functions are defined here, above the tests: the table needs them at import time

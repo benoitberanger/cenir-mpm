@@ -1,5 +1,4 @@
 r"""B1mapPreprocessing: the B1+ field of a B1 map, registered onto a target image, resliced, scaled and smoothed.
-MultiContrastPreprocessing: the magnitude of every echo of every contrast, denoised, then registered onto a target contrast.
 
 Typical use:
     from cenir.path import PathList
@@ -20,15 +19,14 @@ from __future__ import annotations
 
 import math
 import os
-from enum import StrEnum
 
 from cenir.checks   import check_positive, check_single_pathlist
 from cenir.path     import PathList
 from cenir.workflow import CommandStep, Step, Workflow
 
-from .container import B1mapContainer, MultiContrastContainer
+from ..container import B1mapContainer
 
-__all__ = ["B1mapPreprocessing", "MultiContrastPreprocessing"]  # public API
+__all__ = ["B1mapPreprocessing"]  # public API
 
 
 class B1mapPreprocessing(Workflow):
@@ -176,128 +174,8 @@ class B1mapPreprocessing(Workflow):
         ]
 
 
-class MultiContrastPreprocessing(Workflow):
-    r"""The magnitude of every echo of every contrast, made ready for the fits: denoised, then registered onto a target contrast.
-
-        preproc = MultiContrastPreprocessing(files=files, work_dir=work_dir)
-        preproc.run()
-
-    The steps are not written yet: only the inputs.
-
-    Arguments:
-      files         MultiContrastContainer of PathList: the magnitude (.m) and phase (.p) files of each contrast
-      work_dir      where the files are written (created by run())
-    """
-
-    NAME = "multicontrast"
-    TOOLS = {}
-
-    def __init__(self,
-                 files   : MultiContrastContainer[PathList],
-                 work_dir: str | os.PathLike[str],
-                 name    : str | None = None,  # None: NAME, "multicontrast"
-                 ) -> None:
-        super().__init__(work_dir, name)
-
-        self.contrasts: type[StrEnum]                    = files.contrasts
-        self.files    : MultiContrastContainer[PathList] = files
-        self.target   : StrEnum                          = list(self.contrasts)[0] # first contrast is the target
-
-    @property
-    def result(self) -> PathList:
-        """No result yet: the last steps are not written."""
-        return PathList()
-
-    def steps(self) -> list[Step | Workflow]:
-        """"""
-
-        step_list:list[Step | Workflow] = []
-
-        # mask 1st echo of each contrast, refine them, and merge them
-        WF_mask_for_denoising = MultiContrastMasking(files   =self.files,
-                                                     work_dir=self.get_next_step_workdir(step_list, "Denoising"))
-        step_list.append(WF_mask_for_denoising)
-
-        return step_list
-
-    def header(self) -> list[str]:
-        """The lines under work_dir in structure(): the inputs."""
-        lines = [f"contrasts: {self.files.contrasts.__name__}, {len(self.files)} contrasts, {self.files.count} echoes"]
-        for con in self.files:
-            lines.append(f"  {con}: {len(self.files[con])} echoes")
-        return lines
-
-
-class MultiContrastMasking(Workflow):
-    """
-    """
-    NAME = "multicontrastmasking"
-    TOOLS = {"SynthStrip": ["mri_synthstrip"],
-             "QSMxT"     : ["qsmxt"]}
-
-    def __init__(self,
-                 files   : MultiContrastContainer[PathList],
-                 work_dir: str | os.PathLike[str],
-                 name    : str | None = None,  # None: NAME, "multicontrastmasking"
-                ) -> None:
-        super().__init__(work_dir, name)
-        self.files: MultiContrastContainer[PathList] = files
-
-        # outputs
-        self.individual_mask: MultiContrastContainer[PathList] = MultiContrastContainer(files.contrasts)
-        for con in self.files.contrasts:
-            self.individual_mask[con].m = self.work_dir / f"mask_{con}.nii"
-        self.merged_mask: PathList = self.work_dir / "mask_denoising.nii"
-
-    @property
-    def result(self) -> PathList:
-        """The final mask: .merged_mask"""
-        return self.merged_mask
-
-    def steps(self) -> list[Step]:
-        """Mask each contrast 1st echo, then merge them after some refinement"""
-        step_list: list[Step] = []
-
-        for con in self.files.contrasts:
-            mask_contrast = CommandStep(
-                name    = f"Masking_echo1_{con}",
-                command = f"""
-                    mri_synthstrip
-                        --image  {self.files[con].m.item(0)}
-                        --mask   {self.individual_mask[con].m}
-                        --border 2
-                """,
-                inputs  = self.files[con].m.item(0),
-                outputs = self.individual_mask[con].m,
-            )
-            step_list.append(mask_contrast)
-
-        merge_masks = CommandStep(
-            name    = "Masking_merge",
-            command = f"""
-                qsmxt mask or
-                    --op     dilate:2
-                    --op     close:1
-                    --op     fill-holes:0
-                    --op     erode:2
-                    --output {self.merged_mask}
-                    {self.individual_mask.m}
-                """,
-            inputs  = self.individual_mask.m,
-            outputs = self.merged_mask,
-        )
-        step_list.append(merge_masks)
-
-        return step_list
-
-    def header(self) -> list[str]:
-        """The lines under work_dir in structure(): the contrasts."""
-        return [f"contrasts: {self.files.contrasts.__name__}, {len(self.files)} contrasts"]
-
-
 ###############################################################################
 # internals
 ###############################################################################
 
 _FWHM_PER_SIGMA = 2 * math.sqrt(2 * math.log(2))  # 2.3548: FWHM of a gaussian = 2.3548 * its sigma
-
