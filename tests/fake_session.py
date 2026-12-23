@@ -98,6 +98,13 @@ SERIES: list[tuple] = [
     (21, "b1map_satTFL",         1, Image.MAGNITUDE, Nifti.PLAIN),  # B1 map satTFL: B1+ field (same name)
 ]
 
+# More fields in the JSON sidecar of some series: the B1+ fields, where the unit is written in ImageComments.
+# series number -> fields
+MORE_FIELDS = {
+    19: {"ImageComments": "Not for diagnostic use, rel. B1 [0.1 %]", "FlipAngle": 60},  # 3DREAM: scale 1/1000
+    21: {"ImageComments": "flip angle map"                         , "FlipAngle": 80},  # satTFL: scale 1/800
+}
+
 # Subdirs of S02_T1w, for searches on several levels of dirs.
 # subdir name -> SPM prefix of the one file inside: <prefix>S02_T1w.nii
 T1W_SUBDIRS = {
@@ -171,7 +178,7 @@ def make_session(root: Path) -> Path:
             echo_suffix = f"_e{echo}" if n_echo > 1 else ""  # single echo: no `_e1`
             stem        = f"{d.name}{echo_suffix}{image.value}"
             (d / f"{stem}{nifti.value}").touch()
-            (d / f"{stem}.json"       ).write_text(sidecar(echo, image))
+            (d / f"{stem}.json"       ).write_text(sidecar(echo, image, more_fields=MORE_FIELDS.get(num, {})))
     for subdir, prefix in T1W_SUBDIRS.items():
         (root / "S02_T1w" / subdir).mkdir()
         (root / "S02_T1w" / subdir / f"{prefix}S02_T1w.nii").touch()
@@ -188,7 +195,7 @@ def make_bids_session(root: Path) -> Path:
             for echo in range(1, n_echo + 1):
                 stem = f"sub-01_acq-{acq}_echo-{echo}_part-{BIDS_PART[image]}_MEGRE"
                 (anat / f"{stem}.nii" ).touch()
-                (anat / f"{stem}.json").write_text(sidecar(echo, image))
+                (anat / f"{stem}.json").write_text(sidecar(echo, image, more_fields={}))
     return root
 
 
@@ -199,13 +206,14 @@ def echo_time(echo: int) -> float:
     return 0.0025 * echo
 
 
-def sidecar(echo: int, image: Image) -> str:
+def sidecar(echo: int, image: Image, more_fields: dict) -> str:
     """Content of a fake JSON sidecar, with the fields used by cenir.mpm, like dcm2niix writes them for Siemens.
-    ImageType[2] is 'M' (magnitude) or 'P' (phase)."""
+    ImageType[2] is 'M' (magnitude) or 'P' (phase). `more_fields`: see MORE_FIELDS."""
     image_type = "M" if image == Image.MAGNITUDE else "P"
     return json.dumps({
         "ImageType" : ["ORIGINAL", "PRIMARY", image_type, "ND"],
         "EchoNumber": echo,
         "EchoTime"  : echo_time(echo),
+        **more_fields,
     })
 

@@ -40,22 +40,19 @@ class B1mapPreprocessing(Workflow):
     The 4 steps (ANTs), each one writes in `work_dir`:
       1. register : the magnitude (.mag, anatomical) onto the target, rigid  -> .transform, .mag_registered (to check the registration)
       2. reslice  : the field (.field) moved with this transform, onto the grid of the target -> .field_resliced
-      3. scale    : multiplied by `scale`, so that 1.0 means "no B1 inhomogeneity"            -> .field_scaled
+      3. scale    : multiplied by b1map.scale, so that 1.0 means "no B1 inhomogeneity"        -> .field_scaled
       4. smooth   : gaussian, `fwhm` in mm                                                     -> .field_smoothed (= .result)
 
     The field is not registered itself (no anatomy in it): it moves with the magnitude, acquired at the same time.
 
     Arguments:
-      b1map         B1mapContainer: .mag and .field, 1 file each
+      b1map         B1mapContainer: .mag and .field, 1 file each, and .scale
       target        PathList of 1 file: the image the B1 map goes onto (e.g. the 1st echo of the target contrast)
       work_dir      where the files are written (created by run())
-      scale         factor applied to the field, so that 1.0 means "no B1 inhomogeneity"
-                    (default: from the JSON sidecar of the field, see B1mapContainer.infer_scale())
       fwhm          smoothing, gaussian FWHM in mm (default 8.0)
       interpolation of the field in step 2, an antsApplyTransforms interpolation (default "Linear")
 
-    Nothing is read or written when the object is made (only the JSON sidecar of the field is read, when `scale` is not given):
-    print() shows the plan, run() does it.
+    Nothing is read or written when the object is made: print() shows the plan, run() does it.
     run() skips the steps whose files exist in `work_dir` (see Workflow). After a change, the old files are kept: delete the
     first one to make again, then use run(redo_next_steps=True) to run its step AND the next ones (or use another work_dir):
       new fwhm                   -> delete b1map_4_field_smoothed.nii
@@ -71,28 +68,20 @@ class B1mapPreprocessing(Workflow):
                  b1map        : B1mapContainer,
                  target       : PathList,
                  work_dir     : str | os.PathLike[str],
-                 scale        : float | None = None,  # None: from the JSON sidecar of the field
-                 fwhm         : float        = 8.0,
-                 interpolation: str          = "Linear",
-                 name         : str | None   = None,  # None: NAME, "b1map"
+                 fwhm         : float      = 8.0,
+                 interpolation: str        = "Linear",
+                 name         : str | None = None,  # None: NAME, "b1map"
                  ) -> None:
         super().__init__(work_dir, name)
 
-        # inputs: ONE file each
+        # inputs: ONE file each, and the scale of the field
         self.mag   : PathList = b1map.mag  .check_single("b1map.mag"  )
         self.field : PathList = b1map.field.check_single("b1map.field")
         self.target: PathList = target     .check_single("target"     )
+        self.scale : float    = b1map.scale
 
         # settings
-        if scale is None:
-            scale        = b1map.infer_scale()
-            scale_origin = "from the JSON sidecar"
-        else:
-            scale_origin = "given"
-        if scale <= 0: raise ValueError(f"scale must be > 0, got {scale}")
-        if fwhm  <= 0: raise ValueError(f"fwhm must be > 0 (mm), got {fwhm}")
-        self.scale        : float = float(scale)
-        self.scale_origin : str   = scale_origin  # shown by print()
+        if fwhm <= 0: raise ValueError(f"fwhm must be > 0 (mm), got {fwhm}")
         self.fwhm         : float = float(fwhm)
         self.interpolation: str   = interpolation
 
@@ -182,7 +171,7 @@ class B1mapPreprocessing(Workflow):
             f"field        : {self.field}",
             f"target       : {self.target}",
             f"work_dir     : {self.work_dir}",
-            f"scale        : {self.scale} ({self.scale_origin})",
+            f"scale        : {self.scale}",
             f"fwhm         : {self.fwhm} mm",
             f"interpolation: {self.interpolation}",
         ]

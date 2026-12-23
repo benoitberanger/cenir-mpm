@@ -1,6 +1,6 @@
 r"""MagPhaseContainer: magnitude and phase of ONE MRI sequence.
 MultiContrastContainer: one MagPhaseContainer per contrast of a protocol.
-B1mapContainer: magnitude and B1+ field of ONE B1 map sequence.
+B1mapContainer: magnitude, B1+ field and scale of ONE B1 map sequence.
 
 Typical use:
     from cenir.path import PathList
@@ -245,21 +245,27 @@ class MultiContrastContainer(dict[StrEnum, MagPhaseContainer[T]]):
 ###############################################################################
 
 class B1mapContainer:
-    r"""Magnitude (.mag) and B1+ field (.field) of ONE B1 map sequence: one file each.
+    r"""Magnitude (.mag) and B1+ field (.field) of ONE B1 map sequence: one file each. And the scale (.scale) of the field.
 
     Siemens (and dcm2niix) write them as 2 series, e.g. S36_b1map_3DREAM (magnitude) and S38_b1map_3DREAM_relB1 (field).
         b1map = B1mapContainer.from_pathlist(mag  =session.gdir(r"b1map_3DREAM$"      ).gfile(r"\.nii$"),
                                              field=session.gdir(r"b1map_3DREAM_relB1$").gfile(r"\.nii$"))
         b1map.mag            # PathList of 1 file: the magnitude, anatomical, to register to the MPM dataset
         b1map.field          # PathList of 1 file: the B1+ field, moved with the transform of the magnitude
-        b1map.infer_scale()  # the factor to apply to the field, from its JSON sidecar, e.g. 1/1000
+        b1map.scale          # the factor to apply to the field, so that 1.0 means "no B1 inhomogeneity", e.g. 1/1000
+
+    .scale is read in the JSON sidecar of the field when the container is made (see infer_scale()), unless it is given: scale=1/1000
 
     The processing (register .mag, apply it to .field, reslice, scale, smooth) is not done here.
     """
 
-    def __init__(self, mag: PathList, field: PathList) -> None:
+    def __init__(self, mag: PathList, field: PathList, scale: float | None = None) -> None:
+        """scale: the factor to apply to the field. None: from its JSON sidecar, see infer_scale(). ValueError if it is not > 0."""
         self.mag  : PathList = mag    # magnitude
         self.field: PathList = field  # B1+ field
+        self.scale: float    = self.infer_scale() if scale is None else float(scale)
+        if self.scale <= 0:
+            raise ValueError(f"scale must be > 0, got {self.scale}")
 
     def __repr__(self) -> str:
         return f"B1mapContainer(mag: {_type_and_length(self.mag)}, field: {_type_and_length(self.field)})"
@@ -301,20 +307,22 @@ class B1mapContainer:
         raise ValueError(f"{self.field} : unknown unit of the B1 map, ImageComments is {comments!r}. Give the factor: scale=...")
 
     @classmethod
-    def from_pathlist(cls, mag: PathList, field: PathList) -> B1mapContainer:
+    def from_pathlist(cls, mag: PathList, field: PathList, scale: float | None = None) -> B1mapContainer:
         r"""B1mapContainer from 2 searches: the magnitude, and the field. Exactly ONE file each.
 
             B1mapContainer.from_pathlist(mag  =session.gdir(r"b1map_3DREAM$"      ).gfile(r"\.nii$"),
                                          field=session.gdir(r"b1map_3DREAM_relB1$").gfile(r"\.nii$"))
 
-        The container does not read the files: each part is given by its own search.
+        The container does not read the images: each part is given by its own search.
+        scale: None -> from the JSON sidecar of the field, see infer_scale().
         The groups do not matter: each search is flattened.
         `mag` and `field` are not changed: .mag and .field are new PathLists.
 
         ValueError if:
           - no file, or several files, in `mag` or in `field` (several: the regex is too broad,
             e.g. r"b1map_3DREAM" without `$` also finds S37_b1map_3DREAM_RefVolt and S38_b1map_3DREAM_relB1)
-          - `mag` and `field` are the same file"""
+          - `mag` and `field` are the same file
+          - no `scale` is given, and the unit of the field is unknown"""
 
         # exactly ONE file in each search
         mag   = mag  .check_single("mag"  )
@@ -324,7 +332,7 @@ class B1mapContainer:
         if mag == field:
             raise ValueError(f"mag and field are the same file: {mag}")
 
-        return B1mapContainer(mag=mag, field=field)
+        return B1mapContainer(mag=mag, field=field, scale=scale)
 
 
 ###############################################################################

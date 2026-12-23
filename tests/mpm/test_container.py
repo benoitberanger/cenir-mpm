@@ -390,7 +390,7 @@ class TestMultiContrastContainer:
 class TestB1mapContainer:
 
     def test_repr(self):
-        b1map = B1mapContainer(mag=PathList("/data/dir1/mag.nii"), field=PathList("/data/dir2/field.nii"))
+        b1map = B1mapContainer(mag=PathList("/data/dir1/mag.nii"), field=PathList("/data/dir2/field.nii"), scale=1/1000)
         assert repr(b1map) == "B1mapContainer(mag: PathList of 1, field: PathList of 1)"
 
 
@@ -398,7 +398,7 @@ class TestB1mapContainerDisplay:
     """structure() and print(): the root once, then the magnitude and the field relative to it."""
 
     def test_structure(self):
-        b1map = B1mapContainer(mag=PathList("/data/dir1/mag.nii"), field=PathList("/data/dir2/field.nii"))
+        b1map = B1mapContainer(mag=PathList("/data/dir1/mag.nii"), field=PathList("/data/dir2/field.nii"), scale=1/1000)
         assert b1map.structure().splitlines() == [
             "B1mapContainer",
             "root : /data",
@@ -408,7 +408,7 @@ class TestB1mapContainerDisplay:
 
     def test_structure_relative_and_absolute_mixed(self):
         """No common dir: full paths, no root line."""
-        b1map = B1mapContainer(mag=PathList("dir1/mag.nii"), field=PathList("/data/dir2/field.nii"))
+        b1map = B1mapContainer(mag=PathList("dir1/mag.nii"), field=PathList("/data/dir2/field.nii"), scale=1/1000)
         assert b1map.structure().splitlines() == [
             "B1mapContainer",
             "mag  : dir1/mag.nii",
@@ -417,7 +417,7 @@ class TestB1mapContainerDisplay:
 
     def test_structure_no_field(self):
         """A part without file: '-'."""
-        b1map = B1mapContainer(mag=PathList("/data/dir1/mag.nii"), field=PathList())
+        b1map = B1mapContainer(mag=PathList("/data/dir1/mag.nii"), field=PathList(), scale=1/1000)
         assert b1map.structure().splitlines() == [
             "B1mapContainer",
             "root : /data/dir1",
@@ -426,23 +426,23 @@ class TestB1mapContainerDisplay:
         ]
 
     def test_print(self, capsys):
-        b1map = B1mapContainer(mag=PathList("/data/dir1/mag.nii"), field=PathList("/data/dir2/field.nii"))
+        b1map = B1mapContainer(mag=PathList("/data/dir1/mag.nii"), field=PathList("/data/dir2/field.nii"), scale=1/1000)
         b1map.print()
         assert capsys.readouterr().out == b1map.structure() + "\n"
 
 
-class TestB1mapInferScale:
-    """The unit of the field, in the ImageComments of its JSON sidecar."""
+class TestB1mapScale:
+    """.scale: given, or from the unit of the field, in the ImageComments of its JSON sidecar."""
 
     @pytest.mark.parametrize(("sidecar", "scale"), [
         ({"ImageComments": "Not for diagnostic use, rel. B1 [0.1 %], TraRefAmpl: 274.5V", "FlipAngle": 60}, 1/1000),  # DZNE: 3DREAM, AFI
         ({"ImageComments": "flip angle map"                                             , "FlipAngle": 80}, 1/800 ),  # Siemens tfl_b1map
         ({"ImageComments": "flip angle map"                                             , "FlipAngle": 60}, 1/600 ),
     ])
-    def test_known_unit(self, tmp_path, sidecar, scale):
+    def test_from_the_sidecar(self, tmp_path, sidecar, scale):
         (tmp_path / "field.json").write_text(json.dumps(sidecar))
         b1map = B1mapContainer(mag=PathList("/data/dir1/mag.nii"), field=PathList(tmp_path / "field.nii"))
-        assert b1map.infer_scale() == pytest.approx(scale)
+        assert b1map.scale == pytest.approx(scale)
 
     @pytest.mark.parametrize("sidecar", [
         {"ImageComments": "Transmitter Reference Map (Volt)", "FlipAngle": 60},  # the RefVolt map of the 3DREAM: not the field
@@ -450,19 +450,30 @@ class TestB1mapInferScale:
     ])
     def test_unknown_unit_raises(self, tmp_path, sidecar):
         (tmp_path / "field.json").write_text(json.dumps(sidecar))
-        b1map = B1mapContainer(mag=PathList("/data/dir1/mag.nii"), field=PathList(tmp_path / "field.nii"))
         with pytest.raises(ValueError, match="unknown unit of the B1 map"):
-            b1map.infer_scale()
+            B1mapContainer(mag=PathList("/data/dir1/mag.nii"), field=PathList(tmp_path / "field.nii"))
+
+    def test_given_is_used(self, tmp_path):
+        """A given scale is used as it is, whatever the JSON sidecar says (1/800 here)."""
+        (tmp_path / "field.json").write_text('{"ImageComments": "flip angle map", "FlipAngle": 80}')
+        b1map = B1mapContainer(mag=PathList("/data/dir1/mag.nii"), field=PathList(tmp_path / "field.nii"), scale=1/1000)
+        assert b1map.scale == pytest.approx(1/1000)
+
+    @pytest.mark.parametrize("scale", [0, -0.001])
+    def test_not_positive_raises(self, scale):
+        with pytest.raises(ValueError, match="scale must be > 0"):
+            B1mapContainer(mag=PathList("/data/dir1/mag.nii"), field=PathList("/data/dir2/field.nii"), scale=scale)
 
 
 class TestB1mapFromPathList:
-    """from_pathlist(mag, field): exactly ONE file in each search, 2 different files. The files are not read."""
+    """from_pathlist(mag, field): exactly ONE file in each search, 2 different files. The images are not read."""
 
     def test_3dream(self, session):
         b1map = B1mapContainer.from_pathlist(mag  =PathList(session).gdir(Dir.DREAM_MAG  ).gfile(File.NII),
                                              field=PathList(session).gdir(Dir.DREAM_FIELD).gfile(File.NII))
         assert b1map.mag   == [session / "S17_b1map_3DREAM"       / "S17_b1map_3DREAM.nii"      ]
         assert b1map.field == [session / "S19_b1map_3DREAM_relB1" / "S19_b1map_3DREAM_relB1.nii"]
+        assert b1map.scale == pytest.approx(1/1000)
 
     def test_tfl_same_name(self, session):
         """satTFL: magnitude and field have the SAME series name. One search finds both, in series order: magnitude first."""
@@ -470,6 +481,13 @@ class TestB1mapFromPathList:
         b1map = B1mapContainer.from_pathlist(mag=tfl[0], field=tfl[1])
         assert b1map.mag   == [session / "S20_b1map_satTFL" / "S20_b1map_satTFL.nii"]
         assert b1map.field == [session / "S21_b1map_satTFL" / "S21_b1map_satTFL.nii"]
+        assert b1map.scale == pytest.approx(1/800)
+
+    def test_scale_given(self, session):
+        b1map = B1mapContainer.from_pathlist(mag  =PathList(session).gdir(Dir.DREAM_MAG  ).gfile(File.NII),
+                                             field=PathList(session).gdir(Dir.DREAM_FIELD).gfile(File.NII),
+                                             scale=1/500)
+        assert b1map.scale == pytest.approx(1/500)
 
     def test_input_not_changed(self, session):
         mag    = PathList(session).gdir(Dir.DREAM_MAG).gfile(File.NII)

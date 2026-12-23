@@ -26,10 +26,9 @@ def make_b1map_preprocessing(tmp_path: Path) -> B1mapPreprocessing:
     field  = PathList(tmp_path / "field.nii" )
     target = PathList(tmp_path / "target.nii")
     PathList([mag, field, target]).touch()
-    return B1mapPreprocessing(b1map    = B1mapContainer(mag=mag, field=field),
+    return B1mapPreprocessing(b1map    = B1mapContainer(mag=mag, field=field, scale=1/1000),
                               target   = target,
-                              work_dir = tmp_path / "work",
-                              scale    = 1/1000)
+                              work_dir = tmp_path / "work")
 
 
 def make_multicontrast_masking(tmp_path: Path) -> MultiContrastMasking:

@@ -119,6 +119,9 @@ b1map = B1mapContainer.from_pathlist(mag=mpm_file, field=mpm_file)
 assert_type(b1map                                   , B1mapContainer)
 assert_type(b1map.mag                               , PathList)
 assert_type(b1map.field                             , PathList)
+assert_type(b1map.scale                             , float)
+assert_type(b1map.infer_scale()                     , float)
+B1mapContainer.from_pathlist(mag=mpm_file, field=mpm_file, scale=1/1000)  # instead of the JSON sidecar
 
 files["mt0"] = MagPhaseContainer(m=[1], p=[2])      # type: ignore[arg-type]       # holds PathList, not list[int]
 MagPhaseContainer(m=1, p=2)                         # type: ignore[type-var]       # an int has no len()
@@ -128,11 +131,9 @@ B1mapContainer.from_pathlist(mpm_file)              # type: ignore[call-arg]    
 
 
 # --- cenir.mpm: B1mapPreprocessing ------------------------------------------------------------------
-b1prep = B1mapPreprocessing(b1map=b1map, target=mpm_file[0:1], work_dir="/data/work", scale=1/1000)
-B1mapPreprocessing(b1map=b1map, target=mpm_file[0:1], work_dir=session / "work", scale=1/1000, fwhm=6)  # work_dir: a PathList too
-B1mapPreprocessing(b1map=b1map, target=mpm_file[0:1], work_dir="/data/work")  # scale: from the JSON sidecar of the field
+b1prep = B1mapPreprocessing(b1map=b1map, target=mpm_file[0:1], work_dir="/data/work")
+B1mapPreprocessing(b1map=b1map, target=mpm_file[0:1], work_dir=session / "work", fwhm=6)  # work_dir: a PathList too
 B1mapPreprocessing(b1map=b1map, target=mpm_file[0:1], work_dir="/data/work", name="b1map_anat")  # instead of NAME
-assert_type(b1map.infer_scale()                     , float)
 assert_type(b1prep.result                           , PathList)
 assert_type(b1prep.name                             , str)
 assert_type(b1prep.transform                        , PathList)
@@ -141,7 +142,7 @@ assert_type(b1prep.run()                            , None)
 assert_type(check_tools({"FSL": ["fslmaths"]})      , None)
 
 B1mapPreprocessing(b1map=b1map, target=mpm_file[0:1])                                  # type: ignore[call-arg]  # work_dir is missing
-B1mapPreprocessing(b1map=mpm_file, target=mpm_file, work_dir="/data/work", scale=1.0) # type: ignore[arg-type]  # a B1mapContainer, not a PathList
+B1mapPreprocessing(b1map=mpm_file, target=mpm_file, work_dir="/data/work")            # type: ignore[arg-type]  # a B1mapContainer, not a PathList
 check_tools(["fslmaths"])                                                              # type: ignore[arg-type]  # {package: [command, ...]}
 check_tools({"FSL": "fslmaths"})                                                       # type: ignore[dict-item] # a list, even for 1 command
 assert_type(b1prep.steps()[0].is_done()             , bool)
