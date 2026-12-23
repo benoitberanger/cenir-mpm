@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, assert_type
 
 from cenir.mpm      import B1mapContainer, B1mapPreprocessing, JSPqMTContrast, MagPhaseContainer, MultiContrastContainer
+from cenir.checks   import check_single_pathlist
 from cenir.command  import RunResult, run_command
 from cenir.log      import log_to
 from cenir.workflow import CommandStep, PythonStep, Step, Workflow, check_tools
@@ -37,7 +38,7 @@ assert_type("/data" / PathList("sub1")    , PathList)
 assert_type(Path("/data") / PathList("sub1"), Path)  # 1 name: Python gives a Path, not a PathList
 assert_type(mpm_file.flatten()            , PathList)
 assert_type(mpm_file.paths()              , list[Path])
-assert_type(mpm_file.check_single()       , PathList)
+assert_type(check_single_pathlist(mpm_file), PathList)
 assert_type(mpm_file.common_dir()         , Path | None)
 assert_type(mpm_file[0:2]                 , PathList)
 

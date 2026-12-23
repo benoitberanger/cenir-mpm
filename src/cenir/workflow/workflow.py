@@ -62,8 +62,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import ClassVar, final
 
-from cenir.log  import log_to, logged
-from cenir.path import PathList
+from cenir.checks import check_single_pathlist
+from cenir.log    import log_to, logged
+from cenir.path   import PathList
 
 from .step  import CommandStep, Step
 from .tools import check_tools
@@ -107,7 +108,8 @@ class Workflow(ABC):
             raise TypeError(f"{type(self).__name__}.NAME is not set: it names the log files of the steps")
         if name == "":
             raise ValueError(f"{type(self).__name__}: name is empty: give a name, or None for NAME ({self.NAME!r})")
-        self.work_dir: PathList = PathList(work_dir).check_single("work_dir")  # must be ONE dir
+        work_dir = PathList(work_dir)
+        self.work_dir: PathList = check_single_pathlist(work_dir)  # must be ONE dir
         self.name    : str      = self.NAME if name is None else name
 
     @property

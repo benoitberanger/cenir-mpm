@@ -58,9 +58,9 @@ class MyWorkflow(Workflow):
                  ) -> None:
         super().__init__(work_dir, name)
 
-        # inputs: checked here, nothing is read     # <-- e.g. self.image: PathList = image.check_single("image")
+        # inputs: checked here, nothing is read     # <-- e.g. self.image: PathList = check_single_pathlist(image), see cenir.checks
 
-        # settings: checked here                    # <-- e.g. if sigma <= 0: raise ValueError(...)
+        # settings: checked here                    # <-- e.g. self.sigma: float = check_positive(sigma), see cenir.checks
 
         # outputs, in work_dir (the numbers give the order of the steps)
         self.dir_1: PathList = self.work_dir / "my_1_dir"

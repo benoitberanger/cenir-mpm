@@ -23,6 +23,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeAlias, TypeVar, get_args
 
+from cenir.checks import check_int_or_none
+
 from .search_warning import OnUnexpected, SearchWarning
 
 if TYPE_CHECKING:  # for the type checker only: importing pathlist.py at run time would be circular (it imports this file)
@@ -60,7 +62,7 @@ def search_levels(pathlist     : P,
                   ) -> P:
     """gdir() / gfile(): one search per pattern, each one inside the dirs found by the previous one."""
     # the arguments ; on_unexpected in lower case: "Error" -> "error"
-    check_int_or_none("n", n)
+    check_int_or_none(n)
     if not isinstance(missing_ok, bool):
         raise TypeError(f"missing_ok must be a bool, not {type(missing_ok).__name__}")
     if not isinstance(on_unexpected, str):
@@ -88,19 +90,6 @@ def search_levels(pathlist     : P,
             raise SearchWarning(level.warning())  # the first pattern with a problem ; same message as the warning
         warnings.warn(level.warning(), SearchWarning, stacklevel=3)  # 3: points to the line calling gdir() / gfile()
     return found
-
-def check_int_or_none(name: str, value: int | None) -> None:
-    """Checks an argument that is None, or an int >= 0 (a number of items): gdir() / gfile() `n`, tree() / structure() `max_items`.
-        check_int_or_none("n", None)   ok          check_int_or_none("n", "2")   TypeError: n must be an int or None, not str
-        check_int_or_none("n", 2)      ok          check_int_or_none("n", True)  TypeError (a bool is an int in Python: refused)
-                                                    check_int_or_none("n", -1)    ValueError: n must be >= 0, got -1
-    `name`: the argument name, for the message."""
-    if value is None:
-        return
-    if not isinstance(value, int) or isinstance(value, bool):
-        raise TypeError(f"{name} must be an int or None, not {type(value).__name__}")
-    if value < 0:
-        raise ValueError(f"{name} must be >= 0, got {value}")
 
 
 # --- Path methods applied on every path, used by every Path method of PathList ------------------

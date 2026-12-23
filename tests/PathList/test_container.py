@@ -113,30 +113,6 @@ class TestNesting:
         assert all(isinstance(path, Path) for path in paths)
 
 
-class TestCheckSingle:
-    """check_single(): a PathList of exactly 1 path, or a ValueError that shows what was found."""
-
-    def test_one_path(self):
-        single = PathList("/data/dir1/mag.nii").check_single()
-        assert isinstance(single, PathList)
-        assert single == ["/data/dir1/mag.nii"]
-
-    def test_one_path_in_a_group(self):
-        """The groups do not matter: the result has no group."""
-        assert PathList([["/data/dir1/mag.nii"]]).check_single() == ["/data/dir1/mag.nii"]
-
-    def test_no_path_raises(self):
-        with pytest.raises(ValueError, match=r"^expected 1 path, got 0 \(nothing found\?\):\nPathList: empty$"):
-            PathList().check_single()
-
-    def test_2_paths_raises(self):
-        """The message lists the paths found."""
-        with pytest.raises(ValueError, match=r"^expected 1 path, got 2 \(search too broad\?\):") as error:
-            PathList(["/data/dir1/mag.nii", "/data/dir2/mag.nii"]).check_single()
-        assert "dir1" in str(error.value)
-        assert "dir2" in str(error.value)
-
-
 class TestUsedAsAPath:
     """A PathList of 1 path works where a path is expected (os.PathLike)."""
 

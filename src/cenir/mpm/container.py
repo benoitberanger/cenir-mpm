@@ -22,7 +22,8 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, Generic, TypeVar, overload
 
-from cenir.path import PathList
+from cenir.checks import check_positive, check_single_pathlist
+from cenir.path   import PathList
 
 __all__ = ["MagPhaseContainer", "MultiContrastContainer", "B1mapContainer"]  # public API
 
@@ -263,9 +264,9 @@ class B1mapContainer:
         """scale: the factor to apply to the field. None: from its JSON sidecar, see infer_scale(). ValueError if it is not > 0."""
         self.mag  : PathList = mag    # magnitude
         self.field: PathList = field  # B1+ field
-        self.scale: float    = self.infer_scale() if scale is None else float(scale)
-        if self.scale <= 0:
-            raise ValueError(f"scale must be > 0, got {self.scale}")
+        if scale is None:
+            scale = self.infer_scale()
+        self.scale: float    = float(check_positive(scale))
 
     def __repr__(self) -> str:
         return f"B1mapContainer(mag: {_type_and_length(self.mag)}, field: {_type_and_length(self.field)})"
@@ -298,7 +299,7 @@ class B1mapContainer:
             "flip angle map"     Siemens tfl_b1map, unit of 0.1 deg:  800 <-> 1.0    -> 1/800 (when FlipAngle is 80)
 
         ValueError if the unit is not one of these: it is not guessed from the values of the image."""
-        sidecar = self.field.check_single("field").with_suffix(".json")
+        sidecar = check_single_pathlist(self.field).with_suffix(".json")
         with open(sidecar) as stream:
             info = json.load(stream)
         comments = info.get("ImageComments", "")
@@ -325,8 +326,8 @@ class B1mapContainer:
           - no `scale` is given, and the unit of the field is unknown"""
 
         # exactly ONE file in each search
-        mag   = mag  .check_single("mag"  )
-        field = field.check_single("field")
+        mag   = check_single_pathlist(mag  )
+        field = check_single_pathlist(field)
 
         # 2 different files
         if mag == field:

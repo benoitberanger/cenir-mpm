@@ -20,6 +20,7 @@ from collections.abc import Callable, Iterable, Iterator, MutableSequence
 from pathlib import Path
 from typing import Any, Self, TypeAlias, TypeVar, Union, overload
 
+from cenir.checks  import check_int_or_none, check_single_pathlist
 from cenir.command import run_command
 
 from . import helpers
@@ -322,7 +323,7 @@ class PathList(MutableSequence[Item]):
                       symlink_to()  hardlink_to()  rename()  replace()  (rename/replace give the new paths)
                       symlink_tree()                                   (not in Path: copy of a dir tree, one link per file)
                       run()                                            (not in Path: a Linux command on all the paths)
-      show, count     print()  structure()  tree()  count  flatten()  paths()  check_single()  common_dir()  len()
+      show, count     print()  structure()  tree()  count  flatten()  paths()  common_dir()  len()
       list            append()  insert()  extend()  pop()  remove()  clear()  reverse()  sort()  copy()  index()
                       +  +=  ==  in  pl[i]  pl[i:j]  del pl[i]  item()   (item(): pl[i] as a PathList)
 
@@ -523,10 +524,11 @@ class PathList(MutableSequence[Item]):
         - several destinations -> ValueError ; a destination inside the dir it copies -> ValueError
         - a file instead of a dir -> NotADirectoryError
         - NB: writing INTO a linked file writes into the original. Write new files, next to the links."""
-        parent    = Path(PathList(destination).check_single("symlink_tree() destination"))  # a Path: parent / path.name must be ONE path
-        new_root  = helpers.apply_path(self, lambda path: parent / path.name)
-        times     = Counter(new_root.flatten())  # how many times each new dir is given
-        repeated  = [str(path) for path, n in times.items() if n > 1]
+        destination = PathList(destination)
+        parent      = Path(check_single_pathlist(destination))  # a Path: parent / path.name must be ONE path
+        new_root    = helpers.apply_path(self, lambda path: parent / path.name)
+        times       = Counter(new_root.flatten())  # how many times each new dir is given
+        repeated    = [str(path) for path, n in times.items() if n > 1]
         if repeated:
             raise ValueError(f"several dirs would be copied in the same place (same name, same destination): {repeated}")
         helpers.apply(self, helpers.symlink_tree, new_root)  # new_root has the same groups: one new dir for each dir
@@ -640,21 +642,6 @@ class PathList(MutableSequence[Item]):
         Path.stat() ...). flatten() gives the same paths as a PathList."""
         return helpers.flatten(self)
 
-    def check_single(self, name: str = "") -> Self:
-        r"""Checks that there is exactly 1 path (groups do not matter), and gives a PathList of this path, without group.
-        ValueError for 0 or several paths, with what was found. `name`: put at the start of the message, to say which one.
-
-            target = session.gdir(r"_mt0_.*_c9$").gfile(r"_e1\.nii$").check_single("target")
-            # ValueError: target: expected 1 path, got 0 (nothing found?):
-            # PathList: empty
-        """
-        paths = self.paths()
-        if len(paths) != 1:
-            start = f"{name}: " if name else ""
-            hint  = "nothing found?" if len(paths) == 0 else "search too broad?"
-            raise ValueError(f"{start}expected 1 path, got {len(paths)} ({hint}):\n{self.structure()}")
-        return type(self)(paths[0])
-
     def common_dir(self) -> Path | None:
         """The deepest dir that contains all the paths (groups do not matter): the `root` shown by structure() and tree().
         A path is never its own common dir: ONE path -> its parent dir.
@@ -677,7 +664,7 @@ class PathList(MutableSequence[Item]):
         otherwise a file (a path that does not exist counts as a file).
         A path given several times is drawn once, with '(x2)'.
         Relative and absolute paths side by side: one tree for each kind, and one summary for both."""
-        helpers.check_int_or_none("max_items", max_items)
+        check_int_or_none(max_items)
         print(helpers.tree(self.paths(), max_items))
 
     def structure(self, max_items: int | None = None) -> str:
@@ -690,7 +677,7 @@ class PathList(MutableSequence[Item]):
         An empty group (e.g. from gfile(missing_ok=True)) gets one line: '(empty group)'.
         A path given several times is marked '(x2)' on each of its lines.
         Relative and absolute paths side by side: no common root, the paths are written as they are."""
-        helpers.check_int_or_none("max_items", max_items)
+        check_int_or_none(max_items)
         return helpers.structure(self, max_items)
 
     def print(self, max_items: int | None = None) -> None:

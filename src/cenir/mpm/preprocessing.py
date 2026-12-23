@@ -22,6 +22,7 @@ import math
 import os
 from enum import StrEnum
 
+from cenir.checks   import check_positive, check_single_pathlist
 from cenir.path     import PathList
 from cenir.workflow import CommandStep, Step, Workflow
 
@@ -75,14 +76,13 @@ class B1mapPreprocessing(Workflow):
         super().__init__(work_dir, name)
 
         # inputs: ONE file each, and the scale of the field
-        self.mag   : PathList = b1map.mag  .check_single("b1map.mag"  )
-        self.field : PathList = b1map.field.check_single("b1map.field")
-        self.target: PathList = target     .check_single("target"     )
+        self.mag   : PathList = check_single_pathlist(b1map.mag  )
+        self.field : PathList = check_single_pathlist(b1map.field)
+        self.target: PathList = check_single_pathlist(target     )
         self.scale : float    = b1map.scale
 
         # settings
-        if fwhm <= 0: raise ValueError(f"fwhm must be > 0 (mm), got {fwhm}")
-        self.fwhm         : float = float(fwhm)
+        self.fwhm         : float = float(check_positive(fwhm))
         self.interpolation: str   = interpolation
 
         # outputs, in work_dir (the numbers give the order of the steps)
