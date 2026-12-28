@@ -39,7 +39,7 @@ class TestRun:
         make_diamond(tmp_path).run()
         assert CALLS == []
         assert capsys.readouterr().out.splitlines() == [
-            f"toy: work_dir is {tmp_path / 'work'}",
+            f"toy: workdir is {tmp_path / 'work'}",
             "toy a: already done -> a.txt",
             "toy b: already done -> b.txt",
             "toy c: already done -> c.txt",
@@ -51,7 +51,7 @@ class TestRun:
         """One line per step."""
         make_diamond(tmp_path).run()
         assert capsys.readouterr().out.splitlines() == [
-            f"toy: work_dir is {tmp_path / 'work'}",
+            f"toy: workdir is {tmp_path / 'work'}",
             "toy a: running -> a.txt",
             "toy b: running -> b.txt",
             "toy c: running -> c.txt",
@@ -69,7 +69,7 @@ class TestRun:
         ]
 
     def test_one_log_per_step(self, tmp_path):
-        """work_dir/.workflow/<NAME>_<number>_<step>.log, and no other file."""
+        """workdir/.workflow/<NAME>_<number>_<step>.log, and no other file."""
         make_diamond(tmp_path).run()
         assert sorted(os.listdir(tmp_path / "work" / ".workflow")) == ["toy_01_a.log", "toy_02_b.log", "toy_03_c.log", "toy_04_d.log"]
 
@@ -79,7 +79,7 @@ class TestRun:
         workflow = ToyWorkflow(tmp_path / "work", [step], name="toy_anat")
         workflow.run()
         assert capsys.readouterr().out.splitlines() == [
-            f"toy_anat: work_dir is {tmp_path / 'work'}",
+            f"toy_anat: workdir is {tmp_path / 'work'}",
             "toy_anat a: running -> a.txt",
             "toy_anat: all done",
         ]
@@ -176,7 +176,7 @@ class TestRunErrors:
         with pytest.raises(ValueError, match="b failed"):
             make_diamond(tmp_path, fail="b").run()
         assert capsys.readouterr().out.splitlines() == [
-            f"toy: work_dir is {tmp_path / 'work'}",
+            f"toy: workdir is {tmp_path / 'work'}",
             "toy a: running -> a.txt",
             "toy b: running -> b.txt",
             f"toy b: FAILED, see {tmp_path / 'work' / '.workflow' / 'toy_02_b.log'}",
@@ -257,17 +257,17 @@ class TestCheckedSteps:
             NoResultWorkflow(tmp_path / "work")
 
 
-# --- work_dir ---------------------------------------------------------------------------------------
+# --- workdir ----------------------------------------------------------------------------------------
 
 class TestWorkDir:
 
     @pytest.mark.parametrize("kind", [str, Path, PathList], ids=["str", "Path", "PathList"])
     def test_kinds(self, tmp_path, kind):
         workflow = ToyWorkflow(kind(tmp_path / "work"), [])
-        assert workflow.work_dir == [tmp_path / "work"]
+        assert workflow.workdir == [tmp_path / "work"]
 
     def test_pathlist_of_2_raises(self, tmp_path):
-        with pytest.raises(ValueError, match="work_dir: expected 1 path, got 2"):
+        with pytest.raises(ValueError, match="workdir: expected 1 path, got 2"):
             ToyWorkflow(PathList([tmp_path / "work1", tmp_path / "work2"]), [])
 
 
@@ -299,7 +299,7 @@ class TestWorkflowInAWorkflow:
     def test_steps_run_in_order(self, tmp_path, capsys):
         make_plugged(tmp_path).run()
         assert capsys.readouterr().out.splitlines() == [
-            f"toy: work_dir is {tmp_path / 'work'}",
+            f"toy: workdir is {tmp_path / 'work'}",
             "toy first  : running -> first.txt",
             "toy inner.a: running -> a.txt",
             "toy inner.b: running -> b.txt",
@@ -307,13 +307,13 @@ class TestWorkflowInAWorkflow:
             "toy: all done",
         ]
 
-    def test_files_in_their_own_work_dir(self, tmp_path):
-        """Each workflow writes its files in its own work_dir (created by run())."""
+    def test_files_in_their_own_workdir(self, tmp_path):
+        """Each workflow writes its files in its own workdir (created by run())."""
         make_plugged(tmp_path).run()
         assert sorted(os.listdir(tmp_path / "work"          )) == [".workflow", "first.txt", "inner", "last.txt"]
         assert sorted(os.listdir(tmp_path / "work" / "inner")) == ["a.txt", "b.txt"]
 
-    def test_logs_in_the_main_work_dir(self, tmp_path):
+    def test_logs_in_the_main_workdir(self, tmp_path):
         make_plugged(tmp_path).run()
         assert sorted(os.listdir(tmp_path / "work" / ".workflow")) == [
             "toy_01_first.log", "toy_02_inner.a.log", "toy_03_inner.b.log", "toy_04_last.log"]
@@ -366,10 +366,10 @@ class TestWorkflowInAWorkflow:
         lines = make_plugged(tmp_path).structure().splitlines()
         assert lines[:7] == [
             "ToyWorkflow (toy)",
-            f"work_dir: {tmp_path / 'work'}",
+            f"workdir: {tmp_path / 'work'}",
             "",
             "InnerWorkflow (inner)",
-            f"work_dir: {tmp_path / 'work' / 'inner'}",
+            f"workdir: {tmp_path / 'work' / 'inner'}",
             "",
             "[1] first : to do",
         ]
@@ -473,7 +473,7 @@ class TestLogAndCheckResult:
         out      = tmp_path / "work" / "out.txt"
         step     = bash_step("echo hello; touch out.txt", out)
         BashWorkflow(tmp_path / "work", [step]).run(log_file=tmp_path / "sub1.log")
-        assert (tmp_path / "sub1.log").read_text() == f"toy: work_dir is {tmp_path / 'work'}\ntoy bash: running -> out.txt\ntoy: all done\n"
+        assert (tmp_path / "sub1.log").read_text() == f"toy: workdir is {tmp_path / 'work'}\ntoy bash: running -> out.txt\ntoy: all done\n"
         assert capsys.readouterr().out             == (tmp_path / "sub1.log").read_text()
 
     def test_override(self, tmp_path):
@@ -494,7 +494,7 @@ class TestDisplay:
         steps    = workflow.steps()
         assert workflow.structure().splitlines() == [
             "ToyWorkflow (toy)",
-            f"work_dir: {tmp_path / 'work'}",
+            f"workdir: {tmp_path / 'work'}",
             "",
             "[1] a : to do",
             f"    {steps[0].description()}",
@@ -539,7 +539,7 @@ class TestDisplay:
 
     def test_repr(self, tmp_path):
         """No status: no file is looked at (a debugger calls repr() often)."""
-        assert repr(make_diamond(tmp_path)) == f"ToyWorkflow(work_dir: {tmp_path / 'work'})"
+        assert repr(make_diamond(tmp_path)) == f"ToyWorkflow(workdir: {tmp_path / 'work'})"
 
     def test_print(self, tmp_path, capsys):
         workflow = make_diamond(tmp_path)
@@ -572,8 +572,8 @@ class ToyWorkflow(Workflow):
     """A workflow whose steps are given: to test the engine alone."""
     NAME = "toy"
 
-    def __init__(self, work_dir, steps: list[Step | Workflow], name: str | None = None) -> None:
-        super().__init__(work_dir, name)
+    def __init__(self, workdir, steps: list[Step | Workflow], name: str | None = None) -> None:
+        super().__init__(workdir, name)
         self._steps = steps
 
     @property

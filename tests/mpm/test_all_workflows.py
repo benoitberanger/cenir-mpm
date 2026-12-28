@@ -97,8 +97,8 @@ def make_fake(cls: Any, tmp_path: Path, name: str) -> Any:
     cls       = get_origin(cls) or cls  # MultiContrastContainer[PathList] -> MultiContrastContainer
     arguments = {}
     for argument in inspect.signature(cls, eval_str=True).parameters.values():  # eval_str: the types, not their text
-        if argument.name == "work_dir":
-            arguments["work_dir"] = tmp_path / "work"
+        if argument.name == "workdir":
+            arguments["workdir"] = tmp_path / "work"
         elif argument.default is inspect.Parameter.empty:
             arguments[argument.name] = make_fake(argument.annotation, tmp_path, name=f"{name}_{argument.name}")
     fake = cls(**arguments)

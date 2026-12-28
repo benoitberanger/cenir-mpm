@@ -133,9 +133,9 @@ B1mapContainer(mpm_file)                            # type: ignore[call-arg]    
 
 
 # --- cenir.mpm: B1mapPreprocessing ------------------------------------------------------------------
-b1prep = B1mapPreprocessing(b1map=b1map, target=mpm_file[0:1], work_dir="/data/work")
-B1mapPreprocessing(b1map=b1map, target=mpm_file[0:1], work_dir=session / "work", fwhm=6)  # work_dir: a PathList too
-B1mapPreprocessing(b1map=b1map, target=mpm_file[0:1], work_dir="/data/work", name="b1map_anat")  # instead of NAME
+b1prep = B1mapPreprocessing(b1map=b1map, target=mpm_file[0:1], workdir="/data/work")
+B1mapPreprocessing(b1map=b1map, target=mpm_file[0:1], workdir=session / "work", fwhm=6)  # workdir: a PathList too
+B1mapPreprocessing(b1map=b1map, target=mpm_file[0:1], workdir="/data/work", name="b1map_anat")  # instead of NAME
 assert_type(b1prep.result                           , PathList)
 assert_type(b1prep.name                             , str)
 assert_type(b1prep.transform                        , PathList)
@@ -143,8 +143,8 @@ assert_type(b1prep.steps()                          , list[Step])
 assert_type(b1prep.run()                            , None)
 assert_type(check_tools({"FSL": ["fslmaths"]})      , None)
 
-B1mapPreprocessing(b1map=b1map, target=mpm_file[0:1])                                  # type: ignore[call-arg]  # work_dir is missing
-B1mapPreprocessing(b1map=mpm_file, target=mpm_file, work_dir="/data/work")            # type: ignore[arg-type]  # a B1mapContainer, not a PathList
+B1mapPreprocessing(b1map=b1map, target=mpm_file[0:1])                                  # type: ignore[call-arg]  # workdir is missing
+B1mapPreprocessing(b1map=mpm_file, target=mpm_file, workdir="/data/work")             # type: ignore[arg-type]  # a B1mapContainer, not a PathList
 check_tools(["fslmaths"])                                                              # type: ignore[arg-type]  # {package: [command, ...]}
 check_tools({"FSL": "fslmaths"})                                                       # type: ignore[dict-item] # a list, even for 1 command
 assert_type(b1prep.steps()[0].is_done()             , bool)
@@ -207,7 +207,7 @@ class OwnRunWorkflow(MeanWorkflow):
         pass
 
 mean = MeanWorkflow("/data/work")
-assert_type(mean.work_dir                           , PathList)
+assert_type(mean.workdir                            , PathList)
 assert_type(mean.structure()                        , str)
 assert_type(mean.steps()[0].execute()               , RunResult)
 assert_type(run_command(["ls"])                     , RunResult)

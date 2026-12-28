@@ -7,9 +7,9 @@ Typical use:
     session = PathList("/data/sub1")
     b1map   = B1mapContainer(mag  =session.gfile(r"b1map_3DREAM$"      , r"\.nii$"),
                              field=session.gfile(r"b1map_3DREAM_relB1$", r"\.nii$"))
-    b1prep  = B1mapPreprocessing(b1map   =b1map,
-                                 target  =session.gdir(r"_mt0_.*_c9$").gfile(r"_e1\.nii$"),  # 1 file
-                                 work_dir=session / "work" / "b1map")
+    b1prep  = B1mapPreprocessing(b1map  =b1map,
+                                 target =session.gdir(r"_mt0_.*_c9$").gfile(r"_e1\.nii$"),  # 1 file
+                                 workdir=session / "work" / "b1map")
     b1prep.print()    # the inputs, then each step: done or to do, its command line, its inputs and outputs
     b1prep.run()      # checks the tools (ANTs), then runs the steps not done yet
     b1prep.result     # PathList of 1 file: the B1 map on the target grid, ready for the fit
@@ -32,11 +32,11 @@ __all__ = ["B1mapPreprocessing"]  # public API
 class B1mapPreprocessing(Workflow):
     r"""The B1+ field of ONE B1 map, made ready for a quantitative fit: on the grid of a target image, scaled, smoothed.
 
-        b1prep = B1mapPreprocessing(b1map=b1map, target=target, work_dir=work_dir)
+        b1prep = B1mapPreprocessing(b1map=b1map, target=target, workdir=workdir)
         b1prep.run()
-        b1prep.result     # PathList of 1 file: work_dir/b1map_4_field_smoothed.nii
+        b1prep.result     # PathList of 1 file: workdir/b1map_4_field_smoothed.nii
 
-    The 4 steps (ANTs), each one writes in `work_dir`:
+    The 4 steps (ANTs), each one writes in `workdir`:
       1. register : the magnitude (.mag, anatomical) onto the target, rigid  -> .transform, .mag_registered (to check the registration)
       2. reslice  : the field (.field) moved with this transform, onto the grid of the target -> .field_resliced
       3. scale    : multiplied by b1map.scale, so that 1.0 means "no B1 inhomogeneity"        -> .field_scaled
@@ -47,13 +47,13 @@ class B1mapPreprocessing(Workflow):
     Arguments:
       b1map         B1mapContainer: .mag and .field, 1 file each, and .scale
       target        PathList of 1 file: the image the B1 map goes onto (e.g. the 1st echo of the target contrast)
-      work_dir      where the files are written (created by run())
+      workdir       where the files are written (created by run())
       fwhm          smoothing, gaussian FWHM in mm (default 8.0)
       interpolation of the field in step 2, an antsApplyTransforms interpolation (default "Linear")
 
     Nothing is read or written when the object is made: print() shows the plan, run() does it.
-    run() skips the steps whose files exist in `work_dir` (see Workflow). After a change, the old files are kept: delete the
-    first one to make again, then use run(redo_next_steps=True) to run its step AND the next ones (or use another work_dir):
+    run() skips the steps whose files exist in `workdir` (see Workflow). After a change, the old files are kept: delete the
+    first one to make again, then use run(redo_next_steps=True) to run its step AND the next ones (or use another workdir):
       new fwhm                   -> delete b1map_4_field_smoothed.nii
       new scale                  -> delete b1map_3_field_scaled.nii
       new interpolation          -> delete b1map_2_field_resliced.nii
@@ -66,12 +66,12 @@ class B1mapPreprocessing(Workflow):
     def __init__(self,
                  b1map        : B1mapContainer,
                  target       : PathList,
-                 work_dir     : str | os.PathLike[str],
+                 workdir      : str | os.PathLike[str],
                  fwhm         : float      = 8.0,
                  interpolation: str        = "Linear",
                  name         : str | None = None,  # None: NAME, "b1map"
                  ) -> None:
-        super().__init__(work_dir, name)
+        super().__init__(workdir, name)
 
         # inputs: ONE file each, and the scale of the field
         self.mag   : PathList = b1map.mag
@@ -83,13 +83,13 @@ class B1mapPreprocessing(Workflow):
         self.fwhm         : float = float(check_positive(fwhm))
         self.interpolation: str   = interpolation
 
-        # outputs, in work_dir (the numbers give the order of the steps)
-        self.transform_prefix: PathList = self.work_dir / "b1map_1_mag_to_target_"  # antsRegistration adds `0GenericAffine.mat`
-        self.transform       : PathList = self.work_dir / "b1map_1_mag_to_target_0GenericAffine.mat"
-        self.mag_registered  : PathList = self.work_dir / "b1map_1_mag_registered.nii"
-        self.field_resliced  : PathList = self.work_dir / "b1map_2_field_resliced.nii"
-        self.field_scaled    : PathList = self.work_dir / "b1map_3_field_scaled.nii"
-        self.field_smoothed  : PathList = self.work_dir / "b1map_4_field_smoothed.nii"
+        # outputs, in workdir (the numbers give the order of the steps)
+        self.transform_prefix: PathList = self.workdir / "b1map_1_mag_to_target_"  # antsRegistration adds `0GenericAffine.mat`
+        self.transform       : PathList = self.workdir / "b1map_1_mag_to_target_0GenericAffine.mat"
+        self.mag_registered  : PathList = self.workdir / "b1map_1_mag_registered.nii"
+        self.field_resliced  : PathList = self.workdir / "b1map_2_field_resliced.nii"
+        self.field_scaled    : PathList = self.workdir / "b1map_3_field_scaled.nii"
+        self.field_smoothed  : PathList = self.workdir / "b1map_4_field_smoothed.nii"
 
     @property
     def result(self) -> PathList:
@@ -156,7 +156,7 @@ class B1mapPreprocessing(Workflow):
         return [register, reslice, scale, smooth]
 
     def header(self) -> list[str]:
-        """The lines under work_dir in structure(): the inputs and the settings."""
+        """The lines under workdir in structure(): the inputs and the settings."""
         return [
             f"mag          : {self.mag}",
             f"field        : {self.field}",

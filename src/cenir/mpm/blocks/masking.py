@@ -25,18 +25,18 @@ class MultiContrastMasking(Workflow):
              "QSMxT"     : ["qsmxt"]}
 
     def __init__(self,
-                 files   : MultiContrastContainer[PathList],
-                 work_dir: str | os.PathLike[str],
-                 name    : str | None = None,  # None: NAME, "multicontrastmasking"
+                 files  : MultiContrastContainer[PathList],
+                 workdir: str | os.PathLike[str],
+                 name   : str | None = None,  # None: NAME, "multicontrastmasking"
                 ) -> None:
-        super().__init__(work_dir, name)
+        super().__init__(workdir, name)
         self.files: MultiContrastContainer[PathList] = files
 
         # outputs
         self.individual_mask: MultiContrastContainer[PathList] = MultiContrastContainer(files.contrasts)
         for con in self.files.contrasts:
-            self.individual_mask[con].m = self.work_dir / f"mask_{con}.nii"
-        self.merged_mask: PathList = self.work_dir / "mask_denoising.nii"
+            self.individual_mask[con].m = self.workdir / f"mask_{con}.nii"
+        self.merged_mask: PathList = self.workdir / "mask_denoising.nii"
 
     @property
     def result(self) -> PathList:
@@ -76,5 +76,5 @@ class MultiContrastMasking(Workflow):
         return step_list
 
     def header(self) -> list[str]:
-        """The lines under work_dir in structure(): the contrasts."""
+        """The lines under workdir in structure(): the contrasts."""
         return [f"contrasts: {self.files.contrasts.__name__}, {len(self.files)} contrasts"]

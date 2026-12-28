@@ -12,10 +12,10 @@ The rules of the engine (help(Workflow), help(CommandStep), help(PythonStep)):
   - 2 steps never write the same file
   - the program of each CommandStep (its first word) is in TOOLS
   - do not override run(): everything is in __init__ (inputs, settings, outputs), result, steps(), header()
-  - another Workflow can be one of the steps (plugged): give it its own work_dir, and a name= if 2 of them are plugged
+  - another Workflow can be one of the steps (plugged): give it its own workdir, and a name= if 2 of them are plugged
 
 Typical use:
-    workflow = MyWorkflow(work_dir="/data/sub1/work/my_workflow")  # <--
+    workflow = MyWorkflow(workdir="/data/sub1/work/my_workflow")  # <--
     workflow.print()    # each step: done or to do, its command line, its inputs and outputs
     workflow.run()      # checks the tools, then runs the steps not done yet
     workflow.result     # PathList of 1 dir
@@ -34,36 +34,36 @@ __all__ = ["MyWorkflow"]  # public API
 class MyWorkflow(Workflow):
     r"""2 dirs, one inside the other.  # <-- one line: what it gives
 
-        workflow = MyWorkflow(work_dir=work_dir)
+        workflow = MyWorkflow(workdir=workdir)
         workflow.run()
-        workflow.result     # PathList of 1 dir: work_dir/my_1_dir/my_2_dir
+        workflow.result     # PathList of 1 dir: workdir/my_1_dir/my_2_dir
 
-    The 2 steps, each one writes in `work_dir`:                     # <-- your steps and their outputs
+    The 2 steps, each one writes in `workdir`:                      # <-- your steps and their outputs
       1. command : a dir, made by a command line (mkdir)  -> .dir_1
       2. python  : a dir inside it, made by Python        -> .dir_2 (= .result)
 
     Arguments:
-      work_dir  where the files are written (created by run())      # <-- your inputs and settings
+      workdir  where the files are written (created by run())       # <-- your inputs and settings
 
     Nothing is read or written when the object is made: print() shows the plan, run() does it.
-    run() skips the steps whose outputs exist in `work_dir` (see Workflow).
+    run() skips the steps whose outputs exist in `workdir` (see Workflow).
     """
 
     NAME  = "my_workflow"                  # <-- the start of the log files, and of the step names when plugged
     TOOLS = {"coreutils": ["mkdir"]}       # <-- the program of each CommandStep, by package: run() checks them first
 
     def __init__(self,
-                 work_dir: str | os.PathLike[str],
-                 name    : str | None = None,  # None: NAME, "my_workflow"
+                 workdir: str | os.PathLike[str],
+                 name   : str | None = None,  # None: NAME, "my_workflow"
                  ) -> None:
-        super().__init__(work_dir, name)
+        super().__init__(workdir, name)
 
         # inputs: none here, mkdir reads nothing      # <-- yours: only checked here, not read (e.g. check_single_pathlist, see cenir.checks)
 
         # settings: none here, mkdir has no option    # <-- yours: checked here (e.g. check_positive, see cenir.checks)
 
-        # outputs, in work_dir (the numbers give the order of the steps)
-        self.dir_1: PathList = self.work_dir / "my_1_dir"
+        # outputs, in workdir (the numbers give the order of the steps)
+        self.dir_1: PathList = self.workdir / "my_1_dir"
         self.dir_2: PathList = self.dir_1    / "my_2_dir"
 
     @property
@@ -91,7 +91,7 @@ class MyWorkflow(Workflow):
         return [mkdir_by_command, mkdir_by_python]  # a plugged Workflow can be in this list too: its steps run here, named <its name>.<step>
 
     def header(self) -> list[str]:
-        """The lines under work_dir in structure(): none here, there is no input and no setting."""
+        """The lines under workdir in structure(): none here, there is no input and no setting."""
         return []  # <-- e.g. [f"dir 1 created by command: {self.dir_1}"]
 
 

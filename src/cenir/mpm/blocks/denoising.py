@@ -24,11 +24,11 @@ class tMPPCA(Workflow):
 
     def __init__(self,
                  files_raw    : MultiContrastContainer[PathList],
-                 work_dir     : str | os.PathLike[str],
+                 workdir      : str | os.PathLike[str],
                  name         : str | None = None,
                  phase_sacling: int | float = 4096, # Siemens phase is [-4096 4095]
                  ) -> None:
-        super().__init__(work_dir, name)
+        super().__init__(workdir, name)
 
         # inputs
         self.files_raw: MultiContrastContainer[PathList] = files_raw
@@ -38,28 +38,37 @@ class tMPPCA(Workflow):
 
         # outputs
         self.merged_raw: MultiContrastContainer[PathList] = MultiContrastContainer(files_raw.contrasts)
-        for con in files_raw.contrasts:
-            self.merged_raw[con].m = self.work_dir / f"merged_raw_mag_{con}.nii"
         self.merged_den: MultiContrastContainer[PathList] = MultiContrastContainer(files_raw.contrasts)
         for con in files_raw.contrasts:
-            self.merged_den[con].p = self.work_dir / f"merged_den_pha_{con}.nii"
+            self.merged_raw[con].m = self.workdir / f"merged_raw_mag_{con}.nii"
+            self.merged_den[con].m = self.workdir / f"merged_den_mag_{con}.nii"
+            if self.has_phase:
+                self.merged_raw[con].p = self.workdir / f"merged_raw_pha_{con}.nii"
+                self.merged_den[con].p = self.workdir / f"merged_den_pha_{con}.nii"
 
     @property
     def result(self) -> PathList:
         """"""
         return self.merged_den.m + self.merged_den.p
 
-    def steps(self) -> list[Step | Workflow]:
+    def steps(self) -> list[Step]:
         """"""
         step_list: list[Step] = []
 
         for con in self.files_raw.contrasts:
-            merge_con = _merge_to_4d.step(
+            merge_mag_con = _merge_to_4d.step(
                 step_name = f"merge_mag_{con}",
                 images_3D = self.files_raw[con].m,
                 image_4D  = self.merged_raw[con].m,
             )
-            step_list.append(merge_con)
+            step_list.append(merge_mag_con)
+            if self.has_phase:
+                merge_pha_con = _merge_to_4d.step(
+                    step_name = f"merge_pha_{con}",
+                    images_3D = self.files_raw[con].p,
+                    image_4D  = self.merged_raw[con].p,
+                )
+                step_list.append(merge_pha_con)
 
         return step_list
 
