@@ -191,6 +191,8 @@ assert_type(MaskStep(name="mask", command="fslmaths in.nii -bin mask.nii", input
 
 assert_type(MaskStep(name="mask", command=f"fslmaths {mpm_file:in} -bin {mpm_file:out}").outputs, PathList)  # marked files: no inputs, no outputs
 
+assert_type(PythonStep(name="mean", function=write_mean, kwargs_in={"images": mpm_file}, kwargs_out={"output": mpm_file}).outputs, PathList)
+
 class OwnRunWorkflow(MeanWorkflow):
     def run(self, log_file: str | os.PathLike[str] | None = None, redo_next_steps: bool = False) -> None:  # type: ignore[misc]  # run() is final
         pass

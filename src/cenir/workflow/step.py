@@ -4,18 +4,17 @@ read (inputs) and the files they write (outputs).
     CommandStep(name    = "smooth",
                 command = f"SmoothImage 3 {scaled:in} 8.0 {smoothed:out} 1")  # scaled, smoothed: PathList. :in read, :out written
 
-    PythonStep (name     = "stack",
-                function = stack_echoes,                                  # a named function, that writes the outputs
-                kwargs   = dict(echoes=echoes, output=work / "4D.nii"),
-                inputs   = echoes,
-                outputs  = PathList(work / "4D.nii"))
+    PythonStep (name       = "stack",
+                function   = stack_echoes,                      # a named function, that writes the outputs
+                kwargs_in  = {"echoes": echoes},                # its arguments: the files read
+                kwargs_out = {"output": work / "4D.nii"},       #                the files written
+                kwargs     = {"dtype" : "float32"})             #                the others: settings
 
 A step whose outputs all exist is done: it does not run again (see Workflow).
 A step with always_run=True runs at each Workflow.run(), and writes no files, e.g. a check that raises if a result
 looks wrong:
 
-    PythonStep(name="check", function=check_b1_range, kwargs=dict(b1map=smoothed), inputs=smoothed, outputs=PathList(),
-               always_run=True)
+    PythonStep(name="check", function=check_b1_range, kwargs_in={"b1map": smoothed}, always_run=True)
 
 execute() gives back the exit code and the log (RunResult): check_result() decides if it is a failure.
 """
@@ -139,23 +138,49 @@ class CommandStep(Step):
 
 @dataclass(kw_only=True)
 class PythonStep(Step):
-    """ONE call of a Python function: function(**kwargs). The function writes the outputs (give it their paths).
+    """ONE call of a Python function. The function writes the outputs (give it their paths).
+
+    Its arguments, by name, are given in 3 dicts:
+        kwargs_in   the files that it reads  : they are the .inputs  of the step
+        kwargs_out  the files that it writes : they are the .outputs of the step
+        kwargs      the others, e.g. settings
+        PythonStep(name="stack", function=stack_echoes, kwargs_in={"echoes": echoes}, kwargs_out={"output": stacked}, kwargs={"dtype": "float32"})
+        # calls stack_echoes(echoes=echoes, output=stacked, dtype="float32")
+
+    `inputs` and `outputs` are for the files that are not an argument of the function, e.g. a JSON sidecar that it finds itself.
+    They are added after the ones of kwargs_in and kwargs_out. A file given several times is kept once.
+    ValueError if the same argument is in 2 dicts.
 
     description() is the call as text, e.g. `mymodule.stack_echoes(echoes=PathList([...]), output=PathList([...]))`.
     Use a named function (not a lambda): its name is in the text."""
-    function: Callable[..., None]
-    kwargs  : dict[str, Any] = field(default_factory=dict)
+    function  : Callable[..., None]
+    kwargs_in : dict[str, PathList] = field(default_factory=dict)      # its arguments: the files read
+    kwargs_out: dict[str, PathList] = field(default_factory=dict)      # its arguments: the files written
+    kwargs    : dict[str, Any]      = field(default_factory=dict)      # its arguments: the others
+    inputs    : PathList            = field(default_factory=PathList)  # the files read   , when they are not in kwargs_in
+    outputs   : PathList            = field(default_factory=PathList)  # the files written, when they are not in kwargs_out
+
+    def __post_init__(self) -> None:
+        """Checks that each argument is given once, and adds the files of kwargs_in and kwargs_out to .inputs and .outputs."""
+        names    = [*self.kwargs_in, *self.kwargs_out, *self.kwargs]
+        repeated = [name for name in dict.fromkeys(names) if names.count(name) > 1]
+        if repeated:
+            raise ValueError(f"{self.name}: arguments given several times in kwargs_in, kwargs_out, kwargs: {', '.join(repeated)}")
+        files_in     = PathList(self.kwargs_in .values()).paths()
+        files_out    = PathList(self.kwargs_out.values()).paths()
+        self.inputs  = _each_path_once(files_in  + self.inputs .paths())
+        self.outputs = _each_path_once(files_out + self.outputs.paths())
 
     def description(self) -> str:
         """The function call as text: module.function(name=repr(value), ...)."""
-        arguments = ", ".join(f"{name}={value!r}" for name, value in self.kwargs.items())
+        arguments = ", ".join(f"{name}={value!r}" for name, value in self._all_kwargs().items())
         return f"{self.function.__module__}.{self.function.__qualname__}({arguments})"
 
     def execute(self) -> RunResult:
         """Calls the function. Gives exit code 0 and the log: what the function printed
         (shown as it comes, and kept). An exception in the function is raised as usual: it is a Python error, not a log."""
         with capture_prints() as captured:
-            self.function(**self.kwargs)
+            self.function(**self._all_kwargs())
         return RunResult(exit_code=0, log=captured.getvalue())
 
     def check_result(self, result: RunResult) -> None:
@@ -166,6 +191,10 @@ class PythonStep(Step):
                 def check_result(self, result: RunResult) -> None:
                     if "WARNING" in result.log:
                         raise RuntimeError(f"{self.name}: WARNING in its log")"""
+
+    def _all_kwargs(self) -> dict[str, Any]:
+        """All the arguments of the function: the files read, the files written, then the others."""
+        return {**self.kwargs_in, **self.kwargs_out, **self.kwargs}
 
 
 ###############################################################################

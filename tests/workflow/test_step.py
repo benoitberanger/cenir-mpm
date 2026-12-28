@@ -185,6 +185,60 @@ class TestPythonStep:
         assert (tmp_path / "out.txt").read_text() == "hellohello"
         assert capsys.readouterr().out == ""  # the call is printed by the Workflow, not here
 
+    def test_kwargs_in_are_the_inputs(self):
+        step = PythonStep(name="step", function=write_text, kwargs_in={"image": PathList("/data/dir1/in.nii"), "mask": PathList("/data/dir1/mask.nii")})
+        assert step.inputs  == PathList(["/data/dir1/in.nii", "/data/dir1/mask.nii"])
+        assert step.outputs == PathList()
+
+    def test_kwargs_out_are_the_outputs(self):
+        step = PythonStep(name="step", function=write_text, kwargs_out={"output": PathList("/data/dir2/out.nii")})
+        assert step.inputs  == PathList()
+        assert step.outputs == PathList("/data/dir2/out.nii")
+
+    def test_groups_are_removed_from_the_inputs(self):
+        """One group per contrast: the inputs are all the files."""
+        images = PathList([["/data/dir1/e1.nii", "/data/dir1/e2.nii"], ["/data/dir2/e1.nii"]])
+        step   = PythonStep(name="step", function=write_text, kwargs_in={"images": images})
+        assert step.inputs == PathList(["/data/dir1/e1.nii", "/data/dir1/e2.nii", "/data/dir2/e1.nii"])
+
+    def test_given_files_are_added_after_the_kwargs(self):
+        """For the files that are not an argument of the function."""
+        step = PythonStep(name       = "step",
+                          function   = write_text,
+                          kwargs_in  = {"image" : PathList("/data/dir1/in.nii" )},
+                          kwargs_out = {"output": PathList("/data/dir2/out.nii")},
+                          inputs     = PathList("/data/dir1/in.json" ),
+                          outputs    = PathList("/data/dir2/out.json"))
+        assert step.inputs  == PathList(["/data/dir1/in.nii" , "/data/dir1/in.json" ])
+        assert step.outputs == PathList(["/data/dir2/out.nii", "/data/dir2/out.json"])
+
+    def test_the_function_gets_all_the_kwargs(self, tmp_path):
+        """kwargs_in, kwargs_out and kwargs."""
+        (tmp_path / "in.txt").write_text("hello")
+        step = PythonStep(name       = "copy",
+                          function   = copy_text,
+                          kwargs_in  = {"source": PathList(tmp_path / "in.txt" )},
+                          kwargs_out = {"output": PathList(tmp_path / "out.txt")},
+                          kwargs     = {"repeat": 2})
+        step.execute()
+        assert (tmp_path / "out.txt").read_text() == "hellohello"
+
+    def test_description_shows_all_the_kwargs(self):
+        step = PythonStep(name       = "copy",
+                          function   = copy_text,
+                          kwargs_in  = {"source": PathList("/data/dir1/in.txt" )},
+                          kwargs_out = {"output": PathList("/data/dir2/out.txt")},
+                          kwargs     = {"repeat": 2})
+        assert step.description() == (f"{copy_text.__module__}.copy_text("
+                                      "source=PathList(['/data/dir1/in.txt']), output=PathList(['/data/dir2/out.txt']), repeat=2)")
+
+    def test_same_argument_in_2_dicts_raises(self):
+        with pytest.raises(ValueError, match="copy: arguments given several times in kwargs_in, kwargs_out, kwargs: source"):
+            PythonStep(name      = "copy",
+                       function  = copy_text,
+                       kwargs_in = {"source": PathList("/data/dir1/in.txt")},
+                       kwargs    = {"source": "/data/dir1/in.txt"})
+
     def test_execute_prints_are_shown_and_kept(self, capsys):
         """What the function prints is shown as it comes, AND is the log."""
         step   = PythonStep(name="step", function=say_hello, inputs=PathList(), outputs=PathList())
@@ -216,6 +270,10 @@ def make_python_step(output: PathList) -> PythonStep:
 
 def write_text(output: PathList, text: str, repeat: int = 1) -> None:
     Path(output).write_text(text * repeat)
+
+
+def copy_text(source: PathList, output: PathList, repeat: int) -> None:
+    Path(output).write_text(Path(source).read_text() * repeat)
 
 
 def do_nothing() -> None:

@@ -82,13 +82,10 @@ class MyWorkflow(Workflow):
 
         # a PythonStep calls a named function (not a lambda): here it makes the 2nd dir inside the 1st one
         mkdir_by_python = PythonStep(
-            name     = "mkdir_by_python",
-            function = _make_dir,
-            kwargs   = {
-                        "path": self.dir_2,
-                        },
-            inputs   = self.dir_1,  # it must exist first: made by the step before
-            outputs  = self.dir_2,
+            name       = "mkdir_by_python",
+            function   = _make_dir,
+            kwargs_out = {"path": self.dir_2},  # its arguments: the files written. <-- also kwargs_in: the files read, kwargs: the settings
+            inputs     = self.dir_1,            # not an argument of _make_dir, but it must exist first: made by the step before
         )
 
         return [mkdir_by_command, mkdir_by_python]  # a plugged Workflow can be in this list too: its steps run here, named <its name>.<step>
