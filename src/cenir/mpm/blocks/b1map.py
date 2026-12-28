@@ -24,7 +24,7 @@ from cenir.checks   import check_positive, check_single_pathlist
 from cenir.path     import PathList
 from cenir.workflow import CommandStep, Step, Workflow
 
-from ..container import B1mapContainer
+from cenir.mpm.container import B1mapContainer
 
 __all__ = ["B1mapPreprocessing"]  # public API
 

@@ -8,9 +8,9 @@ import nibabel as nib
 import numpy as np
 
 from cenir.path     import PathList
-from cenir.workflow import CommandStep, PythonStep, Step, Workflow, python_step
+from cenir.workflow import CommandStep, Step, Workflow, python_step
 
-from ..container import MultiContrastContainer
+from cenir.mpm.container import MultiContrastContainer
 
 __all__ = ["tMPPCA"]  # public API
 

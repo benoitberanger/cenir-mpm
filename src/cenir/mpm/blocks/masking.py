@@ -7,7 +7,7 @@ import os
 from cenir.path     import PathList
 from cenir.workflow import CommandStep, Step, Workflow
 
-from ..container import MultiContrastContainer
+from cenir.mpm.container import MultiContrastContainer
 
 __all__ = ["MultiContrastMasking"]  # public API
 
