@@ -37,6 +37,10 @@ class TestRunCommand:
         assert capsys.readouterr().out == "start\n\r 1%\r 2%\r 3%\nend\n"
         assert result.log              == "start\n 3%\nend\n"
 
+    def test_progress_line_stopped(self):
+        """Nothing printed after it, e.g. the command crashed: the last state is in the log."""
+        assert run_command(["printf", r" 1%%\r 2%%\r"]).log == " 2%"
+
     def test_line_break_of_windows(self):
         assert run_command(["printf", r"one\r\ntwo\r\n"]).log == "one\ntwo\n"
 

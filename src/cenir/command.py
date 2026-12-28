@@ -14,7 +14,7 @@ import shlex
 import subprocess
 from typing import NamedTuple
 
-from cenir.log import logged
+from cenir.log import capture_prints, logged
 
 __all__ = ["run_command", "RunResult"]  # public API
 
@@ -48,7 +48,7 @@ def run_command(args         : str | list[str]                     ,
     print() is shown, e.g. the VS Code debug console or Jupyter, which do not show what a command writes directly.
     Its errors (stderr) are printed with its normal output, in the order they come.
     A progress line that the command writes again and again on itself (1%, 2% ...) stays ONE line in the terminal.
-    Only its last state is in the log.
+    Only its last state is in the log, which is also without the colors of the command.
     A command that does not exist -> FileNotFoundError."""
     if isinstance(args, str):
         args = shlex.split(args)
@@ -63,10 +63,8 @@ def run_command(args         : str | list[str]                     ,
                                   errors  = "replace",   # bytes that are not text: shown as '?' instead of an error
                                   newline = "",          # a line ends with "\n", or with "\r" (a progress line, written again): both are kept
                                   )
-        lines: list[str] = []
-        for line in output:
-            line = line.replace("\r\n", "\n")  # the line break of Windows
-            print(line, end="", flush=True)
-            if not line.endswith("\r"):        # the next line replaces it
-                lines.append(line)
-    return RunResult(exit_code=process.returncode, log="".join(lines))
+        with capture_prints() as captured:
+            for line in output:
+                line = line.replace("\r\n", "\n")  # the line break of Windows
+                print(line, end="", flush=True)
+    return RunResult(exit_code=process.returncode, log=captured.getvalue())

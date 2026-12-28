@@ -47,6 +47,22 @@ class TestLogTo:
         assert capsys.readouterr().out          == " 1%\r 2%\r 3%\n"
         assert (tmp_path / "a.log").read_text() == " 3%\n"
 
+    def test_progress_line_finished_by_a_line_break(self, tmp_path):
+        """The line break alone replaces nothing: the last state is kept."""
+        with log_to(tmp_path / "a.log"):
+            print(" 99%", end="\r")
+            print("100%", end="\r")
+            print()
+            print("done")
+        assert (tmp_path / "a.log").read_text() == "100%\ndone\n"
+
+    def test_progress_line_stopped(self, tmp_path):
+        """Nothing printed after it: the last state is kept."""
+        with log_to(tmp_path / "a.log"):
+            print(" 1%", end="\r")
+            print(" 2%", end="\r")
+        assert (tmp_path / "a.log").read_text() == " 2%"
+
     def test_append(self, tmp_path):
         (tmp_path / "a.log").write_text("old\n")
         with log_to(tmp_path / "a.log", append=True):

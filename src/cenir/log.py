@@ -164,21 +164,25 @@ def _tee_prints(copy: Any) -> Iterator[None]:
 
 class _Tee(io.TextIOBase):
     r"""A text stream that writes to 2 streams: the screen (shown as it comes) and a copy (a file, a StringIO).
-    The copy is made to be read later: without the colors, and without the lines that end with "\r" (the next one replaces them)."""
+    The copy is made to be read later: without the colors, and without the lines replaced by the next one (progress lines, that end with "\r")."""
 
     def __init__(self, screen: Any, copy: Any) -> None:
-        self.screen = screen
-        self.copy   = copy
-        self.line   = ""  # the start of a line, not yet in the copy: it can still be replaced
+        self.screen        = screen
+        self.copy          = copy
+        self.line          = ""     # the current line, not yet in the copy: it can still be replaced
+        self.at_line_start = True   # the next text replaces the current line (after "\r"), or starts a new one
 
     def write(self, text: str) -> int:
         self.screen.write(text)
-        for line in io.StringIO(_COLOR_CHANGE.sub("", text), newline=""):  # newline="": a line ends with "\n" or "\r"
-            self.line += line
-            if line.endswith("\n"):
+        for piece in io.StringIO(_COLOR_CHANGE.sub("", text), newline=""):  # newline="": a piece ends with "\n" or "\r" ; the last one can be without
+            piece_text = piece.rstrip("\r\n")
+            if piece_text and self.at_line_start:
+                self.line = ""  # really replaced: there is a new text, not only a line break
+            self.line         += piece_text
+            self.at_line_start = piece.endswith(("\n", "\r"))
+            if piece.endswith("\n"):
+                self.line += "\n"
                 self.write_last_line()
-            if line.endswith("\r"):
-                self.line = ""
         return len(text)
 
     def write_last_line(self) -> None:
