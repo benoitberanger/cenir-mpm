@@ -21,7 +21,7 @@ For the developer: how to add a step, a block or a pipeline
   To add a block:
     1. Write it in blocks/<task>.py: start from templates/workflow_template.py. One file per task, it can have several blocks.
     2. Add one line to the list in blocks/__init__.py.
-    3. Add its make_...() function and one line to the table in tests/mpm/test_all_workflows.py.
+    3. Run pytest: tests/mpm/test_all_workflows.py finds it and tests it, with fake inputs.
 
   To add a pipeline: the same, in pipelines/.
 
