@@ -162,9 +162,29 @@ def _tee_prints(copy: Any) -> Iterator[None]:
         stderr.write_last_line()
 
 
+# --- the fake terminals: _Tee and _Prefixed -------------------------------------------------------
+#
+# print("hello") only calls sys.stdout.write("hello"), then sys.stdout.write("\n").
+# So an object with a write() method can take the place of sys.stdout (contextlib.redirect_stdout does it): it receives
+# all the printed text, and passes it on to the stream that it replaces, `screen`: the terminal, or another fake terminal.
+#
+# write() receives pieces of text, not always whole lines. The end of a piece says what comes next:
+#     "\n"     the line is finished
+#     "\r"     back to the start of the same line: the next text replaces it (a progress line: 1%, 2% ...)
+#     nothing  the line continues in the next piece
+
 class _Tee(io.TextIOBase):
-    r"""A text stream that writes to 2 streams: the screen (shown as it comes) and a copy (a file, a StringIO).
-    The copy is made to be read later: without the colors, and without the lines replaced by the next one (progress lines, that end with "\r")."""
+    r"""Writes to 2 streams: the screen, and a copy (a file, a StringIO). Used by log_to() and capture_prints().
+
+    The screen receives everything, as it comes.
+    The copy is made to be read later: without the colors, and only with the last state of a progress line.
+    So the current line waits in `self.line`, until it is finished:
+
+        received    self.line after    written in the copy
+        " 1%\r"     " 1%"
+        " 2%\r"     " 2%"              (" 1%" is replaced: never written)
+        "\n"        ""                 " 2%\n"
+    """
 
     def __init__(self, screen: Any, copy: Any) -> None:
         self.screen        = screen
@@ -186,7 +206,7 @@ class _Tee(io.TextIOBase):
         return len(text)
 
     def write_last_line(self) -> None:
-        """Writes the last line in the copy, even without its line break."""
+        """Writes the current line in the copy. Also called at the end of the `with`: the last line can be without line break."""
         self.copy.write(self.line)
         self.line = ""
 
@@ -200,7 +220,15 @@ class _Tee(io.TextIOBase):
 
 
 class _Prefixed(io.TextIOBase):
-    """A text stream that writes `prefix` at the start of each line, then the line, to the screen."""
+    r"""Writes `prefix` at the start of each line, then the line, to the screen. Used by prefix_prints().
+
+    Nothing waits here: each piece is written immediately. Only 2 things are remembered about the last piece:
+
+        last piece    at_line_start    is_finished
+        "hello\n"     True             True
+        " 1%\r"       True             False          the next text is written over it: it needs the prefix again
+        "hel"         False            False          the next text continues the line: no prefix
+    """
 
     def __init__(self, screen: Any, prefix: str) -> None:
         self.screen        = screen
@@ -218,6 +246,7 @@ class _Prefixed(io.TextIOBase):
         return len(text)
 
     def finish_line(self) -> None:
+        """Called at the end of the `with`: adds the missing line break, or the next print would continue the line, or erase it."""
         if not self.is_finished:
             self.screen.write("\n")
         self.flush()
