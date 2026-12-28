@@ -11,6 +11,7 @@ from cenir.path     import PathList
 from cenir.workflow import CommandStep, Step, Workflow, python_step
 
 from cenir.mpm.container import MultiContrastContainer
+from cenir.checks import check_single_pathlist
 
 __all__ = ["tMPPCA"]  # public API
 
@@ -25,15 +26,21 @@ class tMPPCA(Workflow):
     def __init__(self,
                  files_raw    : MultiContrastContainer[PathList],
                  workdir      : str | os.PathLike[str],
-                 name         : str | None = None,
-                 phase_sacling: int | float = 4096, # Siemens phase is [-4096 4095]
+                 name         : str | None                    = None,
+                 mask         : str | os.PathLike[str] | None = None,
+                 window       : tuple[int,int,int]            = (5,5,5),
+                 phase_scaling: int | float                   = 4096, # Siemens phase is [-4096 4095]
                  ) -> None:
         super().__init__(workdir, name)
 
         # inputs
         self.files_raw: MultiContrastContainer[PathList] = files_raw
+        self.mask = check_single_pathlist(PathList(mask)) if mask is not None else None
+        self.window: tuple[int,int,int] = window
+        self.phase_scaling: int | float = phase_scaling
 
         # settings
+        self.has_mask: bool = self.mask is not None
         self.has_phase: bool = files_raw.p.count > 0
 
         # outputs
@@ -55,6 +62,9 @@ class tMPPCA(Workflow):
         """"""
         step_list: list[Step] = []
 
+        #######################################################################
+        # 3D -> 4D
+
         for con in self.files_raw.contrasts:
             merge_mag_con = _merge_to_4d.step(
                 step_name = f"merge_mag_{con}",
@@ -69,6 +79,47 @@ class tMPPCA(Workflow):
                     image_4D  = self.merged_raw[con].p,
                 )
                 step_list.append(merge_pha_con)
+
+        #######################################################################
+        # tMPPCA
+
+        contrasts = self.files_raw.contrasts # shortcut
+
+        # prep mag
+        mag_raw = ",".join(f"{self.merged_raw[con].m:in}"  for con in contrasts)
+        mag_den = ",".join(f"{self.merged_den[con].m:out}" for con in contrasts)
+
+        # mask ?
+        mask_option:str = ""
+        if self.has_mask:
+            mask_option = f"--mask {self.mask:in}"
+
+        # phase ?
+        phase_option: str = ""
+        if self.has_phase:
+            pha_raw = ",".join(f"{self.merged_raw[con].p:in}"  for con in contrasts)
+            pha_den = ",".join(f"{self.merged_den[con].p:out}" for con in contrasts)
+            phase_option = f"""
+                --phase_in  {pha_raw}
+                --phase_out {pha_den}
+                --phase_in_scaling  {self.phase_scaling}
+                --phase_out_scaling {self.phase_scaling}
+            """
+
+        window:str = ",".join(str(size) for size in self.window)
+
+        denoise_step = CommandStep(
+            name    = "denoise-tmppca",
+            command = f"""
+                denoise-tmppca
+                    {mag_raw}
+                    {mag_den}
+                    --window {window}
+                    {mask_option}
+                    {phase_option}
+            """
+        )
+        step_list.append(denoise_step)
 
         return step_list
 

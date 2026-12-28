@@ -52,9 +52,10 @@ class MultiContrastPreprocessing(Workflow):
 
         step_list:list[Step | Workflow] = []
 
-        workdir_denoising = self.get_next_step_workdir(step_list, "Denoising")
+        #######################################################################
+        # Denoising
+        workdir_denoising = self.workdir / "01_Denoising"
 
-        # mask 1st echo of each contrast, refine them, and merge them
         WF_mask_for_denoising = MultiContrastMasking(
             files   = self.files,
             workdir = workdir_denoising)
@@ -62,9 +63,12 @@ class MultiContrastPreprocessing(Workflow):
 
         WF_tmppca_denoising = tMPPCA(
             files_raw = self.files,
+            mask      = WF_mask_for_denoising.merged_mask,
             workdir   = workdir_denoising,
         )
         step_list.append(WF_tmppca_denoising)
+
+        #######################################################################
 
         return step_list
 
