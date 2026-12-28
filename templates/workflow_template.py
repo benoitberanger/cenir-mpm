@@ -58,9 +58,9 @@ class MyWorkflow(Workflow):
                  ) -> None:
         super().__init__(work_dir, name)
 
-        # inputs: checked here, nothing is read     # <-- e.g. self.image: PathList = check_single_pathlist(image), see cenir.checks
+        # inputs: none here, mkdir reads nothing      # <-- yours: only checked here, not read (e.g. check_single_pathlist, see cenir.checks)
 
-        # settings: checked here                    # <-- e.g. self.sigma: float = check_positive(sigma), see cenir.checks
+        # settings: none here, mkdir has no option    # <-- yours: checked here (e.g. check_positive, see cenir.checks)
 
         # outputs, in work_dir (the numbers give the order of the steps)
         self.dir_1: PathList = self.work_dir / "my_1_dir"
@@ -74,7 +74,7 @@ class MyWorkflow(Workflow):
     def steps(self) -> list[Step | Workflow]:
         """The 2 steps, in order: their command lines, inputs and outputs. Nothing is run."""
 
-        # a comment says WHY each option is there
+        # mkdir without -p: an error if the dir is already there  # <-- your command: say WHY each option is there
         mkdir_by_command = CommandStep(
             name    = "mkdir_by_command",
             command = f"mkdir {self.dir_1}",
@@ -82,7 +82,7 @@ class MyWorkflow(Workflow):
             outputs = self.dir_1,
         )
 
-        # a PythonStep calls a named function (not a lambda): it reads its inputs and writes its outputs
+        # a PythonStep calls a named function (not a lambda): here it makes the 2nd dir inside the 1st one
         mkdir_by_python = PythonStep(
             name     = "mkdir_by_python",
             function = _make_dir,
@@ -96,8 +96,8 @@ class MyWorkflow(Workflow):
         return [mkdir_by_command, mkdir_by_python]  # a plugged Workflow can be in this list too: its steps run here, named <its name>.<step>
 
     def header(self) -> list[str]:
-        """The lines under work_dir in structure(): the inputs and the settings."""
-        return []  # <-- e.g. [f"sigma: {self.sigma}"], or remove header() if there is nothing to show
+        """The lines under work_dir in structure(): none here, there is no input and no setting."""
+        return []  # <-- e.g. [f"dir 1 created by command: {self.dir_1}"]
 
 
 ###############################################################################
@@ -106,4 +106,4 @@ class MyWorkflow(Workflow):
 
 def _make_dir(path: PathList) -> None:
     """Makes the dir `path`. Its parent must exist."""
-    path.paths()[0].mkdir()
+    path.mkdir()

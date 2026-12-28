@@ -13,7 +13,12 @@ __all__ = ["MultiContrastMasking"]  # public API
 
 
 class MultiContrastMasking(Workflow):
-    """
+    """MultiContrastMasking: the 1st echo of each contrast is masked, then the masks are merged into one.
+    1. Synthstrip on each 1st echo (all contrasts)
+    2. QSMxT runs an OR on all masks, with refinement : dilate, close holes, erode
+    This mask is used for 4D denoising on the combined multi-contrast data.
+    Masking is not mandatory for this step, but it reduces computation time massively.
+    And looking at the masks can also be a quick QC.
     """
     NAME = "multicontrastmasking"
     TOOLS = {"SynthStrip": ["mri_synthstrip"],
