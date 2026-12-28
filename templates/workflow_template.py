@@ -77,9 +77,7 @@ class MyWorkflow(Workflow):
         # mkdir without -p: an error if the dir is already there  # <-- your command: say WHY each option is there
         mkdir_by_command = CommandStep(
             name    = "mkdir_by_command",
-            command = f"mkdir {self.dir_1}",
-            inputs  = PathList(),  # nothing read
-            outputs = self.dir_1,
+            command = f"mkdir {self.dir_1:out}",  # :out the files written, :in the files read (here, none)
         )
 
         # a PythonStep calls a named function (not a lambda): here it makes the 2nd dir inside the 1st one

@@ -19,9 +19,7 @@ A workflow is a subclass: it gives its NAME, the TOOLS its commands need, its st
 
         def steps(self) -> list[Step]:
             return [CommandStep(name    = "smooth",
-                                command = f"SmoothImage 3 {self.image} {self.sigma} {self.smoothed} 1",
-                                inputs  = self.image,
-                                outputs = self.smoothed)]
+                                command = f"SmoothImage 3 {self.image:in} {self.sigma} {self.smoothed:out} 1")]
 
     workflow = Smooth(image, work_dir, sigma=8.0)
     workflow.print()  # each step: done, or to do
@@ -44,9 +42,7 @@ A workflow can be plugged into another one, like a step: put it in steps(). It i
 
         def steps(self) -> list[Step | Workflow]:
             mask = CommandStep(name    = "mask",
-                               command = f"fslmaths {self.smooth.result} -bin {self.mask}",
-                               inputs  = self.smooth.result,
-                               outputs = self.mask)
+                               command = f"fslmaths {self.smooth.result:in} -bin {self.mask:out}")
             return [self.smooth, mask]  # run() runs 2 steps: smooth.smooth, mask
 
 No parallel run inside a workflow: to process many subjects at the same time, run one workflow per job (HPC, Slurm).

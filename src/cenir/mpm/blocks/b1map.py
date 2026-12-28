@@ -109,19 +109,18 @@ class B1mapPreprocessing(Workflow):
                 antsRegistration
                     --dimensionality              3
                     --random-seed                 42
-                    --output                      [{self.transform_prefix},{self.mag_registered}]
+                    --output                      [{self.transform_prefix},{self.mag_registered:out}]
                     --collapse-output-transforms  1
                     --interpolation               Linear
                     --winsorize-image-intensities [0.005,0.995]
                     --use-histogram-matching      0
                     --transform                   Rigid[0.1]
-                    --metric                      MI[{self.target},{self.mag},1,32,Regular,0.25]
+                    --metric                      MI[{self.target:in},{self.mag:in},1,32,Regular,0.25]
                     --convergence                 [500x250x100,1e-6,10]
                     --shrink-factors              4x2x1
                     --smoothing-sigmas            2x1x0vox
                 """,
-            inputs  = self.target + self.mag,
-            outputs = self.transform + self.mag_registered,
+            outputs = self.transform,  # not in the command: antsRegistration makes its name from the prefix
         )
 
         # interpolation    : "Linear" is enough, the B1+ field varies smoothly and is smoothed after. On a 3DREAM (4 mm -> 1 mm, FWHM 8 mm),
@@ -132,22 +131,18 @@ class B1mapPreprocessing(Workflow):
             command = f"""
                 antsApplyTransforms
                     --dimensionality   3
-                    --input            {self.field}
-                    --reference-image  {self.target}
-                    --transform        {self.transform}
+                    --input            {self.field:in}
+                    --reference-image  {self.target:in}
+                    --transform        {self.transform:in}
                     --interpolation    {self.interpolation}
                     --output-data-type float
-                    --output           {self.field_resliced}
+                    --output           {self.field_resliced:out}
                 """,
-            inputs  = self.field + self.target + self.transform,
-            outputs = self.field_resliced,
         )
 
         scale = CommandStep(
             name    = "scale",
-            command = f"ImageMath 3 {self.field_scaled} m {self.field_resliced} {self.scale}",
-            inputs  = self.field_resliced,
-            outputs = self.field_scaled,
+            command = f"ImageMath 3 {self.field_scaled:out} m {self.field_resliced:in} {self.scale}",
         )
 
         # fwhm: 8 mm is the usual value, at 3T (Lutti et al. 2010, hMRI toolbox) and at 7T (Lipp et al. 2023).
@@ -155,9 +150,7 @@ class B1mapPreprocessing(Workflow):
         # SmoothImage needs a sigma: FWHM = 2.3548 * sigma. The last 1: sigma in mm (default 0: in voxels)
         smooth = CommandStep(
             name    = "smooth",
-            command = f"SmoothImage 3 {self.field_scaled} {self.fwhm / _FWHM_PER_SIGMA:.4f} {self.field_smoothed} 1",
-            inputs  = self.field_scaled,
-            outputs = self.field_smoothed,
+            command = f"SmoothImage 3 {self.field_scaled:in} {self.fwhm / _FWHM_PER_SIGMA:.4f} {self.field_smoothed:out} 1",
         )
 
         return [register, reslice, scale, smooth]

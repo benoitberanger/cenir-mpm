@@ -52,12 +52,10 @@ class MultiContrastMasking(Workflow):
                 name    = f"Masking_echo1_{con}",
                 command = f"""
                     mri_synthstrip
-                        --image  {self.files[con].m.item(0)}
-                        --mask   {self.individual_mask[con].m}
+                        --image  {self.files[con].m.item(0):in}
+                        --mask   {self.individual_mask[con].m:out}
                         --border 2
                 """,
-                inputs  = self.files[con].m.item(0),
-                outputs = self.individual_mask[con].m,
             )
             step_list.append(mask_contrast)
 
@@ -69,11 +67,9 @@ class MultiContrastMasking(Workflow):
                     --op     close:1
                     --op     fill-holes:0
                     --op     erode:2
-                    --output {self.merged_mask}
-                    {self.individual_mask.m}
+                    --output {self.merged_mask:out}
+                    {self.individual_mask.m:in}
                 """,
-            inputs  = self.individual_mask.m,
-            outputs = self.merged_mask,
         )
         step_list.append(merge_masks)
 

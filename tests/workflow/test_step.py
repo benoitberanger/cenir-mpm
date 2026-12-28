@@ -64,6 +64,67 @@ class TestCommandStep:
         assert step.execute() == RunResult(exit_code=2, log="oops\n")
 
 
+# --- CommandStep: the files marked in the command, {files:in} {files:out} --------------------------
+
+class TestMarkedFiles:
+
+    def test_marks_give_the_inputs_and_outputs(self):
+        image    = PathList("/data/dir1/in.nii")
+        smoothed = PathList("/data/dir2/out.nii")
+        step     = CommandStep(name="smooth", command=f"SmoothImage 3 {image:in} 8.0 {smoothed:out} 1")
+        assert step.inputs  == PathList("/data/dir1/in.nii")
+        assert step.outputs == PathList("/data/dir2/out.nii")
+
+    def test_marks_are_not_in_the_command(self):
+        image    = PathList("/data/dir1/in.nii")
+        smoothed = PathList("/data/dir2/out.nii")
+        step     = CommandStep(name="smooth", command=f"SmoothImage 3 {image:in} 8.0 {smoothed:out} 1")
+        assert step.command == "SmoothImage 3 /data/dir1/in.nii 8.0 /data/dir2/out.nii 1"
+
+    def test_inside_an_argument(self):
+        """ANTs syntax: the files are between brackets, with commas."""
+        target = PathList("/data/dir1/target.nii")
+        mag    = PathList("/data/dir1/mag.nii")
+        step   = CommandStep(name="register", command=f"antsRegistration --metric MI[{target:in},{mag:in},1,32]")
+        assert step.command == "antsRegistration --metric MI[/data/dir1/target.nii,/data/dir1/mag.nii,1,32]"
+        assert step.inputs  == PathList(["/data/dir1/target.nii", "/data/dir1/mag.nii"])
+
+    def test_several_files_in_one_mark(self):
+        masks = PathList(["/data/dir1/mask1.nii", "/data/dir1/mask2.nii"])
+        step  = CommandStep(name="merge", command=f"merge {masks:in}")
+        assert step.command == "merge /data/dir1/mask1.nii /data/dir1/mask2.nii"
+        assert step.inputs  == PathList(["/data/dir1/mask1.nii", "/data/dir1/mask2.nii"])
+
+    def test_path_with_a_space(self):
+        """Quoted in the command, not in the inputs."""
+        image = PathList("/data/my dir/in.nii")
+        step  = CommandStep(name="show", command=f"ls {image:in}")
+        assert step.command == "ls '/data/my dir/in.nii'"
+        assert step.inputs  == PathList("/data/my dir/in.nii")
+
+    def test_given_files_are_added_after_the_marked_ones(self):
+        """For the files that are not in the command."""
+        image     = PathList("/data/dir1/in.nii")
+        smoothed  = PathList("/data/dir2/out.nii")
+        step      = CommandStep(name    = "smooth",
+                                command = f"smooth {image:in} {smoothed:out}",
+                                inputs  = PathList("/data/dir1/in.json"),
+                                outputs = PathList("/data/dir2/out.json"))
+        assert step.inputs  == PathList(["/data/dir1/in.nii" , "/data/dir1/in.json" ])
+        assert step.outputs == PathList(["/data/dir2/out.nii", "/data/dir2/out.json"])
+
+    def test_same_file_twice_is_kept_once(self):
+        image = PathList("/data/dir1/in.nii")
+        step  = CommandStep(name="compare", command=f"compare {image:in} {image:in}", inputs=image)
+        assert step.inputs == PathList("/data/dir1/in.nii")
+
+    def test_file_without_mark_is_not_an_input_or_output(self):
+        prefix = PathList("/data/dir2/out_")
+        step   = CommandStep(name="register", command=f"register {prefix}")
+        assert step.inputs  == PathList()
+        assert step.outputs == PathList()
+
+
 # --- is_done --------------------------------------------------------------------------------------
 
 class TestIsDone:

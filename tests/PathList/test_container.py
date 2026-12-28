@@ -7,7 +7,8 @@ import pytest
 from fake_session import Dir, File
 
 # the thing to test
-from cenir.path import PathList
+from cenir.command import run_command
+from cenir.path    import PathList
 
 
 # --- the most used: create, index, groups, display ------------------------------------------------
@@ -540,6 +541,21 @@ class TestConvertToPath:
         pl = PathList(["/data/T1w", "/data/FLAIR"])
         with pytest.raises(TypeError):
             pl[1:] = [1]
+
+
+class TestMarksInFString:
+    """{files:in} and {files:out}: for the command of a CommandStep, which removes the marks (tested in tests/workflow/test_step.py)."""
+
+    def test_unknown_mark_raises(self):
+        files = PathList("/data/dir1/mag.nii")
+        with pytest.raises(ValueError, match="unknown mark 'input'"):
+            f"{files:input}"
+
+    def test_marked_command_is_refused_outside_a_command_step(self):
+        """The mark is still in the text: the command is not run."""
+        files = PathList("/data/dir1/mag.nii")
+        with pytest.raises(ValueError, match="null byte"):
+            run_command(f"ls {files:in}")
 
 
 class TestStrIsOnePath:

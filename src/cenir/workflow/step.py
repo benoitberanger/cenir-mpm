@@ -2,9 +2,7 @@
 read (inputs) and the files they write (outputs).
 
     CommandStep(name    = "smooth",
-                command = "SmoothImage 3 /work/scaled.nii 8.0 /work/smoothed.nii 1",  # or an f-string: f"SmoothImage 3 {scaled} ..."
-                inputs  = PathList("/work/scaled.nii"),
-                outputs = PathList("/work/smoothed.nii"))
+                command = f"SmoothImage 3 {scaled:in} 8.0 {smoothed:out} 1")  # scaled, smoothed: PathList. :in read, :out written
 
     PythonStep (name     = "stack",
                 function = stack_echoes,                                  # a named function, that writes the outputs
@@ -28,11 +26,13 @@ import shlex
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
-from cenir.command import RunResult, run_command
-from cenir.log     import capture_prints
-from cenir.path    import PathList
+from cenir.command    import RunResult, run_command
+from cenir.log        import capture_prints
+from cenir.path       import PathList
+from cenir.path.marks import read_marks, remove_marks
 
 __all__ = ["Step", "CommandStep", "PythonStep"]  # public API
 
@@ -88,8 +88,24 @@ class Step(ABC):
 
 @dataclass(kw_only=True)
 class CommandStep(Step):
-    """ONE command line, run without a shell (no pipe `|`, no `>`, no `*`), written on one or several lines."""
-    command: str  # e.g. f"SmoothImage 3 {scaled} {sigma} {smoothed} 1"
+    """ONE command line, run without a shell (no pipe `|`, no `>`, no `*`), written on one or several lines.
+
+    The files read and written are marked in the command, with `:in` and `:out` after a PathList:
+        CommandStep(name="smooth", command=f"SmoothImage 3 {scaled:in} {sigma} {smoothed:out} 1")
+        # .command: "SmoothImage 3 /work/scaled.nii 8.0 /work/smoothed.nii 1", .inputs: scaled, .outputs: smoothed
+
+    `inputs` and `outputs` are for the files that are not written in the command, e.g. a tool that makes the file name from a prefix.
+    They are added after the marked ones. A file given several times is kept once."""
+    command: str                                         # e.g. f"SmoothImage 3 {scaled:in} {sigma} {smoothed:out} 1"
+    inputs : PathList = field(default_factory=PathList)  # the files read   , when they are not marked in the command
+    outputs: PathList = field(default_factory=PathList)  # the files written, when they are not marked in the command
+
+    def __post_init__(self) -> None:
+        """Moves the marked files into .inputs and .outputs, and removes the marks from the command."""
+        marked_inputs, marked_outputs = read_marks(self.command)
+        self.command = remove_marks(self.command)
+        self.inputs  = _each_path_once(marked_inputs  + self.inputs .paths())
+        self.outputs = _each_path_once(marked_outputs + self.outputs.paths())
 
     @property
     def program(self) -> str:
@@ -150,3 +166,12 @@ class PythonStep(Step):
                 def check_result(self, result: RunResult) -> None:
                     if "WARNING" in result.log:
                         raise RuntimeError(f"{self.name}: WARNING in its log")"""
+
+
+###############################################################################
+# internals
+###############################################################################
+
+def _each_path_once(paths: list[Path]) -> PathList:
+    """The paths in the same order, without the repeated ones."""
+    return PathList(dict.fromkeys(paths))  # the keys of a dict: each one once, in order

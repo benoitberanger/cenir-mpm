@@ -23,7 +23,7 @@ from typing import Any, Self, TypeAlias, TypeVar, Union, overload
 from cenir.checks  import check_int_or_none, check_single_pathlist, check_type
 from cenir.command import run_command
 
-from . import helpers
+from . import helpers, marks
 from .search_warning import OnUnexpected
 
 __all__ = ["PathList", "Item"]  # public API ; the rest is internal
@@ -185,6 +185,7 @@ class PathList(MutableSequence[Item]):
       A long PathList: echo.print(max_items=3), echo.tree(max_items=3) show at most 3 items per group / per dir.
       (a doctest writes <BLANKLINE> for an empty line: the terminal shows an empty line)
 
+      In the command of a CommandStep, {files:in} and {files:out} say which files are read and written, see help(CommandStep)
       In a command, an f-string gives the paths with a space between (a path with a space is quoted), like print(echo):
         >>> f"ls -l {PathList(['/data/T1w.nii', '/data/my dir/T1w.nii'])}"
         "ls -l /data/T1w.nii '/data/my dir/T1w.nii'"
@@ -697,6 +698,15 @@ class PathList(MutableSequence[Item]):
         """The paths, with a space between them (groups removed): to write a command as an f-string, f"ls -l {files}".
         A path with a space is quoted, '/data/my dir/mag.nii': it stays ONE argument. For the path itself: files[0]."""
         return shlex.join(str(path) for path in self.paths())
+
+    def __format__(self, mark: str) -> str:
+        """In an f-string: {files} gives str(files). In the command of a CommandStep, a mark says what the files are for:
+            {files:in}   the command reads them : they go in the inputs  of the step
+            {files:out}  the command writes them: they go in the outputs of the step
+        Only for a CommandStep: it removes the marks. ValueError for another mark."""
+        if mark == "":
+            return str(self)
+        return marks.add_mark(str(self), mark)
 
     def __fspath__(self) -> str:
         """With 1 path, a PathList can be used as a path: open(files), Path(files), nibabel.load(files).

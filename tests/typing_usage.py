@@ -189,6 +189,8 @@ assert_type(check.always_run, bool)
 assert_type(check.status()  , str)
 assert_type(MaskStep(name="mask", command="fslmaths in.nii -bin mask.nii", inputs=PathList("in.nii"), outputs=PathList("mask.nii")).program, str)
 
+assert_type(MaskStep(name="mask", command=f"fslmaths {mpm_file:in} -bin {mpm_file:out}").outputs, PathList)  # marked files: no inputs, no outputs
+
 class OwnRunWorkflow(MeanWorkflow):
     def run(self, log_file: str | os.PathLike[str] | None = None, redo_next_steps: bool = False) -> None:  # type: ignore[misc]  # run() is final
         pass
