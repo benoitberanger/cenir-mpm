@@ -15,7 +15,7 @@ from cenir.mpm      import B1mapContainer, B1mapPreprocessing, JSPqMTContrast, M
 from cenir.checks   import check_single_pathlist
 from cenir.command  import RunResult, run_command
 from cenir.log      import log_to
-from cenir.workflow import CommandStep, PythonStep, Step, Workflow, check_tools
+from cenir.workflow import CommandStep, PythonStep, Step, Workflow, check_tools, python_step
 from cenir.path     import Item, PathList
 
 session  = PathList("/data/session")
@@ -192,6 +192,15 @@ assert_type(MaskStep(name="mask", command="fslmaths in.nii -bin mask.nii", input
 assert_type(MaskStep(name="mask", command=f"fslmaths {mpm_file:in} -bin {mpm_file:out}").outputs, PathList)  # marked files: no inputs, no outputs
 
 assert_type(PythonStep(name="mean", function=write_mean, kwargs_in={"images": mpm_file}, kwargs_out={"output": mpm_file}).outputs, PathList)
+
+@python_step(inputs="images", outputs=["output"])  # one name, or a list
+def write_sum(images: PathList, output: PathList, scale: float = 1.0) -> None:
+    pass
+assert_type(write_sum.step(step_name="sum", images=mpm_file, output=mpm_file, scale=2.0), PythonStep)
+assert_type(write_sum(images=mpm_file, output=mpm_file)                                 , None)
+write_sum.step(step_name="sum", image=mpm_file, output=mpm_file)                       # type: ignore[call-arg]  # images, not image
+write_sum.step(step_name="sum", images=mpm_file)                                       # type: ignore[call-arg]  # output is missing
+write_sum.step(step_name="sum", images=mpm_file, output=mpm_file, scale="2")           # type: ignore[arg-type]  # a number, not a str
 
 class OwnRunWorkflow(MeanWorkflow):
     def run(self, log_file: str | os.PathLike[str] | None = None, redo_next_steps: bool = False) -> None:  # type: ignore[misc]  # run() is final

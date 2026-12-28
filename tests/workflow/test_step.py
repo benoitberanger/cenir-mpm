@@ -6,7 +6,7 @@ import pytest
 # the thing to test
 from cenir.command  import RunResult
 from cenir.path     import PathList
-from cenir.workflow import CommandStep, PythonStep
+from cenir.workflow import CommandStep, PythonStep, python_step
 
 
 # --- CommandStep ----------------------------------------------------------------------------------
@@ -251,6 +251,92 @@ class TestPythonStep:
         step = PythonStep(name="step", function=fail, inputs=PathList(), outputs=PathList())
         with pytest.raises(ValueError, match="a Python error"):
             step.execute()
+
+
+# --- python_step ----------------------------------------------------------------------------------
+
+@python_step(inputs="source", outputs="output")
+def repeat_text(source: PathList, output: PathList, repeat: int = 2) -> None:
+    """Writes the text of source in output, several times."""
+    Path(output).write_text(Path(source).read_text() * repeat)
+
+
+class TestPythonStepDecorator:
+
+    def test_step_has_the_inputs_and_outputs(self):
+        step = repeat_text.step(step_name="repeat", source=PathList("/data/dir1/in.txt"), output=PathList("/data/dir2/out.txt"))
+        assert step.name    == "repeat"
+        assert step.inputs  == PathList("/data/dir1/in.txt")
+        assert step.outputs == PathList("/data/dir2/out.txt")
+
+    def test_name_without_its_keyword(self):
+        step = repeat_text.step("repeat", source=PathList("/data/dir1/in.txt"), output=PathList("/data/dir2/out.txt"))
+        assert step.name == "repeat"
+
+    def test_step_description(self):
+        """The call of the function, with its settings."""
+        step = repeat_text.step(step_name="repeat", source=PathList("/data/dir1/in.txt"), output=PathList("/data/dir2/out.txt"), repeat=3)
+        assert step.description() == (f"{repeat_text.__module__}.repeat_text("
+                                      "source=PathList(['/data/dir1/in.txt']), output=PathList(['/data/dir2/out.txt']), repeat=3)")
+
+    def test_step_does_not_run_the_function(self, tmp_path):
+        (tmp_path / "in.txt").write_text("hello")
+        repeat_text.step(step_name="repeat", source=PathList(tmp_path / "in.txt"), output=PathList(tmp_path / "out.txt"))
+        assert not (tmp_path / "out.txt").exists()
+
+    def test_execute_runs_the_function(self, tmp_path):
+        """A setting that is not given keeps its default value: repeat=2."""
+        (tmp_path / "in.txt").write_text("hello")
+        step = repeat_text.step(step_name="repeat", source=PathList(tmp_path / "in.txt"), output=PathList(tmp_path / "out.txt"))
+        step.execute()
+        assert (tmp_path / "out.txt").read_text() == "hellohello"
+
+    def test_function_can_be_called_directly(self, tmp_path):
+        (tmp_path / "in.txt").write_text("hello")
+        repeat_text(source=PathList(tmp_path / "in.txt"), output=PathList(tmp_path / "out.txt"), repeat=3)
+        assert (tmp_path / "out.txt").read_text() == "hellohellohello"
+
+    def test_docstring_is_the_one_of_the_function(self):
+        assert repeat_text.__doc__ == "Writes the text of source in output, several times."
+
+    def test_missing_argument_raises(self):
+        with pytest.raises(TypeError, match=r"repeat: repeat_text\(\): missing a required argument: 'output'"):
+            repeat_text.step(step_name="repeat", source=PathList("/data/dir1/in.txt"))
+
+    def test_unknown_argument_raises(self):
+        with pytest.raises(TypeError, match=r"repeat: repeat_text\(\): got an unexpected keyword argument 'times'"):
+            repeat_text.step(step_name="repeat", source=PathList("/data/dir1/in.txt"), output=PathList("/data/dir2/out.txt"), times=3)
+
+    def test_several_names_in_a_list(self):
+        def mask_image(image: PathList, mask: PathList, output: PathList, report: PathList) -> None: ...
+        decorated = python_step(inputs=["image", "mask"], outputs=["output", "report"])(mask_image)
+        step      = decorated.step(step_name = "mask",
+                                   image     = PathList("/data/dir1/in.nii"  ),
+                                   mask      = PathList("/data/dir1/mask.nii"),
+                                   output    = PathList("/data/dir2/out.nii" ),
+                                   report    = PathList("/data/dir2/out.txt" ))
+        assert step.inputs  == PathList(["/data/dir1/in.nii" , "/data/dir1/mask.nii"])
+        assert step.outputs == PathList(["/data/dir2/out.nii", "/data/dir2/out.txt" ])
+
+    def test_wrong_name_in_the_decorator_raises(self):
+        def copy(source: PathList, output: PathList) -> None: ...
+        with pytest.raises(TypeError, match=r"copy\(\) has no argument 'image', it has: source, output"):
+            python_step(inputs=["image"], outputs=["output"])(copy)
+
+    def test_function_with_an_argument_called_step_name_raises(self):
+        def write(output: PathList, step_name: str) -> None: ...
+        with pytest.raises(TypeError, match=r"write\(\) has an argument 'step_name': rename it"):
+            python_step(inputs=[], outputs=["output"])(write)
+
+    def test_forgotten_pathlist_in_the_decorator_raises(self):
+        def copy(source: PathList, output: PathList) -> None: ...
+        with pytest.raises(TypeError, match=r"copy\(\): 'output' is a PathList, add it to inputs or outputs"):
+            python_step(inputs=["source"], outputs=[])(copy)
+
+    def test_forgotten_optional_pathlist_in_the_decorator_raises(self):
+        def copy(source: PathList, output: PathList, mask: PathList | None = None) -> None: ...
+        with pytest.raises(TypeError, match=r"copy\(\): 'mask' is a PathList, add it to inputs or outputs"):
+            python_step(inputs=["source"], outputs=["output"])(copy)
 
 
 # --- helpers --------------------------------------------------------------------------------------

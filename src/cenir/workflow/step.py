@@ -10,6 +10,10 @@ read (inputs) and the files they write (outputs).
                 kwargs_out = {"output": work / "4D.nii"},       #                the files written
                 kwargs     = {"dtype" : "float32"})             #                the others: settings
 
+The same PythonStep, shorter to write when the function is decorated with python_step (see help(python_step)):
+
+    stack_echoes.step(step_name="stack", echoes=echoes, output=work / "4D.nii", dtype="float32")
+
 A step whose outputs all exist is done: it does not run again (see Workflow).
 A step with always_run=True runs at each Workflow.run(), and writes no files, e.g. a check that raises if a result
 looks wrong:
@@ -21,19 +25,24 @@ execute() gives back the exit code and the log (RunResult): check_result() decid
 
 from __future__ import annotations
 
+import functools
+import inspect
 import shlex
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Generic, ParamSpec, get_args, get_type_hints
 
 from cenir.command    import RunResult, run_command
 from cenir.log        import capture_prints
 from cenir.path       import PathList
 from cenir.path.marks import read_marks, remove_marks
 
-__all__ = ["Step", "CommandStep", "PythonStep"]  # public API
+__all__ = ["Step", "CommandStep", "PythonStep", "python_step", "StepFunction"]  # public API
+
+
+P = ParamSpec("P")  # the arguments of a decorated function: the editor and mypy know them in .step(...) too
 
 
 ###############################################################################
@@ -195,6 +204,76 @@ class PythonStep(Step):
     def _all_kwargs(self) -> dict[str, Any]:
         """All the arguments of the function: the files read, the files written, then the others."""
         return {**self.kwargs_in, **self.kwargs_out, **self.kwargs}
+
+
+###############################################################################
+# python_step
+###############################################################################
+
+def python_step(*, inputs: str | list[str], outputs: str | list[str]) -> Callable[[Callable[P, None]], StepFunction[P]]:
+    """Decorator of a function that reads and writes files: says which arguments are its input files, and its output files.
+    One name, or a list of names: inputs="echoes", inputs=["echoes", "mask"], inputs=[] (no input file).
+    Then .step(...) makes the PythonStep, with the arguments of the function (the editor can propose them):
+
+        @python_step(inputs="echoes", outputs="output")
+        def stack_echoes(echoes: PathList, output: PathList, dtype: str = "float32") -> None:
+            ...
+
+        stack = stack_echoes.step(step_name="stack", echoes=echoes, output=work / "4D.nii")  # a PythonStep: nothing is run
+        stack_echoes(echoes=echoes, output=work / "4D.nii")                                  # the function itself: it runs now
+
+    The other arguments (dtype) are settings: the .kwargs of the PythonStep.
+    For always_run, or for files that are not an argument of the function: write PythonStep(...).
+
+    TypeError, as soon as the function is defined, if:
+      - a name of `inputs` or `outputs` is not an argument of the function
+      - an argument is a PathList, but it is not in `inputs` or `outputs`
+      - an argument is called `step_name`: in .step(...), it is the name of the step"""
+    def decorate(function: Callable[P, None]) -> StepFunction[P]:
+        return StepFunction(function, inputs=inputs, outputs=outputs)
+    return decorate
+
+
+class StepFunction(Generic[P]):
+    """A function decorated with python_step: call it as usual, or make a step of it with .step(...)."""
+
+    def __init__(self, function: Callable[P, None], inputs: str | list[str], outputs: str | list[str]) -> None:
+        functools.update_wrapper(self, function)  # its name and its docstring stay the ones of the function
+        self.function: Callable[P, None] = function
+        self.inputs  : list[str]         = [inputs ] if isinstance(inputs , str) else inputs   # names of the arguments: the files read
+        self.outputs : list[str]         = [outputs] if isinstance(outputs, str) else outputs  # names of the arguments: the files written
+
+        files     = self.inputs + self.outputs
+        arguments = inspect.signature(function).parameters
+        if "step_name" in arguments:
+            raise TypeError(f"{function.__name__}() has an argument 'step_name': rename it, .step(step_name=...) is the name of the step")
+        for name in files:
+            if name not in arguments:
+                raise TypeError(f"{function.__name__}() has no argument {name!r}, it has: {', '.join(arguments)}")
+        for name, hint in get_type_hints(function).items():
+            is_pathlist = hint == PathList or PathList in get_args(hint)  # get_args: PathList | None
+            if is_pathlist and name not in files:
+                raise TypeError(f"{function.__name__}(): {name!r} is a PathList, add it to inputs or outputs")
+
+    def __call__(self, *args: P.args, **kwargs: P.kwargs) -> None:
+        """Runs the function, as if it was not decorated."""
+        self.function(*args, **kwargs)
+
+    def step(self, step_name: str, *args: P.args, **kwargs: P.kwargs) -> PythonStep:
+        """The PythonStep called `step_name`, that calls the function with the other arguments. Nothing is run.
+        TypeError if an argument is missing, or is not an argument of the function."""
+        try:
+            given = inspect.signature(self.function).bind(*args, **kwargs).arguments  # {argument: value}
+        except TypeError as error:
+            raise TypeError(f"{step_name}: {self.function.__name__}(): {error}") from None
+        files = self.inputs + self.outputs
+        return PythonStep(
+            name       = step_name,
+            function   = self.function,
+            kwargs_in  = {argument: value for argument, value in given.items() if argument in self.inputs },
+            kwargs_out = {argument: value for argument, value in given.items() if argument in self.outputs},
+            kwargs     = {argument: value for argument, value in given.items() if argument not in files   },
+        )
 
 
 ###############################################################################
