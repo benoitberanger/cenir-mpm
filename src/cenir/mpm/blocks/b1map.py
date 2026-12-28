@@ -131,9 +131,9 @@ class B1mapPreprocessing(Workflow):
             command = f"""
                 antsApplyTransforms
                     --dimensionality   3
-                    --input            {self.field:in}
-                    --reference-image  {self.target:in}
-                    --transform        {self.transform:in}
+                    --input            {self.field         :in}
+                    --reference-image  {self.target        :in}
+                    --transform        {self.transform     :in}
                     --interpolation    {self.interpolation}
                     --output-data-type float
                     --output           {self.field_resliced:out}

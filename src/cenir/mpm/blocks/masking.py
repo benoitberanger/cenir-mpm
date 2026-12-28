@@ -52,7 +52,7 @@ class MultiContrastMasking(Workflow):
                 name    = f"Masking_echo1_{con}",
                 command = f"""
                     mri_synthstrip
-                        --image  {self.files[con].m.item(0):in}
+                        --image  {self.files[con].m.item(0)  :in }
                         --mask   {self.individual_mask[con].m:out}
                         --border 2
                 """,

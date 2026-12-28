@@ -86,7 +86,7 @@ class tMPPCA(Workflow):
         contrasts = self.files_raw.contrasts # shortcut
 
         # prep mag
-        mag_raw = ",".join(f"{self.merged_raw[con].m:in}"  for con in contrasts)
+        mag_raw = ",".join(f"{self.merged_raw[con].m:in }" for con in contrasts)
         mag_den = ",".join(f"{self.merged_den[con].m:out}" for con in contrasts)
 
         # mask ?
@@ -97,7 +97,7 @@ class tMPPCA(Workflow):
         # phase ?
         phase_option: str = ""
         if self.has_phase:
-            pha_raw = ",".join(f"{self.merged_raw[con].p:in}"  for con in contrasts)
+            pha_raw = ",".join(f"{self.merged_raw[con].p:in }" for con in contrasts)
             pha_den = ",".join(f"{self.merged_den[con].p:out}" for con in contrasts)
             phase_option = f"""
                 --phase_in  {pha_raw}

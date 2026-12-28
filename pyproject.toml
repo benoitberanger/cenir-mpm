@@ -17,6 +17,8 @@ authors = [
 license = "MIT"
 license-files = ["LICEN[CS]E*"]
 dependencies = [
+    "nibabel>=5",
+    "numpy>=2",
     "qMT @ git+https://github.com/lsoustelle/qMT#9d9a4542193615d399a0194f14e605a8ef1c9836",
 ]
 

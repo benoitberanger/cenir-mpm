@@ -703,7 +703,9 @@ class PathList(MutableSequence[Item]):
         """In an f-string: {files} gives str(files). In the command of a CommandStep, a mark says what the files are for:
             {files:in}   the command reads them : they go in the inputs  of the step
             {files:out}  the command writes them: they go in the outputs of the step
+        The spaces around a mark are ignored, to align the curly brackets: {files:in }
         Only for a CommandStep: it removes the marks. ValueError for another mark."""
+        mark = mark.strip()
         if mark == "":
             return str(self)
         return marks.add_mark(str(self), mark)

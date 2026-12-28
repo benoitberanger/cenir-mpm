@@ -546,6 +546,12 @@ class TestConvertToPath:
 class TestMarksInFString:
     """{files:in} and {files:out}: for the command of a CommandStep, which removes the marks (tested in tests/workflow/test_step.py)."""
 
+    def test_spaces_are_ignored(self):
+        """To align the curly brackets of several lines."""
+        files = PathList("/data/dir1/mag.nii")
+        assert f"{files:in }"  == f"{files:in}"
+        assert f"{files: out}" == f"{files:out}"
+
     def test_unknown_mark_raises(self):
         files = PathList("/data/dir1/mag.nii")
         with pytest.raises(ValueError, match="unknown mark 'input'"):
