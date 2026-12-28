@@ -48,7 +48,7 @@ class TestRun:
         ]
 
     def test_messages(self, tmp_path, capsys):
-        """One line per step."""
+        """One line per step: these steps print nothing."""
         make_diamond(tmp_path).run()
         assert capsys.readouterr().out.splitlines() == [
             f"toy: workdir is {tmp_path / 'work'}",
@@ -468,13 +468,42 @@ class TestLogAndCheckResult:
         BashWorkflow(tmp_path / "work", [step]).run()
         assert read_log(tmp_path, "toy_01_bash.log") == expected_log(step, logs="hello\n", status="succeeded")
 
+    def test_step_output_is_shown_in_the_terminal(self, tmp_path, capsys):
+        """Between the messages of run(): only what the step prints (hello), not the other sections of its log file."""
+        step = bash_step("echo hello; touch out.txt", tmp_path / "work" / "out.txt")
+        BashWorkflow(tmp_path / "work", [step]).run()
+        assert capsys.readouterr().out.splitlines() == [
+            f"toy: workdir is {tmp_path / 'work'}",
+            "toy bash: running -> out.txt",
+            "hello",
+            "toy: all done",
+        ]
+
+    def test_output_of_a_failed_step_is_shown_in_the_terminal(self, tmp_path, capsys):
+        """No need to open the log file."""
+        step = bash_step("echo oops; exit 2", tmp_path / "work" / "out.txt")
+        with pytest.raises(RuntimeError, match="ended with exit code 2"):
+            BashWorkflow(tmp_path / "work", [step]).run()
+        assert capsys.readouterr().out.splitlines() == [
+            f"toy: workdir is {tmp_path / 'work'}",
+            "toy bash: running -> out.txt",
+            "oops",
+            f"toy bash: FAILED, see {tmp_path / 'work' / '.workflow' / 'toy_01_bash.log'}",
+        ]
+
+    def test_output_without_newline_at_the_end_in_the_terminal(self, tmp_path, capsys):
+        """The next message still starts on its own line."""
+        step = bash_step("printf hello; touch out.txt", tmp_path / "work" / "out.txt")
+        BashWorkflow(tmp_path / "work", [step]).run()
+        assert capsys.readouterr().out.splitlines()[-2:] == ["hello", "toy: all done"]
+
     def test_run_log_file(self, tmp_path, capsys):
-        """run(log_file=...): what the terminal shows, also in the file. Not the output of the step (hello): it is in its own log."""
+        """run(log_file=...): all that the terminal shows, also in the file."""
         out      = tmp_path / "work" / "out.txt"
         step     = bash_step("echo hello; touch out.txt", out)
         BashWorkflow(tmp_path / "work", [step]).run(log_file=tmp_path / "sub1.log")
-        assert (tmp_path / "sub1.log").read_text() == f"toy: workdir is {tmp_path / 'work'}\ntoy bash: running -> out.txt\ntoy: all done\n"
-        assert capsys.readouterr().out             == (tmp_path / "sub1.log").read_text()
+        assert "\nhello\n" in (tmp_path / "sub1.log").read_text()
+        assert capsys.readouterr().out == (tmp_path / "sub1.log").read_text()
 
     def test_override(self, tmp_path):
         """A tool that prints ERROR but exits with 0: the step catches it in check_result()."""

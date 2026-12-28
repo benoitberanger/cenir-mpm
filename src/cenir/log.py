@@ -52,7 +52,7 @@ def log_to(path    : str | os.PathLike[str],
             workflow.run()
 
     A file that exists is written again: the log of the last run only. append=True: added at its end.
-    terminal=False: only written to the file, not shown in the terminal (used by Workflow.run, for the log of each step).
+    terminal=False: only written to the file, not shown in the terminal.
     The folder of the file is created. Can be nested: a print goes to every open log
     (with terminal=False: to this file only, not to the logs around it).
     The errors printed (stderr, e.g. Python warnings) are logged too.

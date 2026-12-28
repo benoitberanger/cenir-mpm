@@ -78,7 +78,7 @@ class Workflow(ABC):
     Do it also when a job was killed (kill -9, Slurm time limit) and the last log does not end with 'succeeded'.
 
     The log of each step is in workdir/.workflow/<name>_<number>_<step>.log, e.g. b1map_01_register.log,
-    written as it comes (`tail -f` to follow it):
+    written as it comes. run() shows its [logs] part in the terminal too:
         [command]
         SmoothImage 3 scaled.nii 8.0 smoothed.nii 1        <- the command line (or function call)
 
@@ -144,7 +144,8 @@ class Workflow(ABC):
             log_file       : str | os.PathLike[str] | None = None,
             redo_next_steps: bool                          = False,
             ) -> None:
-        """Runs the steps 'to do', in the order of all_steps(). Shows one line per step, the details are in its log (see Workflow).
+        """Runs the steps 'to do', in the order of all_steps(). Shows one line per step. For a step that runs, what it prints too, as it comes:
+        the [logs] part of its log file (see Workflow).
 
         log_file       : what is shown in the terminal is also written there (a file that exists is written again)
         redo_next_steps: True -> all the steps after the first one 'to do' run too, even if their outputs exist
@@ -217,14 +218,19 @@ class Workflow(ABC):
             print(f"{title}: running -> {_names(step.outputs) or '-'}", flush=True)
             step_log = self.workdir / ".workflow" / f"{self.name}_{number:02}_{step.name}.log"
             try:
-                with log_to(step_log, terminal=False):  # a new log, written as it comes: also there if the step fails
+                with log_to(step_log, terminal=False):  # a new log. Only in the file
                     print(_LOG_START.format(command=step.description(), timestamp=datetime.now().isoformat(timespec="seconds")), end="")
+                with log_to(step_log, append=True):     # what the step prints: in the file AND in the terminal, as it comes
                     result = step.execute()
-                    step.check_result(result)  # the step decides if it failed: it raises
-                    missing = [str(path) for path in step.outputs.paths() if not path.exists()]
-                    if missing:
-                        raise RuntimeError(f"{self.name} {step.name}: ended with exit code {result.exit_code}, without writing {', '.join(missing)}")
-                    status = "succeeded" if result.exit_code == 0 else f"ended with exit code {result.exit_code}"
+                if result.log and not result.log.endswith("\n"):
+                    print(flush=True)                   # only in the terminal: the next message starts on its own line
+                with log_to(step_log, append=True):
+                    step.check_result(result)           # the step decides if it failed: it raises
+                missing = [str(path) for path in step.outputs.paths() if not path.exists()]
+                if missing:
+                    raise RuntimeError(f"{self.name} {step.name}: ended with exit code {result.exit_code}, without writing {', '.join(missing)}")
+                status = "succeeded" if result.exit_code == 0 else f"ended with exit code {result.exit_code}"
+                with log_to(step_log, terminal=False, append=True):
                     print(_LOG_END.format(status=status), end="")
             except BaseException as error:  # any error, and Ctrl+C: written in the log, then raised as usual
                 with log_to(step_log, terminal=False, append=True):
