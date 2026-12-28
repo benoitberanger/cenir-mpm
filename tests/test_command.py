@@ -31,6 +31,15 @@ class TestRunCommand:
         assert result.log              == "hello\noops\nbye\n"
         assert capsys.readouterr().out == "hello\noops\nbye\n"
 
+    def test_progress_line(self, capsys):
+        r"""A line written again on itself, with "\r": as it is in the terminal, only its last state in the log."""
+        result = run_command(["printf", r"start\n\r 1%%\r 2%%\r 3%%\nend\n"], print_command=False)
+        assert capsys.readouterr().out == "start\n\r 1%\r 2%\r 3%\nend\n"
+        assert result.log              == "start\n 3%\nend\n"
+
+    def test_line_break_of_windows(self):
+        assert run_command(["printf", r"one\r\ntwo\r\n"]).log == "one\ntwo\n"
+
     def test_command_not_found(self):
         with pytest.raises(FileNotFoundError):
             run_command(["no_such_command_xyz"])

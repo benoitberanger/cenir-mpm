@@ -1,4 +1,5 @@
 """cenir.log: what is printed is shown in the terminal AND written to a .log file (log_to, @logged), or kept as a text (capture_prints)."""
+import io
 import sys
 from pathlib import Path
 
@@ -6,7 +7,7 @@ import pytest
 
 # the things to test
 from cenir.command import run_command
-from cenir.log     import capture_prints, log_to, logged
+from cenir.log     import capture_prints, colored, format_duration, log_to, logged, prefix_prints
 
 
 class TestLogTo:
@@ -36,6 +37,15 @@ class TestLogTo:
             print("oops", file=sys.stderr)
         assert capsys.readouterr()              == ("hello\n", "oops\n")
         assert (tmp_path / "a.log").read_text() == "hello\noops\n"
+
+    def test_progress_line(self, tmp_path, capsys):
+        r"""A line written again on itself, with "\r": only its last state in the file."""
+        with log_to(tmp_path / "a.log"):
+            print(" 1%", end="\r")
+            print(" 2%", end="\r")
+            print(" 3%")
+        assert capsys.readouterr().out          == " 1%\r 2%\r 3%\n"
+        assert (tmp_path / "a.log").read_text() == " 3%\n"
 
     def test_append(self, tmp_path):
         (tmp_path / "a.log").write_text("old\n")
@@ -130,7 +140,102 @@ class TestCapturePrints:
         assert captured.getvalue() == "in\n"
 
 
+class TestPrefixPrints:
+
+    def test_each_line_starts_with_the_prefix(self, capsys):
+        """The errors (stderr) and the empty lines too."""
+        with prefix_prints("| "):
+            print("one\n\ntwo")
+            print("oops", file=sys.stderr)
+        assert capsys.readouterr() == ("| one\n| \n| two\n", "| oops\n")
+
+    def test_one_line_in_several_prints(self, capsys):
+        """One prefix per line, not per print."""
+        with prefix_prints("| "):
+            print("one, ", end="")
+            print("two")
+        assert capsys.readouterr().out == "| one, two\n"
+
+    def test_last_line_is_finished(self, capsys):
+        with prefix_prints("| "):
+            print("one", end="")
+        print("two")
+        assert capsys.readouterr().out == "| one\ntwo\n"
+
+    def test_progress_line(self, capsys):
+        r"""Written again on itself, with "\r": the prefix too."""
+        with prefix_prints("| "):
+            print(" 1%", end="\r")
+            print(" 2%")
+        assert capsys.readouterr().out == "|  1%\r|  2%\n"
+
+    def test_progress_line_is_finished(self, capsys):
+        """Stopped at 1%: the next print does not erase it."""
+        with prefix_prints("| "):
+            print(" 1%", end="\r")
+        print("two")
+        assert capsys.readouterr().out == "|  1%\r\ntwo\n"
+
+    def test_nested(self, capsys):
+        with prefix_prints("a "), prefix_prints("b "):
+            print("one\ntwo")
+        assert capsys.readouterr().out == "a b one\na b two\n"
+
+    def test_not_in_a_log_inside(self, tmp_path):
+        """Only what is shown has the prefix."""
+        with prefix_prints("| "), log_to(tmp_path / "a.log"):
+            print("hello")
+        assert (tmp_path / "a.log").read_text() == "hello\n"
+
+
+class TestColored:
+
+    def test_in_a_terminal(self, monkeypatch):
+        monkeypatch.setattr(sys, "stdout", FakeTerminal())
+        assert colored("done", "green") == "\033[32mdone\033[0m"
+
+    def test_not_in_a_terminal(self, monkeypatch):
+        """e.g. a job: its output goes to a file."""
+        monkeypatch.setattr(sys, "stdout", io.StringIO())
+        assert colored("done", "green") == "done"
+
+    def test_in_the_terminal_but_not_in_the_file(self, tmp_path, monkeypatch):
+        terminal = FakeTerminal()
+        monkeypatch.setattr(sys, "stdout", terminal)
+        with log_to(tmp_path / "a.log"):
+            print(colored("done", "green"))
+        assert terminal.getvalue()              == "\033[32mdone\033[0m\n"
+        assert (tmp_path / "a.log").read_text() == "done\n"
+
+    def test_with_a_prefix(self, monkeypatch):
+        terminal = FakeTerminal()
+        monkeypatch.setattr(sys, "stdout", terminal)
+        with prefix_prints("| "):
+            print(colored("done", "green"))
+        assert terminal.getvalue() == "| \033[32mdone\033[0m\n"
+
+
+class TestFormatDuration:
+
+    @pytest.mark.parametrize(("seconds", "text"), [
+        (   0.2, "0 s"            ),
+        (  42.5, "42 s"           ),
+        (  59.8, "1 min 00 s"     ),
+        ( 185  , "3 min 05 s"     ),
+        (3725  , "1 h 02 min 05 s"),
+    ])
+    def test_text(self, seconds, text):
+        assert format_duration(seconds) == text
+
+
 # --- helpers --------------------------------------------------------------------------------------
+
+class FakeTerminal(io.StringIO):
+    """A text stream that says it is a real terminal."""
+
+    def isatty(self) -> bool:
+        return True
+
 
 @logged
 def preprocess(subject: str, log_file: str | Path | None = None) -> str:

@@ -8,6 +8,7 @@ Used by PathList.run and CommandStep.
 
 from __future__ import annotations
 
+import io
 import os
 import shlex
 import subprocess
@@ -46,6 +47,8 @@ def run_command(args         : str | list[str]                     ,
     The output is read here and printed by Python (not written directly by the command): so it is shown wherever
     print() is shown, e.g. the VS Code debug console or Jupyter, which do not show what a command writes directly.
     Its errors (stderr) are printed with its normal output, in the order they come.
+    A progress line that the command writes again and again on itself (1%, 2% ...) stays ONE line in the terminal.
+    Only its last state is in the log.
     A command that does not exist -> FileNotFoundError."""
     if isinstance(args, str):
         args = shlex.split(args)
@@ -54,13 +57,16 @@ def run_command(args         : str | list[str]                     ,
     with subprocess.Popen(args,
                           stdout  = subprocess.PIPE,
                           stderr  = subprocess.STDOUT,   # errors with the normal output
-                          text    = True,
-                          errors  = "replace",           # bytes that are not text: shown as '?' instead of an error
-                          bufsize = 1,                   # line by line
                           ) as process:
         assert process.stdout is not None  # for mypy: stdout=PIPE gives a stream
+        output = io.TextIOWrapper(process.stdout,
+                                  errors  = "replace",   # bytes that are not text: shown as '?' instead of an error
+                                  newline = "",          # a line ends with "\n", or with "\r" (a progress line, written again): both are kept
+                                  )
         lines: list[str] = []
-        for line in process.stdout:
+        for line in output:
+            line = line.replace("\r\n", "\n")  # the line break of Windows
             print(line, end="", flush=True)
-            lines.append(line)
+            if not line.endswith("\r"):        # the next line replaces it
+                lines.append(line)
     return RunResult(exit_code=process.returncode, log="".join(lines))
