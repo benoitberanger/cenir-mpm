@@ -19,7 +19,7 @@ Two ways, the same result:
 run_command and Workflow.run are @logged: they have a `log_file` parameter.
 
 To get what is printed as a text, instead of a file: `with capture_prints() as captured:` (used by PythonStep).
-Used by Workflow.run to show its messages: prefix_prints(), colored(), format_duration().
+Used by Workflow.run to show its messages: prefix_prints(), colored().
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, ParamSpec, TypeVar
 
-__all__ = ["log_to", "logged", "capture_prints", "prefix_prints", "colored", "format_duration"]  # public API
+__all__ = ["log_to", "logged", "capture_prints", "prefix_prints", "colored"]  # public API
 
 P = ParamSpec("P")
 R = TypeVar("R")
@@ -137,15 +137,6 @@ def colored(text: str, color: str) -> str:
     if not sys.stdout.isatty():
         return text
     return f"{_COLORS[color]}{text}{_NO_COLOR}"
-
-
-def format_duration(seconds: float) -> str:
-    """e.g. '45 s', '3 min 05 s', '1 h 02 min 05 s'."""
-    minutes, seconds = divmod(round(seconds), 60)
-    hours  , minutes = divmod(minutes       , 60)
-    if hours  : return f"{hours} h {minutes:02} min {seconds:02} s"
-    if minutes: return f"{minutes} min {seconds:02} s"
-    return f"{seconds} s"
 
 
 ###############################################################################

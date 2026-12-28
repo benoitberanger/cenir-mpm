@@ -7,7 +7,7 @@ import pytest
 
 # the things to test
 from cenir.command import run_command
-from cenir.log     import capture_prints, colored, format_duration, log_to, logged, prefix_prints
+from cenir.log     import capture_prints, colored, log_to, logged, prefix_prints
 
 
 class TestLogTo:
@@ -213,19 +213,6 @@ class TestColored:
         with prefix_prints("| "):
             print(colored("done", "green"))
         assert terminal.getvalue() == "| \033[32mdone\033[0m\n"
-
-
-class TestFormatDuration:
-
-    @pytest.mark.parametrize(("seconds", "text"), [
-        (   0.2, "0 s"            ),
-        (  42.5, "42 s"           ),
-        (  59.8, "1 min 00 s"     ),
-        ( 185  , "3 min 05 s"     ),
-        (3725  , "1 h 02 min 05 s"),
-    ])
-    def test_text(self, seconds, text):
-        assert format_duration(seconds) == text
 
 
 # --- helpers --------------------------------------------------------------------------------------

@@ -52,7 +52,6 @@ from __future__ import annotations
 
 import dataclasses
 import os
-import time
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from datetime import datetime
@@ -60,11 +59,12 @@ from pathlib import Path
 from typing import ClassVar, final
 
 from cenir.checks import check_single_pathlist
-from cenir.log    import colored, format_duration, log_to, logged, prefix_prints
+from cenir.log    import log_to, logged, prefix_prints
 from cenir.path   import PathList
 
-from .step  import CommandStep, Step
-from .tools import check_tools
+from .display import OUTPUT_PREFIX, WORKFLOW_INDENT, StepMessages, file_names, print_title, title
+from .step    import CommandStep, Step
+from .tools   import check_tools
 
 __all__ = ["Workflow"]  # public API
 
@@ -167,17 +167,85 @@ class Workflow(ABC):
         Then it creates the workdir of each workflow (and workdir/.workflow, for the logs).
         A step that fails stops the run: see Step.check_result(). RuntimeError if it ends without writing all its outputs.
         If a failed step left its outputs, the files to delete are shown: nothing is deleted here."""
-        # the steps to run
         located_steps = self._located_steps()
-        steps  = [located.step for located in located_steps]
-        to_run = [step for step in steps if not step.is_done()]  # with the always_run steps
+        steps         = [located.step for located in located_steps]
+        to_run        = self._steps_to_run(steps, redo_next_steps)
+
+        # before running anything
+        self._check_steps(steps)
+        self.check_tools()
+        self._check_inputs(steps, to_run)
+        for workflow in self._all_workflows():
+            workflow.workdir.mkdir(parents=True, exist_ok=True)
+
+        print_title(f"{self.name} ({type(self).__name__})")
+        print(f"    workdir: {self.workdir}", flush=True)
+        name_width     = max((len(located.short_name) for located in located_steps), default=0)  # to align the messages
+        number_width   = len(str(len(steps)))
+        title_workflow = self  # the workflow of the last title shown
+        for number, located in enumerate(located_steps, start=1):
+            step      = located.step
+            messages  = StepMessages(position = f"[{number:>{number_width}}/{len(steps)}]",
+                                     name     = f"{located.short_name:<{name_width}}")
+            step_log  = self.workdir / ".workflow" / f"{self.name}_{number:02}_{step.name}.log"
+            new_title = located.workflow is not title_workflow
+            if new_title or step in to_run:
+                print()  # an empty line before a title, and before a step that runs
+            with prefix_prints(WORKFLOW_INDENT * located.depth):  # a plugged workflow is shown inside the one that uses it
+                if new_title:
+                    title_workflow = located.workflow
+                    print_title(f"{located.workflow_name} ({type(located.workflow).__name__})")
+                if step in to_run:
+                    self._run_step(step, step_log, messages, redo_next_steps)
+                else:
+                    messages.already_done()
+        print()
+        print_title(f"{self.name}: all done", "green")
+
+    def __repr__(self) -> str:
+        return f"{type(self).__name__}(workdir: {self.workdir})"
+
+    def header(self) -> list[str]:
+        """The lines under workdir in structure(): what a workflow wants to show (its inputs, settings). Default: nothing."""
+        return []
+
+    def structure(self) -> str:
+        """For this workflow then those in its steps(): a title `<name> (<class>)`, workdir and header().
+        Then each step: what run() will do with it, its command line (or function call), its inputs, its outputs.
+        print() shows it in the terminal."""
+        lines: list[str] = []
+        for workflow in self._all_workflows():
+            if lines:
+                lines.append("")
+            lines.append(title(f"{workflow.name} ({type(workflow).__name__})"))
+            lines.append(f"workdir: {workflow.workdir}")
+            lines += workflow.header()
+        for number, step in enumerate(self.all_steps(), start=1):
+            lines.append("")
+            lines.append(f"[{number}] {step.name} : {step.status()}")
+            lines.append(f"    {step.description()}")
+            lines.append(f"    <- {file_names(step.inputs ) or '-'}")
+            lines.append(f"    -> {file_names(step.outputs) or '-'}")
+        return "\n".join(lines)
+
+    def print(self) -> None:
+        """Shows structure() in the terminal."""
+        print(self.structure())
+
+    # --- the parts of run(), in order -----------------------------------------------------------------
+
+    def _steps_to_run(self, steps: list[Step], redo_next_steps: bool) -> list[Step]:
+        """The steps not done yet, with the always_run steps. redo_next_steps: also all the steps after the first one to do."""
+        to_run = [step for step in steps if not step.is_done()]
         if redo_next_steps:
             to_redo = [step for step in to_run if not step.always_run]  # an always_run step does not start a redo
             if to_redo:
                 first  = steps.index(to_redo[0])
                 to_run = [step for index, step in enumerate(steps) if step.always_run or index >= first]
+        return to_run
 
-        # check the steps and the tools
+    def _check_steps(self, steps: list[Step]) -> None:
+        """ValueError if the steps are not well written: their names, their outputs, their commands (see run())."""
         names    = [step.name for step in steps]
         commands = [command
                     for workflow         in self._all_workflows()
@@ -200,9 +268,9 @@ class Workflow(ABC):
             if isinstance(step, CommandStep) and step.program not in commands:
                 raise ValueError(f"{self.name}: the step {step.name!r} calls {step.program!r}, which is not in "
                                  f"{type(self).__name__}.TOOLS: add it (in the list of its package), so that run() checks it")
-        self.check_tools()
 
-        # check the inputs: they must exist, or be written by a step before
+    def _check_inputs(self, steps: list[Step], to_run: list[Step]) -> None:
+        """FileNotFoundError if an input of a step to run does not exist, and no step before writes it."""
         written: set[Path] = set()
         missing: list[str] = []
         for step in steps:
@@ -212,90 +280,43 @@ class Workflow(ABC):
         if missing:
             raise FileNotFoundError("input not found, and written by no step before:\n  " + "\n  ".join(missing))
 
-        # run
-        for workflow in self._all_workflows():
-            workflow.workdir.mkdir(parents=True, exist_ok=True)
-        _print_title(f"{self.name} ({type(self).__name__})")
-        print(f"    workdir: {self.workdir}", flush=True)
-        name_width     = max((len(located.short_name) for located in located_steps), default=0)  # to align the messages
-        number_width   = len(str(len(steps)))
-        title_workflow = self  # the workflow of the last title shown
-        for number, located in enumerate(located_steps, start=1):
-            is_running = located.step in to_run
-            if located.workflow is not title_workflow or is_running:
-                print()  # an empty line before a title, and before a step that runs
-            with prefix_prints("    " * located.depth):  # a plugged workflow is shown inside the one that uses it
-                if located.workflow is not title_workflow:
-                    title_workflow = located.workflow
-                    _print_title(f"{located.workflow_name} ({type(located.workflow).__name__})")
+    def _run_step(self, step: Step, step_log: PathList, messages: StepMessages, redo_next_steps: bool) -> None:
+        """Runs ONE step, and says in the terminal when it starts, when it ends, and what to do if it failed."""
+        messages.running(step.outputs)
+        try:
+            status = self._execute_step(step, step_log)
+        except BaseException:  # any error, and Ctrl+C: what to do is shown, then it is raised as usual
+            advice = [f"see {step_log}"]
+            if step.is_done():   # it left its outputs: the next run would skip it
+                advice.append(f"to run it again, first delete: {', '.join(str(path) for path in step.outputs.paths())}")
+            if redo_next_steps:  # the old outputs of the next steps can still be there
+                advice.append("next time, use run(redo_next_steps=True) again")
+            messages.failed(advice)
+            raise
+        messages.ended(status)
 
-                step     = located.step
-                position = f"[{number:>{number_width}}/{len(steps)}]"
-                name     = f"{located.short_name:<{name_width}}"
-                indent   = " " * (len(position) + 1)  # below the time
-                if not is_running:
-                    _print_status(position, name, "already done", "grey")
-                    continue
-                _print_status(position, name, "running", "yellow")
-                if step.outputs.paths():
-                    print(f"{indent}-> {_names(step.outputs)}", flush=True)
-                start    = time.monotonic()
-                step_log = self.workdir / ".workflow" / f"{self.name}_{number:02}_{step.name}.log"
-                try:
-                    with log_to(step_log, terminal=False):  # a new log. Only in the file
-                        print(_LOG_START.format(command=step.description(), timestamp=datetime.now().isoformat(timespec="seconds")), end="")
-                    with prefix_prints("  │ "), log_to(step_log, append=True):  # what the step prints: in the file AND in the terminal, as it comes
-                        result = step.execute()
-                        step.check_result(result)           # the step decides if it failed: it raises
-                    missing = [str(path) for path in step.outputs.paths() if not path.exists()]
-                    if missing:
-                        raise RuntimeError(f"{self.name} {step.name}: ended with exit code {result.exit_code}, without writing {', '.join(missing)}")
-                    status = "succeeded" if result.exit_code == 0 else f"ended with exit code {result.exit_code}"
-                    with log_to(step_log, terminal=False, append=True):
-                        print(_LOG_END.format(status=status), end="")
-                    _print_status(position, name, status, "green" if result.exit_code == 0 else "yellow", format_duration(time.monotonic() - start))
-                except BaseException as error:  # any error, and Ctrl+C: written in the log, then raised as usual
-                    with log_to(step_log, terminal=False, append=True):
-                        print(_LOG_END.format(status=f"failed: {type(error).__name__}: {error}"), end="")
-                    _print_status(position, name, "FAILED", "red", format_duration(time.monotonic() - start))
-                    print(f"{indent}see {step_log}", flush=True)
-                    if step.is_done():   # it left its outputs: the next run would skip it
-                        print(f"{indent}to run it again, first delete: {', '.join(str(path) for path in step.outputs.paths())}", flush=True)
-                    if redo_next_steps:  # the old outputs of the next steps can still be there
-                        print(f"{indent}next time, use run(redo_next_steps=True) again", flush=True)
-                    raise
-        print()
-        _print_title(f"{self.name}: all done", "green")
+    def _execute_step(self, step: Step, step_log: PathList) -> str:
+        """Executes ONE step, and writes its log file. Gives its status: "succeeded", or "ended with exit code 2" (its outputs are written).
+        Raises if it failed: see Step.check_result(), or if an output is not written."""
+        with log_to(step_log, terminal=False):  # a new log. Only in the file
+            print(_LOG_START.format(command=step.description(), timestamp=datetime.now().isoformat(timespec="seconds")), end="")
+        try:
+            with prefix_prints(OUTPUT_PREFIX), log_to(step_log, append=True):  # what the step prints: in the file AND in the terminal, as it comes
+                result = step.execute()
+                step.check_result(result)  # the step decides if it failed: it raises
+            missing = [str(path) for path in step.outputs.paths() if not path.exists()]
+            if missing:
+                raise RuntimeError(f"{self.name} {step.name}: ended with exit code {result.exit_code}, without writing {', '.join(missing)}")
+        except BaseException as error:  # any error, and Ctrl+C: written in the log, then raised as usual
+            with log_to(step_log, terminal=False, append=True):
+                print(_LOG_END.format(status=f"failed: {type(error).__name__}: {error}"), end="")
+            raise
+        status = "succeeded" if result.exit_code == 0 else f"ended with exit code {result.exit_code}"
+        with log_to(step_log, terminal=False, append=True):
+            print(_LOG_END.format(status=status), end="")
+        return status
 
-    def __repr__(self) -> str:
-        return f"{type(self).__name__}(workdir: {self.workdir})"
-
-    def header(self) -> list[str]:
-        """The lines under workdir in structure(): what a workflow wants to show (its inputs, settings). Default: nothing."""
-        return []
-
-    def structure(self) -> str:
-        """For this workflow then those in its steps(): a title `<name> (<class>)`, workdir and header().
-        Then each step: what run() will do with it, its command line (or function call), its inputs, its outputs.
-        print() shows it in the terminal."""
-        lines: list[str] = []
-        for workflow in self._all_workflows():
-            if lines:
-                lines.append("")
-            lines.append(_title(f"{workflow.name} ({type(workflow).__name__})"))
-            lines.append(f"workdir: {workflow.workdir}")
-            lines += workflow.header()
-        for number, step in enumerate(self.all_steps(), start=1):
-            lines.append("")
-            lines.append(f"[{number}] {step.name} : {step.status()}")
-            lines.append(f"    {step.description()}")
-            lines.append(f"    <- {_names(step.inputs ) or '-'}")
-            lines.append(f"    -> {_names(step.outputs) or '-'}")
-        return "\n".join(lines)
-
-    def print(self) -> None:
-        """Shows structure() in the terminal."""
-        print(self.structure())
+    # --- the workflows and their steps ----------------------------------------------------------------
 
     def _located_steps(self) -> list[_LocatedStep]:
         """The steps of all_steps(), each one with the workflow it comes from."""
@@ -351,24 +372,3 @@ class _LocatedStep:
     workflow     : Workflow  # its own workflow
     workflow_name: str       # e.g. "b1map" ; "middle.b1map" when b1map is plugged into middle, itself plugged into the main one
     depth        : int       # 0: a step of the main workflow, 1: of a workflow plugged into it, ...
-
-
-def _title(text: str) -> str:
-    """━━━ text ━━━━━━━━━━ (70 characters, more if the text is longer)"""
-    return f"━━━ {text} ".ljust(70, "━")
-
-
-def _print_title(text: str, color: str = "bold") -> None:
-    print(colored(_title(text), color), flush=True)
-
-
-def _print_status(position: str, name: str, status: str, color: str, duration: str = "") -> None:
-    """[ 1/11] 14:15:00 register  succeeded     45 s"""
-    colored_name   = colored(name, "bold")
-    colored_status = colored(f"{status:<12}", color)
-    print(f"{position} {datetime.now():%H:%M:%S} {colored_name}  {colored_status}  {duration}".rstrip(), flush=True)
-
-
-def _names(pathlist: PathList) -> str:
-    """The file names, groups removed, e.g. 'b1map_3_field_scaled.nii, b1map_4_field_smoothed.nii' ; '' for none."""
-    return ", ".join(path.name for path in pathlist.paths())
