@@ -34,13 +34,13 @@ class tMPPCA(Workflow):
         super().__init__(workdir, name)
 
         # inputs
-        self.files_raw: MultiContrastContainer[PathList] = files_raw
+        self.files_raw    : MultiContrastContainer[PathList] = files_raw
         self.mask = check_single_pathlist(PathList(mask)) if mask is not None else None
-        self.window: tuple[int,int,int] = window
-        self.phase_scaling: int | float = phase_scaling
+        self.window       : tuple[int,int,int]               = window
+        self.phase_scaling: int | float                      = phase_scaling
 
         # settings
-        self.has_mask: bool = self.mask is not None
+        self.has_mask : bool = self.mask is not None
         self.has_phase: bool = files_raw.p.count > 0
 
         # outputs
@@ -125,7 +125,12 @@ class tMPPCA(Workflow):
 
     def header(self) -> list[str]:
         """"""
-        return []
+        return [
+            f"contrasts: {self.files_raw.contrasts.__name__}, {len(self.files_raw)} contrasts",
+            f'total number of files for the 4D denoising: {self.files_raw.m.count}',
+            f'complex denoising: {self.has_phase}',
+            f'denoise in mask: {self.has_mask}',
+        ]
 
 
 ###############################################################################

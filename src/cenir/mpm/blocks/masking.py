@@ -49,7 +49,7 @@ class MultiContrastMasking(Workflow):
 
         for con in self.files.contrasts:
             mask_contrast = CommandStep(
-                name    = f"Masking_echo1_{con}",
+                name    = f"masking_echo1_{con}",
                 command = f"""
                     mri_synthstrip
                         --image  {self.files[con].m.item(0)  :in }
