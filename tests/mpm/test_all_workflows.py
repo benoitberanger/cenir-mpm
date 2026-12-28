@@ -1,4 +1,4 @@
-"""What every workflow of cenir.mpm must respect. The external tools are not needed: they are replaced by a fake.
+"""What every workflow of cenir.mpm must respect. The steps are not really run: commands and Python functions are replaced by a fake.
 
 The engine (what runs again, logs, errors, print) is tested in tests/workflow.
 What is specific to one workflow (a calculation, a choice, a validation) is tested in its own file.
@@ -23,7 +23,7 @@ import cenir.mpm.pipelines
 from cenir.command  import RunResult
 from cenir.mpm      import JSPqMTContrast, MagPhaseContainer, MultiContrastContainer
 from cenir.path     import PathList
-from cenir.workflow import CommandStep, Workflow
+from cenir.workflow import CommandStep, PythonStep, Step, Workflow
 
 
 # defined here, above the tests: the list of workflows is needed at import time
@@ -53,18 +53,19 @@ class TestAllWorkflows:
         for step in workflow.all_steps():
             assert step.name in structure
 
-    def test_run_with_fake_tools(self, workflow_class, tmp_path, monkeypatch):
+    def test_run_with_fake_steps(self, workflow_class, tmp_path, monkeypatch):
         """run() goes to the end: it raises if the steps are not well connected, e.g. an input that no step writes,
         2 steps that write the same file, a command not in TOOLS. Then the result is there.
-        The fake replaces each command: it only writes the outputs of the step (empty files)."""
+        The fake replaces each command and each Python function: it only writes the outputs of the step (empty files)."""
         steps_run = []
 
-        def fake_execute(step: CommandStep) -> RunResult:
+        def fake_execute(step: Step) -> RunResult:
             steps_run.append(step.name)
             step.outputs.touch()
             return RunResult(exit_code=0, log="")
 
         monkeypatch.setattr(CommandStep, "execute"    , fake_execute)
+        monkeypatch.setattr(PythonStep , "execute"    , fake_execute)
         monkeypatch.setattr(Workflow   , "check_tools", lambda workflow: None)
 
         workflow = make_workflow(workflow_class, tmp_path)
