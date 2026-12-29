@@ -103,9 +103,10 @@ def make_workflow(workflow_class: type[Workflow], options: dict[str, Any], tmp_p
 def remove_phase(images: MagPhaseContainer | MultiContrastContainer) -> None:
     if isinstance(images, MultiContrastContainer):
         for con in images:
-            images[con].p = PathList()
+            remove_phase(images[con])
     else:
-        images.p = PathList()
+        images.p      = PathList()
+        images.json.p = []
 
 
 def make_fake(cls: Any, tmp_path: Path, name: str) -> Any:
@@ -123,6 +124,11 @@ def make_fake(cls: Any, tmp_path: Path, name: str) -> Any:
     # a class: its arguments first
     cls  = get_origin(cls) or cls  # MultiContrastContainer[PathList] -> MultiContrastContainer
     fake = cls(**make_fake_arguments(cls, tmp_path, name))
+
+    # special case: a MagPhaseContainer made by hand reads no JSON, its content is given after ; one file: one echo
+    if isinstance(fake, MagPhaseContainer):
+        fake.json.m = [{"EchoNumber": 1, "EchoTime": 0.0025}]
+        fake.json.p = [{"EchoNumber": 1, "EchoTime": 0.0025}]
 
     # special case: a new MultiContrastContainer is empty, it is filled after
     if isinstance(fake, MultiContrastContainer):

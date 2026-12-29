@@ -30,7 +30,11 @@ class MultiContrastMasking(Workflow):
                  name   : str | None = None,  # None: NAME, "multicontrastmasking"
                 ) -> None:
         super().__init__(workdir, name)
+
+        # inputs
         self.files: MultiContrastContainer[PathList] = files
+
+        # setttings
 
         # outputs
         self.individual_mask: MultiContrastContainer[PathList] = MultiContrastContainer(files.contrasts)

@@ -265,6 +265,47 @@ class TestFromPathList:
             MagPhaseContainer.from_pathlist(mixed)
 
 
+class TestMagPhaseContainerJson:
+    """.json.m and .json.p: the content of the JSON sidecars, one dict per file, in the order of .m and .p."""
+
+    def test_same_order_as_the_files(self, tmp_path):
+        """The files are sorted by EchoTime, not by name: here e1.nii is the 2nd echo."""
+        (tmp_path / "e1.json"   ).write_text('{"ImageType": ["ORIGINAL", "PRIMARY", "M"], "EchoTime": 0.005 , "EchoNumber": 2}')
+        (tmp_path / "e2.json"   ).write_text('{"ImageType": ["ORIGINAL", "PRIMARY", "M"], "EchoTime": 0.0025, "EchoNumber": 1}')
+        (tmp_path / "e1_ph.json").write_text('{"ImageType": ["ORIGINAL", "PRIMARY", "P"], "EchoTime": 0.005 , "EchoNumber": 2}')
+        (tmp_path / "e2_ph.json").write_text('{"ImageType": ["ORIGINAL", "PRIMARY", "P"], "EchoTime": 0.0025, "EchoNumber": 1}')
+        files = PathList([tmp_path / "e1.nii", tmp_path / "e2.nii", tmp_path / "e1_ph.nii", tmp_path / "e2_ph.nii"])
+        contrast = MagPhaseContainer.from_pathlist(files)
+        assert contrast.m.name == ["e2.nii"   , "e1.nii"   ]
+        assert contrast.p.name == ["e2_ph.nii", "e1_ph.nii"]
+        assert contrast.json.m == [{"ImageType": ["ORIGINAL", "PRIMARY", "M"], "EchoTime": 0.0025, "EchoNumber": 1},
+                                   {"ImageType": ["ORIGINAL", "PRIMARY", "M"], "EchoTime": 0.005 , "EchoNumber": 2}]
+        assert contrast.json.p == [{"ImageType": ["ORIGINAL", "PRIMARY", "P"], "EchoTime": 0.0025, "EchoNumber": 1},
+                                   {"ImageType": ["ORIGINAL", "PRIMARY", "P"], "EchoTime": 0.005 , "EchoNumber": 2}]
+
+    def test_kept_in_memory(self, tmp_path):
+        """The JSON files are not read again: they are deleted here."""
+        (tmp_path / "e1.json"   ).write_text('{"ImageType": ["ORIGINAL", "PRIMARY", "M"], "EchoTime": 0.0025, "EchoNumber": 1}')
+        (tmp_path / "e1_ph.json").write_text('{"ImageType": ["ORIGINAL", "PRIMARY", "P"], "EchoTime": 0.0025, "EchoNumber": 1}')
+        contrast = MagPhaseContainer.from_pathlist(PathList([tmp_path / "e1.nii", tmp_path / "e1_ph.nii"]))
+        (tmp_path / "e1.json"   ).unlink()
+        (tmp_path / "e1_ph.json").unlink()
+        assert contrast.json.m[0]["EchoNumber"] == 1
+        assert contrast.json.p[0]["EchoNumber"] == 1
+
+    def test_empty_when_made_by_hand(self):
+        """MagPhaseContainer(m=, p=) reads nothing: these files do not exist."""
+        contrast = MagPhaseContainer(m=PathList("/data/e1.nii"), p=PathList("/data/e1_ph.nii"))
+        assert contrast.json.m == []
+        assert contrast.json.p == []
+
+    def test_given(self):
+        """The JSON of another container, e.g. the raw files, for the denoised files."""
+        raw      = MagPhaseContainer(m=PathList("/data/raw.nii"), p=PathList("/data/raw_ph.nii"))
+        denoised = MagPhaseContainer(m=PathList("/data/den.nii"), p=PathList("/data/den_ph.nii"), json=raw.json)
+        assert denoised.json is raw.json
+
+
 # --- MultiContrastContainer -----------------------------------------------------------------------
 
 class TestMultiContrastContainer:
@@ -534,6 +575,41 @@ class TestB1mapFromPathList:
         """Dir.DREAM has no `$`: it also finds the reference voltage, S18_b1map_3DREAM_RefVolt."""
         with pytest.raises(ValueError, match=r"expected 1 magnitude and 1 B1\+ field, got 2 and 1"):
             B1mapContainer.from_pathlist(PathList(session).gdir(Dir.DREAM).gfile(File.NII))
+
+
+class TestB1mapJson:
+    """.json.mag and .json.field: the content of the 2 JSON sidecars, read once, when the container is made."""
+
+    def test_from_2_searches(self, tmp_path):
+        (tmp_path / "mag.json"  ).write_text('{"FlipAngle": 80}')
+        (tmp_path / "field.json").write_text('{"FlipAngle": 80, "ImageComments": "flip angle map"}')
+        b1map = B1mapContainer(mag=PathList(tmp_path / "mag.nii"), field=PathList(tmp_path / "field.nii"))
+        assert b1map.json.mag   == {"FlipAngle": 80}
+        assert b1map.json.field == {"FlipAngle": 80, "ImageComments": "flip angle map"}
+
+    def test_from_pathlist(self, tmp_path):
+        (tmp_path / "mag.json"  ).write_text('{"FlipAngle": 80}')
+        (tmp_path / "field.json").write_text('{"FlipAngle": 80, "ImageComments": "flip angle map"}')
+        b1map = B1mapContainer.from_pathlist(PathList([tmp_path / "field.nii", tmp_path / "mag.nii"]))
+        assert b1map.json.mag   == {"FlipAngle": 80}
+        assert b1map.json.field == {"FlipAngle": 80, "ImageComments": "flip angle map"}
+
+    def test_kept_in_memory(self, tmp_path):
+        """infer_scale() does not read the JSON file again: it is deleted here."""
+        (tmp_path / "field.json").write_text('{"FlipAngle": 80, "ImageComments": "flip angle map"}')
+        b1map = B1mapContainer(mag=PathList("/data/dir1/mag.nii"), field=PathList(tmp_path / "field.nii"))
+        (tmp_path / "field.json").unlink()
+        assert b1map.infer_scale() == pytest.approx(1/800)
+
+    def test_no_sidecar_with_a_given_scale(self):
+        """The JSON files do not exist: accepted, the scale is known."""
+        b1map = B1mapContainer(mag=PathList("/data/dir1/mag.nii"), field=PathList("/data/dir2/field.nii"), scale=1/1000)
+        assert b1map.json.mag   is None
+        assert b1map.json.field is None
+
+    def test_no_sidecar_without_scale_raises(self):
+        with pytest.raises(FileNotFoundError, match="/data/dir2/field.nii : no JSON sidecar"):
+            B1mapContainer(mag=PathList("/data/dir1/mag.nii"), field=PathList("/data/dir2/field.nii"))
 
 
 # --- helpers --------------------------------------------------------------------------------------
