@@ -1,4 +1,7 @@
-"""MultiContrastMasking: the 1st echo of each contrast is masked, then the masks are merged into one."""
+"""Masking workflows
+MultiContrastMasking: the 1st echo of each contrast is masked, then the masks are merged into one.
+MaskFirstEcho: the 1st echo of each contrast is masked, then the masks are refined (dilate, close, fill-holes, erode)
+"""
 
 from __future__ import annotations
 
@@ -9,7 +12,7 @@ from cenir.workflow import CommandStep, Step, Workflow
 
 from cenir.mpm.container import MultiContrastContainer
 
-__all__ = ["MultiContrastMasking"]  # public API
+__all__ = ["MultiContrastMasking", "MaskFirstEcho"]  # public API
 
 
 class MultiContrastMasking(Workflow):
@@ -103,7 +106,7 @@ class MaskFirstEcho(Workflow):
         # inputs
         self.files: MultiContrastContainer[PathList] = files
 
-        # setttings
+        # settings
         self.first_echo: MultiContrastContainer[PathList] = MultiContrastContainer(files.contrasts)
 
         # outputs
@@ -116,6 +119,7 @@ class MaskFirstEcho(Workflow):
 
     @property
     def result(self) -> PathList:
+        """Cleaned (i.e. refined) masks of the first echo of each contrast"""
         return self.mask_clean.m
 
     def steps(self) -> list[Step]:
@@ -124,7 +128,7 @@ class MaskFirstEcho(Workflow):
         for con in self.files.contrasts:
 
             step_mask_raw = CommandStep(
-                name    = f"{self.name}::synthstrip_{con}",
+                name    = f"synthstrip_{con}",
                 command = f"""
                     mri_synthstrip
                         --image  {self.first_echo[con].m:in }
@@ -135,7 +139,7 @@ class MaskFirstEcho(Workflow):
             step_list.append(step_mask_raw)
 
             step_mask_clean = CommandStep(
-                name    = f"{self.name}::qsmxt_maskclean_{con}",
+                name    = f"qsmxt_maskclean_{con}",
                 command = f"""
                     qsmxt mask dilate
                         --iterations 2

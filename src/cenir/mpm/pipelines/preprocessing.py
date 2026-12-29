@@ -72,11 +72,11 @@ class MultiContrastPreprocessing(Workflow):
         # Masking the cleaned first echo of each contrast
         workdir_masking = self.workdir / "02_Masking"
 
-        WF_cleanmask = MaskFirstEcho(
+        WF_maskfirstecho = MaskFirstEcho(
             files   = WF_tmppca_denoising.files_den,
             workdir = workdir_masking,
         )
-        step_list.append(WF_cleanmask)
+        step_list.append(WF_maskfirstecho)
 
         return step_list
 
