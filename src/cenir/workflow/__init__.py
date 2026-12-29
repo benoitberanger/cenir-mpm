@@ -3,8 +3,8 @@
   Workflow           steps run in a work dir, one after the other, those done are skipped     (help(Workflow))
   CommandStep        a step that runs ONE command line                                        (help(CommandStep))
   PythonStep         a step that calls ONE Python function                                    (help(PythonStep))
-  python_step        decorator of a function: its .step(...) makes a PythonStep               (help(python_step))
-  StepFunction       a function decorated with python_step
+  python_step        from a function, makes another one that gives a PythonStep               (help(python_step))
+  StepFunction       what python_step gives
   Step               what every step has: name, inputs, outputs
   check_tools        checks that external tools (ANTs, FSL, AFNI ...) are in the PATH
   MissingToolError   error of check_tools

@@ -26,7 +26,7 @@ from __future__ import annotations
 import os
 
 from cenir.path     import PathList
-from cenir.workflow import CommandStep, PythonStep, Step, Workflow
+from cenir.workflow import CommandStep, Step, Workflow, python_step
 
 __all__ = ["MyWorkflow"]  # public API
 
@@ -80,12 +80,11 @@ class MyWorkflow(Workflow):
             command = f"mkdir {self.dir_1:out}",  # :out the files written, :in the files read (here, none)
         )
 
-        # a PythonStep calls a named function (not a lambda): here it makes the 2nd dir inside the 1st one
-        mkdir_by_python = PythonStep(
-            name       = "mkdir_by_python",
-            function   = _make_dir,
-            kwargs_out = {"path": self.dir_2},  # its arguments: the files written. <-- also kwargs_in: the files read, kwargs: the settings
-            inputs     = self.dir_1,            # not an argument of _make_dir, but it must exist first: made by the step before
+        # a Python function, written at the end of this file: here it makes the 2nd dir inside the 1st one
+        mkdir_by_python = _step_make_dir(  # <-- your function, or one already prepared, e.g. step_merge_to_4d of cenir.nifti
+            step_name = "mkdir_by_python",
+            parent    = self.dir_1,        # the arguments of the function. The function is not run now: run() does it
+            path      = self.dir_2,
         )
 
         return [mkdir_by_command, mkdir_by_python]  # a plugged Workflow can be in this list too: its steps run here, named <its name>.<step>
@@ -99,6 +98,8 @@ class MyWorkflow(Workflow):
 # internals
 ###############################################################################
 
-def _make_dir(path: PathList) -> None:
-    """Makes the dir `path`. Its parent must exist."""
+# a function used as a step: python_step says which arguments are the files read (inputs), and the files written (outputs)
+@python_step(inputs="parent", outputs="path")  # <-- several files: a list of names. The other arguments are settings. See help(PythonStep)
+def _step_make_dir(parent: PathList, path: PathList) -> None:
+    """Makes the dir `path`, inside `parent`. `parent` is only here as an input: run() checks that it exists, or that a step before makes it."""
     path.mkdir()

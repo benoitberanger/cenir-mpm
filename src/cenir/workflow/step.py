@@ -4,15 +4,13 @@ read (inputs) and the files they write (outputs).
     CommandStep(name    = "smooth",
                 command = f"SmoothImage 3 {scaled:in} 8.0 {smoothed:out} 1")  # scaled, smoothed: PathList. :in read, :out written
 
-    PythonStep (name       = "stack",
-                function   = stack_echoes,                      # a named function, that writes the outputs
-                kwargs_in  = {"echoes": echoes},                # its arguments: the files read
-                kwargs_out = {"output": work / "4D.nii"},       #                the files written
-                kwargs     = {"dtype" : "float32"})             #                the others: settings
+    @python_step(inputs="echoes", outputs="output")                               # which arguments are the files read, and written
+    def step_stack_echoes(echoes: PathList, output: PathList, dtype: str = "float32") -> None:
+        ...
 
-The same PythonStep, shorter to write when the function is decorated with python_step (see help(python_step)):
+    step_stack_echoes(step_name="stack", echoes=echoes, output=stacked)           # makes a PythonStep: nothing is run now
 
-    stack_echoes.step(step_name="stack", echoes=echoes, output=work / "4D.nii", dtype="float32")
+For an imported function, and for the steps already prepared (e.g. in cenir.nifti): see help(PythonStep).
 
 A step whose outputs all exist is done: it does not run again (see Workflow).
 A step with always_run=True runs at each Workflow.run(), and writes no files, e.g. a check that raises if a result
@@ -32,7 +30,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Generic, ParamSpec, get_args, get_type_hints
+from typing import Any, Generic, ParamSpec, get_args, get_type_hints, overload
 
 from cenir.command    import RunResult, run_command
 from cenir.log        import capture_prints
@@ -42,7 +40,7 @@ from cenir.path.marks import read_marks, remove_marks
 __all__ = ["Step", "CommandStep", "PythonStep", "python_step", "StepFunction"]  # public API
 
 
-P = ParamSpec("P")  # the arguments of a decorated function: the editor and mypy know them in .step(...) too
+P = ParamSpec("P")  # the arguments of a function given to python_step: the editor and mypy know them when a step is made
 
 
 ###############################################################################
@@ -147,14 +145,56 @@ class CommandStep(Step):
 
 @dataclass(kw_only=True)
 class PythonStep(Step):
-    """ONE call of a Python function. The function writes the outputs (give it their paths).
+    """ONE call of a Python function. The function receives the paths of its files, and writes the outputs itself.
 
-    Its arguments, by name, are given in 3 dicts:
-        kwargs_in   the files that it reads  : they are the .inputs  of the step
-        kwargs_out  the files that it writes : they are the .outputs of the step
-        kwargs      the others, e.g. settings
-        PythonStep(name="stack", function=stack_echoes, kwargs_in={"echoes": echoes}, kwargs_out={"output": stacked}, kwargs={"dtype": "float32"})
-        # calls stack_echoes(echoes=echoes, output=stacked, dtype="float32")
+    Usually made with python_step, in one of these 3 ways:
+
+    1. A local function, only used in your workflow file: decorate it. `inputs` and `outputs` say which arguments are the
+    files read, and the files written. The others are settings:
+
+        @python_step(inputs="echoes", outputs="output")
+        def _step_stack_echoes(echoes: PathList, output: PathList, dtype: str = "float32") -> None:
+            ...
+
+    Then call it in steps(), with a name for the step. This makes the PythonStep, the function runs later, in Workflow.run():
+
+        stack = _step_stack_echoes(
+            step_name = "stack",
+            echoes    = self.echoes,
+            output    = self.stacked,
+            dtype     = "float64",
+        )
+
+    2. An imported function: give it to python_step. The function does not change, the result has its own name, and is called
+    the same way:
+
+        from mymodule import stack_echoes
+
+        step_stack_echoes = python_step(stack_echoes, inputs="echoes", outputs="output")
+
+        stack = step_stack_echoes(step_name="stack", echoes=self.echoes, output=self.stacked)
+
+    3. Some functions of cenir have their step already prepared, called step_<function>. In cenir.nifti:
+
+        merge_to_4d -> step_merge_to_4d    the 3D images stacked in one 4D file
+        split_to_3d -> step_split_to_3d    each volume of a 4D file in its own 3D file
+
+        from cenir.nifti import step_merge_to_4d
+
+        merge = step_merge_to_4d(step_name="merge", images_3D=self.echoes, image_4D=self.stacked)
+
+    More about python_step (several files, errors): help(python_step).
+
+    Without python_step, only needed for always_run, or for files that are not an argument of the function. The arguments of
+    the function, by name, are given in 3 dicts:
+
+        PythonStep(
+            name       = "stack",
+            function   = stack_echoes,
+            kwargs_in  = {"echoes": self.echoes },  # the files read
+            kwargs_out = {"output": self.stacked},  # the files written
+            kwargs     = {"dtype" : "float64"   },  # the others: settings
+        )
 
     `inputs` and `outputs` are for the files that are not an argument of the function, e.g. a JSON sidecar that it finds itself.
     They are added after the ones of kwargs_in and kwargs_out. A file given several times is kept once.
@@ -210,32 +250,52 @@ class PythonStep(Step):
 # python_step
 ###############################################################################
 
-def python_step(*, inputs: str | list[str], outputs: str | list[str]) -> Callable[[Callable[P, None]], StepFunction[P]]:
-    """Decorator of a function that reads and writes files: says which arguments are its input files, and its output files.
-    One name, or a list of names: inputs="echoes", inputs=["echoes", "mask"], inputs=[] (no input file).
-    Then .step(...) makes the PythonStep, with the arguments of the function (the editor can propose them):
+# the 2 ways to call python_step, for mypy and the editor
+@overload
+def python_step(function: Callable[P, None], *, inputs: str | list[str], outputs: str | list[str]) -> StepFunction[P]: ...
+@overload
+def python_step(                             *, inputs: str | list[str], outputs: str | list[str]) -> Callable[[Callable[P, None]], StepFunction[P]]: ...
 
+def python_step(function: Callable[P, None] | None = None,
+                *,
+                inputs  : str | list[str],
+                outputs : str | list[str],
+                ) -> StepFunction[P] | Callable[[Callable[P, None]], StepFunction[P]]:
+    """Makes steps from a function that reads and writes files. `inputs`, `outputs`: which arguments are its input files, and
+    its output files. One name, or a list of names: inputs="echoes", inputs=["echoes", "mask"], inputs=[] (no input file).
+
+    Two ways to write it, the same result:
+
+        # 1. from an existing function: stack_echoes stays a simple function
+        step_stack_echoes = python_step(stack_echoes, inputs="echoes", outputs="output")
+
+        # 2. as a decorator, for a function that is only used as a step
         @python_step(inputs="echoes", outputs="output")
-        def stack_echoes(echoes: PathList, output: PathList, dtype: str = "float32") -> None:
+        def step_stack_echoes(echoes: PathList, output: PathList, dtype: str = "float32") -> None:
             ...
 
-        stack = stack_echoes.step(step_name="stack", echoes=echoes, output=work / "4D.nii")  # a PythonStep: nothing is run
-        stack_echoes(echoes=echoes, output=work / "4D.nii")                                  # the function itself: it runs now
+    Then a call makes a PythonStep, with the arguments of the function (the editor can propose them). Nothing is run:
+
+        stack = step_stack_echoes(step_name="stack", echoes=echoes, output=work / "4D.nii")
 
     The other arguments (dtype) are settings: the .kwargs of the PythonStep.
+    To run the function itself: step_stack_echoes.function(echoes=echoes, output=work / "4D.nii").
     For always_run, or for files that are not an argument of the function: write PythonStep(...).
 
-    TypeError, as soon as the function is defined, if:
+    TypeError, as soon as python_step is called, if:
       - a name of `inputs` or `outputs` is not an argument of the function
       - an argument is a PathList, but it is not in `inputs` or `outputs`
-      - an argument is called `step_name`: in .step(...), it is the name of the step"""
+      - an argument is called `step_name`: it is the name of the step"""
     def decorate(function: Callable[P, None]) -> StepFunction[P]:
         return StepFunction(function, inputs=inputs, outputs=outputs)
-    return decorate
+
+    if function is None:           # @python_step(inputs=..., outputs=...): Python calls decorate(function) after
+        return decorate
+    return decorate(function)      # python_step(function, inputs=..., outputs=...)
 
 
 class StepFunction(Generic[P]):
-    """A function decorated with python_step: call it as usual, or make a step of it with .step(...)."""
+    """What python_step gives: call it to make a PythonStep. The function itself is .function."""
 
     def __init__(self, function: Callable[P, None], inputs: str | list[str], outputs: str | list[str]) -> None:
         functools.update_wrapper(self, function)  # its name and its docstring stay the ones of the function
@@ -246,7 +306,7 @@ class StepFunction(Generic[P]):
         files     = self.inputs + self.outputs
         arguments = inspect.signature(function).parameters
         if "step_name" in arguments:
-            raise TypeError(f"{function.__name__}() has an argument 'step_name': rename it, .step(step_name=...) is the name of the step")
+            raise TypeError(f"{function.__name__}() has an argument 'step_name': rename it, step_name=... is the name of the step")
         for name in files:
             if name not in arguments:
                 raise TypeError(f"{function.__name__}() has no argument {name!r}, it has: {', '.join(arguments)}")
@@ -255,11 +315,7 @@ class StepFunction(Generic[P]):
             if is_pathlist and name not in files:
                 raise TypeError(f"{function.__name__}(): {name!r} is a PathList, add it to inputs or outputs")
 
-    def __call__(self, *args: P.args, **kwargs: P.kwargs) -> None:
-        """Runs the function, as if it was not decorated."""
-        self.function(*args, **kwargs)
-
-    def step(self, step_name: str, *args: P.args, **kwargs: P.kwargs) -> PythonStep:
+    def __call__(self, step_name: str, *args: P.args, **kwargs: P.kwargs) -> PythonStep:
         """The PythonStep called `step_name`, that calls the function with the other arguments. Nothing is run.
         TypeError if an argument is missing, or is not an argument of the function."""
         try:
