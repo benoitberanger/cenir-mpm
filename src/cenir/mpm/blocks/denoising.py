@@ -4,12 +4,13 @@ r"""
 from __future__ import annotations
 
 import os
+from enum import StrEnum
 
 from cenir.path          import PathList
 from cenir.checks        import check_single_pathlist
 from cenir.workflow      import CommandStep, Step, Workflow
 from cenir.mpm.container import MultiContrastContainer
-from cenir.nifti         import step_merge_to_4d
+from cenir.nifti         import step_merge_to_4d, step_split_to_3d
 
 __all__ = ["tMPPCA"]  # public API
 
@@ -40,16 +41,24 @@ class tMPPCA(Workflow):
         # settings
         self.has_mask : bool = self.mask is not None
         self.has_phase: bool = files_raw.p.count > 0
+        self.contrasts_mag:list[StrEnum] = list(files_raw.contrasts)
+        self.contrasts_pha:list[StrEnum] = list(files_raw.contrasts) if self.has_phase else []
+        # no phase -> empty list: the phase loops do nothing
 
         # outputs
         self.merged_raw: MultiContrastContainer[PathList] = MultiContrastContainer(files_raw.contrasts)
         self.merged_den: MultiContrastContainer[PathList] = MultiContrastContainer(files_raw.contrasts)
-        for con in files_raw.contrasts:
+        self.files_den : MultiContrastContainer[PathList] = MultiContrastContainer(files_raw.contrasts)
+        for con in self.contrasts_mag:
             self.merged_raw[con].m = self.workdir / f"merged_raw_mag_{con}.nii"
             self.merged_den[con].m = self.workdir / f"merged_den_mag_{con}.nii"
-            if self.has_phase:
-                self.merged_raw[con].p = self.workdir / f"merged_raw_pha_{con}.nii"
-                self.merged_den[con].p = self.workdir / f"merged_den_pha_{con}.nii"
+            for info in files_raw[con].json.m:
+                self.files_den[con].m += self.workdir / f"den_mag_{con}_e{info['EchoNumber']:02d}.nii"
+        for con in self.contrasts_pha:
+            self.merged_raw[con].p = self.workdir / f"merged_raw_pha_{con}.nii"
+            self.merged_den[con].p = self.workdir / f"merged_den_pha_{con}.nii"
+            for info in files_raw[con].json.p:
+                self.files_den[con].p += self.workdir / f"den_pha_{con}_e{info['EchoNumber']:02d}.nii"
 
     @property
     def result(self) -> PathList:
@@ -63,20 +72,21 @@ class tMPPCA(Workflow):
         #######################################################################
         # 3D -> 4D
 
-        for con in self.files_raw.contrasts:
+        for con in self.contrasts_mag:
             merge_mag_con = step_merge_to_4d(
                 step_name = f"merge_mag_{con}",
                 images_3D = self.files_raw[con].m,
                 image_4D  = self.merged_raw[con].m,
             )
             step_list.append(merge_mag_con)
-            if self.has_phase:
-                merge_pha_con = step_merge_to_4d(
-                    step_name = f"merge_pha_{con}",
-                    images_3D = self.files_raw[con].p,
-                    image_4D  = self.merged_raw[con].p,
-                )
-                step_list.append(merge_pha_con)
+
+        for con in self.contrasts_pha:
+            merge_pha_con = step_merge_to_4d(
+                step_name = f"merge_pha_{con}",
+                images_3D = self.files_raw[con].p,
+                image_4D  = self.merged_raw[con].p,
+            )
+            step_list.append(merge_pha_con)
 
         #######################################################################
         # tMPPCA

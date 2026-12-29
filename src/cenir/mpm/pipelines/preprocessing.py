@@ -69,6 +69,8 @@ class MultiContrastPreprocessing(Workflow):
         step_list.append(WF_tmppca_denoising)
 
         #######################################################################
+        # Masking
+        workdir_masking = self.workdir / "02_Masking"
 
         return step_list
 
