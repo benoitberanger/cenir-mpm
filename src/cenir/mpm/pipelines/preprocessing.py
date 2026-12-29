@@ -8,7 +8,7 @@ from enum import StrEnum
 from cenir.path     import PathList
 from cenir.workflow import Step, Workflow
 
-from cenir.mpm.blocks.masking   import MultiContrastMasking
+from cenir.mpm.blocks.masking   import MultiContrastMasking, MaskFirstEcho
 from cenir.mpm.blocks.denoising import tMPPCA
 from cenir.mpm.container        import MultiContrastContainer
 
@@ -69,8 +69,14 @@ class MultiContrastPreprocessing(Workflow):
         step_list.append(WF_tmppca_denoising)
 
         #######################################################################
-        # Masking
+        # Masking the cleaned first echo of each contrast
         workdir_masking = self.workdir / "02_Masking"
+
+        WF_cleanmask = MaskFirstEcho(
+            files   = WF_tmppca_denoising.files_den,
+            workdir = workdir_masking,
+        )
+        step_list.append(WF_cleanmask)
 
         return step_list
 

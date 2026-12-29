@@ -82,3 +82,73 @@ class MultiContrastMasking(Workflow):
     def header(self) -> list[str]:
         """The lines under workdir in structure(): the contrasts."""
         return [f"contrasts: {self.files.contrasts.__name__}, {len(self.files)} contrasts"]
+
+
+class MaskFirstEcho(Workflow):
+    """MaskFirstEcho
+    1. Synthstrip on each 1st echo (all contrasts)
+    2. QSMxT runs refinement : dilate, close holes, erode
+    """
+    NAME = "maskfirstecho"
+    TOOLS = {"SynthStrip": ["mri_synthstrip"],
+             "QSMxT"     : ["qsmxt"]}
+
+    def __init__(self,
+                 files  : MultiContrastContainer[PathList],
+                 workdir: str | os.PathLike[str],
+                 name   : str | None = None,
+                ) -> None:
+        super().__init__(workdir, name)
+
+        # inputs
+        self.files: MultiContrastContainer[PathList] = files
+
+        # setttings
+        self.first_echo: MultiContrastContainer[PathList] = MultiContrastContainer(files.contrasts)
+
+        # outputs
+        self.mask_raw  : MultiContrastContainer[PathList] = MultiContrastContainer(files.contrasts)
+        self.mask_clean: MultiContrastContainer[PathList] = MultiContrastContainer(files.contrasts)
+        for con in files.contrasts:
+            self.first_echo[con].m = self.files[con].m.item(0)
+            self.mask_raw  [con].m = self.workdir / self.first_echo[con].m.add_prefix('mask_').add_to_stem('_raw'  ).name
+            self.mask_clean[con].m = self.workdir / self.first_echo[con].m.add_prefix('mask_').add_to_stem('_clean').name
+
+    @property
+    def result(self) -> PathList:
+        return self.mask_clean.m
+
+    def steps(self) -> list[Step]:
+        step_list: list[Step] = []
+
+        for con in self.files.contrasts:
+
+            step_mask_raw = CommandStep(
+                name    = f"{self.name}::synthstrip_{con}",
+                command = f"""
+                    mri_synthstrip
+                        --image  {self.first_echo[con].m:in }
+                        --mask   {self.mask_raw  [con].m:out}
+                        --border 2
+                """,
+            )
+            step_list.append(step_mask_raw)
+
+            step_mask_clean = CommandStep(
+                name    = f"{self.name}::qsmxt_maskclean_{con}",
+                command = f"""
+                    qsmxt mask dilate
+                        --iterations 2
+                        --op close:1
+                        --op fill-holes:0
+                        --op erode:2
+                        --output {self.mask_clean[con].m:out}
+                        {self.mask_raw[con].m:in}
+                """,
+            )
+            step_list.append(step_mask_clean)
+
+        return step_list
+
+    def header(self) -> list[str]:
+        return [f"contrasts: {self.files.contrasts.__name__}, {len(self.files)} contrasts"]
