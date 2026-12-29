@@ -129,6 +129,25 @@ class tMPPCA(Workflow):
         )
         step_list.append(denoise_step)
 
+        #######################################################################
+        # 4D -> 3D
+
+        for con in self.contrasts_mag:
+            split_mag_con = step_split_to_3d(
+                step_name = f"split_mag_{con}",
+                image_4D  = self.merged_den[con].m,
+                images_3D = self.files_den[con].m,
+            )
+            step_list.append(split_mag_con)
+
+        for con in self.contrasts_pha:
+            split_pha_con = step_split_to_3d(
+                step_name = f"split_pha_{con}",
+                image_4D  = self.merged_den[con].p,
+                images_3D = self.files_den[con].p,
+            )
+            step_list.append(split_pha_con)
+
         return step_list
 
     def header(self) -> list[str]:
