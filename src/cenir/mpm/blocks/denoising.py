@@ -63,7 +63,7 @@ class tMPPCA(Workflow):
     @property
     def result(self) -> PathList:
         """"""
-        return self.merged_den.m + self.merged_den.p
+        return self.files_den.m + self.files_den.p
 
     def steps(self) -> list[Step]:
         """"""

@@ -175,6 +175,27 @@ class TestReturnsPaths:
         pl = PathList(["sub1", "sub2"])
         assert "/data" / pl == ["/data/sub1", "/data/sub2"]
 
+    def test_slash_one_dir_several_names(self):
+        """1 dir, several names: one path per name."""
+        workdir = PathList("/data/work")
+        assert workdir / ["a.nii", "b.nii"]           == ["/data/work/a.nii", "/data/work/b.nii"]
+        assert workdir / PathList(["a.nii", "b.nii"]) == ["/data/work/a.nii", "/data/work/b.nii"]
+
+    def test_slash_one_dir_groups_of_names(self):
+        """1 dir, names in groups, e.g. the .name of a search: the groups are kept."""
+        workdir = PathList("/data/work")
+        assert workdir / [["a.nii", "b.nii"], ["c.nii"]] == [["/data/work/a.nii", "/data/work/b.nii"], ["/data/work/c.nii"]]
+        assert workdir / [["a.nii", "b.nii"]]            == [["/data/work/a.nii", "/data/work/b.nii"]]
+
+    def test_slash_one_dir_no_name_raises(self):
+        with pytest.raises(ValueError, match="no name to add to /data/work"):
+            PathList("/data/work") / []
+
+    def test_slash_several_dirs_wrong_number_of_names_raises(self):
+        """Several dirs: one name for all, or one name per dir."""
+        with pytest.raises(ValueError, match="expected ONE value, or 2 values"):
+            PathList(["/data/dir1", "/data/dir2"]) / ["a.nii", "b.nii", "c.nii"]
+
     def test_with_name(self):
         pl = PathList(["/data/sub1/T1w.nii", "/data/sub2/T1w.nii"])
         assert pl.with_name("mask.nii") == ["/data/sub1/mask.nii", "/data/sub2/mask.nii"]

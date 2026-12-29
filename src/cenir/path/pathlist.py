@@ -136,6 +136,10 @@ class PathList(MutableSequence[Item]):
         ...
         ValueError: expected ONE value, or 2 values (one per item), got 3: ['a', 'b', 'c']
 
+       `/` accepts one more case, 1 dir and several names: one path per name
+        >>> PathList("/data/work") / ["a.nii", "b.nii"]
+        PathList(['/data/work/a.nii', '/data/work/b.nii'])
+
     5. Groups: a PathList can contain PathLists, e.g. one group of files per folder
         >>> echo = PathList([["/data/sub1/e1.nii", "/data/sub1/e2.nii"], ["/data/sub2/e1.nii"]])
         >>> len(echo)                               # len() counts the groups
@@ -442,7 +446,7 @@ class PathList(MutableSequence[Item]):
     #   The helpers.<name>() are in helpers.py.
 
     # Operator `/`, like Path:  pl / "anat"  ->  every path / "anat"  ;  "/data" / pl  ->  "/data" / every path
-    def __truediv__ (self, other: OneOrEach[str | os.PathLike[str]]) -> Self: return helpers.apply_path(self, lambda path, other: path        / other, other)
+    def __truediv__ (self, other: OneOrEach[str | os.PathLike[str]]) -> Self: return helpers.join(self, other)  # 1 dir / several names: one path per name
     def __rtruediv__(self, other: OneOrEach[str | os.PathLike[str]]) -> Self: return helpers.apply_path(self, lambda path, other: Path(other) / path , other)
 
     # Attributes giving a value -> list

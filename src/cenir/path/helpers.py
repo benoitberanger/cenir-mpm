@@ -129,6 +129,21 @@ def apply_path(pathlist: P,
     """Same as apply(), for a `func` that gives a Path (or a list of paths, which becomes a group)."""
     return type(pathlist)(apply(pathlist, func, *args, **kwargs))
 
+def join(pathlist: P, names: Any) -> P:
+    """The operator `/`:  pathlist / names. Two cases:
+
+        1 dir, several names    PathList("/data/work") / ["a.nii", "b.nii"]            one path per name, the groups of names are kept
+        all the others          PathList(["/data/sub1", "/data/sub2"]) / "anat"        the same rule as every Path method, see apply()
+    """
+    is_one_dir = len(pathlist) == 1 and isinstance(pathlist[0], Path)
+    if is_one_dir and not _is_one_value(names):
+        directory      = pathlist[0]
+        names_pathlist = type(pathlist)(names)
+        if len(names_pathlist) == 0:
+            raise ValueError(f"no name to add to {directory}: the list of names is empty")
+        return apply_path(names_pathlist, lambda name: directory / name)
+    return apply_path(pathlist, lambda path, name: path / name, names)
+
 
 # --- .nii.gz is ONE extension: .suffix .stem .with_suffix() .with_stem() .add_to_stem() ------------
 
