@@ -78,7 +78,8 @@ class Workflow(ABC):
     To run a step again: delete its outputs, then run(). The steps after it stay 'done', unless run(redo_next_steps=True).
     Do it also when a job was killed (kill -9, Slurm time limit) and the last log does not end with 'succeeded'.
 
-    The log of each step is in workdir/.workflow/<name>_<number>_<step>.log, e.g. b1map_01_register.log,
+    The log of each step is in workdir/.workflow/<name>.<number>.<step>.log, e.g. b1map.01.register.log,
+    or for a plugged workflow (a block) <name>.<number>.<block>.<number>.<step>.log, e.g. preproc.02.b1map.01.register.log,
     written as it comes. run() shows its [logs] part in the terminal too:
         [command]
         SmoothImage 3 scaled.nii 8.0 smoothed.nii 1        <- the command line (or function call)
@@ -145,13 +146,13 @@ class Workflow(ABC):
                 workdir: /data/work
 
                 ━━━ smooth (Smooth) ━━━━━━━━━━━━━━━        <- a workflow plugged into the first one: shown inside it
-                [1/2] 14:15:00 smooth  already done
+                [1/2] [1/1] 14:15:00 smooth  already done  <- [the workflow in the first one] [the step in this workflow]
 
             ━━━ process (Process) ━━━━━━━━━━━━━
-            [2/2] 14:15:00 mask    running
-                  -> mask.nii                              <- the files that it writes
+            [2/2]       14:15:00 mask    running
+                        -> mask.nii                        <- the files that it writes
               │ ...                                        <- what the step prints: also in its log file (see Workflow)
-            [2/2] 14:15:45 mask    succeeded     45 s
+            [2/2]       14:15:45 mask    succeeded     45 s
 
         log_file       : what is shown in the terminal is also written there (a file that exists is written again)
         redo_next_steps: True -> all the steps after the first one 'to do' run too, even if their outputs exist
@@ -180,14 +181,14 @@ class Workflow(ABC):
 
         print_title(f"{self.name} ({type(self).__name__})")
         print(f"    workdir: {self.workdir}", flush=True)
-        name_width     = max((len(located.short_name) for located in located_steps), default=0)  # to align the messages
-        number_width   = len(str(len(steps)))
+        position_width = max((len(located.position  ) for located in located_steps), default=0)  # to align the messages
+        name_width     = max((len(located.short_name) for located in located_steps), default=0)
         title_workflow = self  # the workflow of the last title shown
-        for number, located in enumerate(located_steps, start=1):
+        for located in located_steps:
             step      = located.step
-            messages  = StepMessages(position = f"[{number:>{number_width}}/{len(steps)}]",
+            messages  = StepMessages(position = f"{located.position  :<{position_width}}",
                                      name     = f"{located.short_name:<{name_width}}")
-            step_log  = self.workdir / ".workflow" / f"{self.name}_{number:02}_{step.name}.log"
+            step_log  = self.workdir / ".workflow" / f"{self.name}.{located.log_name}.log"
             new_title = located.workflow is not title_workflow
             if new_title or step in to_run:
                 print()  # an empty line before a title, and before a step that runs
@@ -321,18 +322,32 @@ class Workflow(ABC):
     def _located_steps(self) -> list[_LocatedStep]:
         """The steps of all_steps(), each one with the workflow it comes from."""
         located_steps: list[_LocatedStep] = []
-        for item in self.steps():
+        items        = self.steps()
+        number_width = len(str(len(items)))
+        for number, item in enumerate(items, start=1):
+            position = f"[{number:>{number_width}}/{len(items)}]"
+            log_name = f"{number:02}.{item.name}"
             if isinstance(item, Workflow):
                 for located in item._located_steps():
                     located_steps.append(_LocatedStep(
                         step          = dataclasses.replace(located.step, name=f"{item.name}.{located.step.name}"),
                         short_name    = located.short_name,
+                        position      = f"{position} {located.position}",
+                        log_name      = f"{log_name}.{located.log_name}",
                         workflow      = located.workflow,
                         depth         = located.depth + 1,
                         workflow_name = f"{item.name}.{located.workflow_name}" if located.workflow is not item else item.name,
                     ))
             else:
-                located_steps.append(_LocatedStep(step=item, short_name=item.name, workflow=self, workflow_name=self.name, depth=0))
+                located_steps.append(_LocatedStep(
+                    step          = item,
+                    short_name    = item.name,
+                    position      = position,
+                    log_name      = log_name,
+                    workflow      = self,
+                    depth         = 0,
+                    workflow_name = self.name,
+                ))
         return located_steps
 
     def _all_workflows(self) -> list[Workflow]:
@@ -369,6 +384,8 @@ class _LocatedStep:
     """A step of all_steps(), and the workflow it comes from: for the messages of run()."""
     step         : Step      # its name is the one of all_steps(), e.g. "b1map.register"
     short_name   : str       # its name in its own workflow, "register"
+    position     : str       # "[2/3] [1/4]": the block b1map is 2nd of 3, the step is 1st of 4 in it ; "[1/3]": a step of the main workflow
+    log_name     : str       # "02.b1map.01.register" ; "01.register": a step of the main workflow
     workflow     : Workflow  # its own workflow
     workflow_name: str       # e.g. "b1map" ; "middle.b1map" when b1map is plugged into middle, itself plugged into the main one
     depth        : int       # 0: a step of the main workflow, 1: of a workflow plugged into it, ...

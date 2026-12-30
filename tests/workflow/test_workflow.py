@@ -98,9 +98,9 @@ class TestRun:
         assert capsys.readouterr().out.splitlines()[0] == "━━━ toy (ToyWorkflow) ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 
     def test_one_log_per_step(self, tmp_path):
-        """workdir/.workflow/<NAME>_<number>_<step>.log, and no other file."""
+        """workdir/.workflow/<NAME>.<number>.<step>.log, and no other file."""
         make_diamond(tmp_path).run()
-        assert sorted(os.listdir(tmp_path / "work" / ".workflow")) == ["toy_01_a.log", "toy_02_b.log", "toy_03_c.log", "toy_04_d.log"]
+        assert sorted(os.listdir(tmp_path / "work" / ".workflow")) == ["toy.01.a.log", "toy.02.b.log", "toy.03.c.log", "toy.04.d.log"]
 
     def test_name_replaces_NAME(self, tmp_path, capsys):
         """name= : in the messages, the log names and the title of structure(), for this object only."""
@@ -117,7 +117,7 @@ class TestRun:
             "",
             "━━━ toy_anat: all done",
         ]
-        assert os.listdir(tmp_path / "work" / ".workflow") == ["toy_anat_01_a.log"]
+        assert os.listdir(tmp_path / "work" / ".workflow") == ["toy_anat.01.a.log"]
         assert terminal_text(workflow.structure()).splitlines()[0] == "━━━ toy_anat (ToyWorkflow)"
 
 
@@ -220,7 +220,7 @@ class TestRunErrors:
             "[2/4] 14:15:00 b  running",
             "      -> b.txt",
             "[2/4] 14:15:00 b  FAILED        0 s",
-            f"      see {tmp_path / 'work' / '.workflow' / 'toy_02_b.log'}",
+            f"      see {tmp_path / 'work' / '.workflow' / 'toy.02.b.log'}",
         ]
 
     def test_failed_step_with_old_output(self, tmp_path, capsys):
@@ -231,7 +231,7 @@ class TestRunErrors:
         with pytest.raises(ValueError, match="b failed"):
             make_diamond(tmp_path, fail="b").run(redo_next_steps=True)
         b_txt = tmp_path / "work" / "b.txt"
-        b_log = tmp_path / "work" / ".workflow" / "toy_02_b.log"
+        b_log = tmp_path / "work" / ".workflow" / "toy.02.b.log"
         assert terminal_text(capsys.readouterr().out).splitlines()[-4:] == [
             "[2/4] 14:15:00 b  FAILED        0 s",
             f"      see {b_log}",
@@ -345,7 +345,7 @@ class TestAlwaysRun:
 # --- a workflow plugged into another one ------------------------------------------------------------
 
 class TestWorkflowInAWorkflow:
-    """steps() can contain a Workflow: it is replaced by its own steps."""
+    """steps() can contain a Workflow: it is replaced by its own steps, shown with 2 numbers: the block, then the step in the block."""
 
     def test_steps_run_in_order(self, tmp_path, capsys):
         make_plugged(tmp_path).run()
@@ -353,23 +353,23 @@ class TestWorkflowInAWorkflow:
             "━━━ toy (ToyWorkflow)",
             f"    workdir: {tmp_path / 'work'}",
             "",
-            "[1/4] 14:15:00 first  running",
-            "      -> first.txt",
-            "[1/4] 14:15:00 first  succeeded     0 s",
+            "[1/3]       14:15:00 first  running",
+            "            -> first.txt",
+            "[1/3]       14:15:00 first  succeeded     0 s",
             "",
             "    ━━━ inner (InnerWorkflow)",
-            "    [2/4] 14:15:00 a      running",
-            "          -> a.txt",
-            "    [2/4] 14:15:00 a      succeeded     0 s",
+            "    [2/3] [1/2] 14:15:00 a      running",
+            "                -> a.txt",
+            "    [2/3] [1/2] 14:15:00 a      succeeded     0 s",
             "",
-            "    [3/4] 14:15:00 b      running",
-            "          -> b.txt",
-            "    [3/4] 14:15:00 b      succeeded     0 s",
+            "    [2/3] [2/2] 14:15:00 b      running",
+            "                -> b.txt",
+            "    [2/3] [2/2] 14:15:00 b      succeeded     0 s",
             "",
             "━━━ toy (ToyWorkflow)",
-            "[4/4] 14:15:00 last   running",
-            "      -> last.txt",
-            "[4/4] 14:15:00 last   succeeded     0 s",
+            "[3/3]       14:15:00 last   running",
+            "            -> last.txt",
+            "[3/3]       14:15:00 last   succeeded     0 s",
             "",
             "━━━ toy: all done",
         ]
@@ -383,7 +383,7 @@ class TestWorkflowInAWorkflow:
     def test_logs_in_the_main_workdir(self, tmp_path):
         make_plugged(tmp_path).run()
         assert sorted(os.listdir(tmp_path / "work" / ".workflow")) == [
-            "toy_01_first.log", "toy_02_inner.a.log", "toy_03_inner.b.log", "toy_04_last.log"]
+            "toy.01.first.log", "toy.02.inner.01.a.log", "toy.02.inner.02.b.log", "toy.03.last.log"]
 
     def test_several_levels(self, tmp_path):
         """A workflow, in a workflow, in a workflow."""
@@ -418,14 +418,14 @@ class TestWorkflowInAWorkflow:
         assert terminal_text(capsys.readouterr().out).splitlines()[2:-2] == [
             "",
             "    ━━━ inner_anat (InnerWorkflow)",
-            "    [1/2] 14:15:00 a  running",
-            "          -> a.txt",
-            "    [1/2] 14:15:00 a  succeeded     0 s",
+            "    [1/2] [1/1] 14:15:00 a  running",
+            "                -> a.txt",
+            "    [1/2] [1/1] 14:15:00 a  succeeded     0 s",
             "",
             "    ━━━ inner_bold (InnerWorkflow)",
-            "    [2/2] 14:15:00 a  running",
-            "          -> a.txt",
-            "    [2/2] 14:15:00 a  succeeded     0 s",
+            "    [2/2] [1/1] 14:15:00 a  running",
+            "                -> a.txt",
+            "    [2/2] [1/1] 14:15:00 a  succeeded     0 s",
         ]
 
     def test_missing_tools_of_all_workflows_in_one_error(self, tmp_path, monkeypatch):
@@ -472,7 +472,7 @@ class TestTools:
         workflow = BashWorkflow(tmp_path / "work", [step1, step2])
         workflow.run()
         assert statuses(workflow) == {"bash": "done", "hello": "done"}
-        assert read_log(tmp_path, "toy_01_bash.log") == expected_log(step1, logs="oops\n", status="ended with exit code 2")
+        assert read_log(tmp_path, "toy.01.bash.log") == expected_log(step1, logs="oops\n", status="ended with exit code 2")
 
 
 # --- after a step: its log, check_result() ---------------------------------------------------------
@@ -484,7 +484,7 @@ class TestLogAndCheckResult:
         out      = tmp_path / "work" / "out.txt"
         step     = bash_step("echo hello; touch out.txt", out)
         BashWorkflow(tmp_path / "work", [step]).run()
-        assert read_log(tmp_path, "toy_01_bash.log") == (
+        assert read_log(tmp_path, "toy.01.bash.log") == (
             "[command]\n"
             f"bash -c 'cd {tmp_path / 'work'} && echo hello; touch out.txt'\n"
             "\n"
@@ -503,20 +503,20 @@ class TestLogAndCheckResult:
         step     = bash_step("echo 'a b' | awk '{print $2}'; touch out.txt", out)
         BashWorkflow(tmp_path / "work", [step]).run()
         assert "{print $2}" in step.description()
-        assert read_log(tmp_path, "toy_01_bash.log") == expected_log(step, logs="b\n", status="succeeded")
+        assert read_log(tmp_path, "toy.01.bash.log") == expected_log(step, logs="b\n", status="succeeded")
 
     def test_timestamp(self, tmp_path):
         """The start of the step, e.g. 2026-12-16T14:15:00 (no fraction of a second)."""
         before   = datetime.now().replace(microsecond=0)
         BashWorkflow(tmp_path / "work", [bash_step("touch out.txt", tmp_path / "work" / "out.txt")]).run()
-        lines    = (tmp_path / "work" / ".workflow" / "toy_01_bash.log").read_text().splitlines()
+        lines    = (tmp_path / "work" / ".workflow" / "toy.01.bash.log").read_text().splitlines()
         assert before <= datetime.fromisoformat(lines[lines.index("[timestamp]") + 1]) <= datetime.now()
 
     def test_output_without_newline_at_the_end(self, tmp_path):
         """[status] still starts on its own line."""
         workflow = BashWorkflow(tmp_path / "work", [bash_step("printf hello; touch out.txt", tmp_path / "work" / "out.txt")])
         workflow.run()
-        assert read_log(tmp_path, "toy_01_bash.log").endswith("[logs]\nhello\n[status]\nsucceeded\n")
+        assert read_log(tmp_path, "toy.01.bash.log").endswith("[logs]\nhello\n[status]\nsucceeded\n")
         assert statuses(workflow) == {"bash": "done"}
 
     def test_log_when_an_output_is_not_written(self, tmp_path):
@@ -524,7 +524,7 @@ class TestLogAndCheckResult:
         step     = bash_step("echo hello", out)
         with pytest.raises(RuntimeError, match="ended with exit code 0, without writing"):
             BashWorkflow(tmp_path / "work", [step]).run()
-        assert read_log(tmp_path, "toy_01_bash.log") == expected_log(step, logs="hello\n", status=f"failed: RuntimeError: toy bash: ended with exit code 0, without writing {out}")
+        assert read_log(tmp_path, "toy.01.bash.log") == expected_log(step, logs="hello\n", status=f"failed: RuntimeError: toy bash: ended with exit code 0, without writing {out}")
 
     def test_log_of_a_python_step_that_fails(self, tmp_path):
         """The same 4 sections: the function call, when it started, what it printed before the error, the error."""
@@ -532,7 +532,7 @@ class TestLogAndCheckResult:
         step     = PythonStep(name="hello", function=print_and_raise, inputs=PathList(), outputs=PathList(out))
         with pytest.raises(ValueError, match="a Python error"):
             ToyWorkflow(tmp_path / "work", [step]).run()
-        assert read_log(tmp_path, "toy_01_hello.log") == expected_log(step, logs="hello\n", status="failed: ValueError: a Python error")
+        assert read_log(tmp_path, "toy.01.hello.log") == expected_log(step, logs="hello\n", status="failed: ValueError: a Python error")
 
     def test_log_of_the_last_run_only(self, tmp_path):
         """A step that runs again: its log is written again, not appended."""
@@ -541,7 +541,7 @@ class TestLogAndCheckResult:
         BashWorkflow(tmp_path / "work", [step]).run()
         out.unlink()
         BashWorkflow(tmp_path / "work", [step]).run()
-        assert read_log(tmp_path, "toy_01_bash.log") == expected_log(step, logs="hello\n", status="succeeded")
+        assert read_log(tmp_path, "toy.01.bash.log") == expected_log(step, logs="hello\n", status="succeeded")
 
     def test_step_output_is_shown_in_the_terminal(self, tmp_path, capsys):
         """Between the messages of run(): only what the step prints (hello), not the other sections of its log file."""
@@ -572,7 +572,7 @@ class TestLogAndCheckResult:
             "      -> out.txt",
             "  │ oops",
             "[1/1] 14:15:00 bash  FAILED        0 s",
-            f"      see {tmp_path / 'work' / '.workflow' / 'toy_01_bash.log'}",
+            f"      see {tmp_path / 'work' / '.workflow' / 'toy.01.bash.log'}",
         ]
 
     def test_output_without_newline_at_the_end_in_the_terminal(self, tmp_path, capsys):
@@ -604,7 +604,7 @@ class TestLogAndCheckResult:
         step     = ErrorInLogStep(name="bash", command=f"bash -c 'echo ERROR: no license; touch {out}'", inputs=PathList(), outputs=PathList(out))
         with pytest.raises(RuntimeError, match="bash: ERROR in its log"):
             BashWorkflow(tmp_path / "work", [step]).run()
-        assert read_log(tmp_path, "toy_01_bash.log").endswith("[status]\nfailed: RuntimeError: bash: ERROR in its log\n")
+        assert read_log(tmp_path, "toy.01.bash.log").endswith("[status]\nfailed: RuntimeError: bash: ERROR in its log\n")
 
 
 # --- display ----------------------------------------------------------------------------------------
