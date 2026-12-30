@@ -212,8 +212,8 @@ class Workflow(ABC):
 
     def structure(self) -> str:
         """For this workflow then those in its steps(): a title `<name> (<class>)`, workdir and header().
-        Then each step: what run() will do with it, its command line (or function call), its inputs, its outputs.
-        print() shows it in the terminal."""
+        Then each step: its position (the same as in run()), e.g. [2/3] [1/4], what run() will do with it,
+        its command line (or function call), its inputs, its outputs. print() shows it in the terminal."""
         lines: list[str] = []
         for workflow in self._all_workflows():
             if lines:
@@ -221,9 +221,10 @@ class Workflow(ABC):
             lines.append(title(f"{workflow.name} ({type(workflow).__name__})"))
             lines.append(f"workdir: {workflow.workdir}")
             lines += workflow.header()
-        for number, step in enumerate(self.all_steps(), start=1):
+        for located in self._located_steps():
+            step = located.step
             lines.append("")
-            lines.append(f"[{number}] {step.name} : {step.status()}")
+            lines.append(f"{located.position} {step.name} : {step.status()}")
             lines.append(f"    {step.description()}")
             lines.append(f"    <- {file_names(step.inputs ) or '-'}")
             lines.append(f"    -> {file_names(step.outputs) or '-'}")
@@ -381,7 +382,7 @@ _LOG_START, _LOG_END = _LOG_TEMPLATE.split("{logs}")  # the output of the step i
 
 @dataclasses.dataclass(kw_only=True)
 class _LocatedStep:
-    """A step of all_steps(), and the workflow it comes from: for the messages of run()."""
+    """A step of all_steps(), and the workflow it comes from: for structure() and the messages of run()."""
     step         : Step      # its name is the one of all_steps(), e.g. "b1map.register"
     short_name   : str       # its name in its own workflow, "register"
     position     : str       # "[2/3] [1/4]": the block b1map is 2nd of 3, the step is 1st of 4 in it ; "[1/3]": a step of the main workflow

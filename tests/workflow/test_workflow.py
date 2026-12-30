@@ -446,8 +446,9 @@ class TestWorkflowInAWorkflow:
             "━━━ inner (InnerWorkflow)",
             f"workdir: {tmp_path / 'work' / 'inner'}",
             "",
-            "[1] first : to do",
+            "[1/3] first : to do",
         ]
+        assert lines[11] == "[2/3] [1/2] inner.a : to do"
 
 
 # --- tools ------------------------------------------------------------------------------------------
@@ -618,22 +619,22 @@ class TestDisplay:
             "━━━ toy (ToyWorkflow)",
             f"workdir: {tmp_path / 'work'}",
             "",
-            "[1] a : to do",
+            "[1/4] a : to do",
             f"    {steps[0].description()}",
             "    <- raw.txt",
             "    -> a.txt",
             "",
-            "[2] b : to do",
+            "[2/4] b : to do",
             f"    {steps[1].description()}",
             "    <- a.txt",
             "    -> b.txt",
             "",
-            "[3] c : to do",
+            "[3/4] c : to do",
             f"    {steps[2].description()}",
             "    <- a.txt",
             "    -> c.txt",
             "",
-            "[4] d : to do",
+            "[4/4] d : to do",
             f"    {steps[3].description()}",
             "    <- b.txt, c.txt",
             "    -> d.txt",
@@ -642,7 +643,7 @@ class TestDisplay:
     def test_structure_shows_the_status(self, tmp_path):
         """The status of Step.status(), after the step name."""
         make_diamond(tmp_path).run()
-        assert make_diamond(tmp_path).structure().splitlines()[3] == "[1] a : done"
+        assert make_diamond(tmp_path).structure().splitlines()[3] == "[1/4] a : done"
 
     def test_structure_writes_nothing(self, tmp_path):
         make_diamond(tmp_path).structure()
@@ -653,7 +654,7 @@ class TestDisplay:
         out      = tmp_path / "work" / "out.txt"
         workflow = TouchWorkflow(tmp_path / "work", [CommandStep(name="touch", command=f"touch {out}", inputs=PathList(), outputs=PathList(out))])
         assert workflow.structure().splitlines()[3:] == [
-            "[1] touch : to do",
+            "[1/1] touch : to do",
             f"    touch {out}",
             "    <- -",
             "    -> out.txt",
